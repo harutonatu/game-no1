@@ -1580,7 +1580,7 @@ export const tests = [
   },
   // ---------- とける みち の数（2026-11-26。約束 §0.13・§1.14・計画書 docs/plans/amai-count.md） ----------
   {
-    id: 'AL27', tier: 'smoke', node: true, title: 'あまいものあつめ：とける みち の数 countSearch・makeCount（2026-11-26。約束 §1.14）：①手で組んだ小さな局面と 1 面の最初で、数＝「落ち着いてから押す」で行き着ける ちがう局面の並びを全部たどった数（テストの中の総当たり。同じ局面へ行く列は 1 つ）・100 を超える局面は many（n＝100）②決定的（2 回とも同じ・run(1) の小分けでも同じ）③上限：limit 0 は unknown・途中で打ち切ると some（1〜ほんとうの数）・同じ覚えで最後まで数えるとほんとうの数 ④80 面の最初（道しるべ solution）は many ⑤うごかせない局面・あと 1 手で必ず うごかせない局面は exact 0 ⑥覚え：countKnown が数を返し、makeRewind（覚えあり）は覚えている「とける」いちばん新しい局面へ（budget 0 でも）・覚えなしは今までどおり k＝0 ⑦壊れた局面でも例外なし（unknown・null）⑧覚えが空でも makeRescue（60）で言い切れない局面を数える処理で拾って戻し先にする ⑨覚えの上限 10 万（深く数える分を入れて 3 万から上げた。2026-12-07・§1.14 N15）・満ちたら遊んだ局面の分だけ残す',
+    id: 'AL27', tier: 'smoke', node: true, title: 'あまいものあつめ：とける みち の数 countSearch・makeCount（2026-11-26。約束 §1.14）：①手で組んだ小さな局面と 1 面の最初で、数＝「落ち着いてから押す」で行き着ける ちがう局面の並びを全部たどった数（テストの中の総当たり。同じ局面へ行く列は 1 つ）・100 を超える局面は many（n＝100）②決定的（2 回とも同じ・run(1) の小分けでも同じ）③上限：limit 0 は unknown・途中で打ち切ると some（1〜ほんとうの数）・同じ覚えで最後まで数えるとほんとうの数 ④80 面の最初（道しるべ solution）は many ⑤うごかせない局面・あと 1 手で必ず うごかせない局面は exact 0 ⑥覚え：countKnown が数を返し、makeRewind（覚えあり）は覚えている「とける」いちばん新しい局面へ（budget 0 でも）・覚えなしは今までどおり k＝0 ⑦壊れた局面でも例外なし（unknown・null）⑧覚えが空でも makeRescue（60）で言い切れない局面を数える処理で拾って戻し先にする ⑨覚えの上限 15 万（深く数える分を入れて 3 万 → 10 万 → 15 万と上げた。2026-12-07・§1.14 N15）・満ちたら遊んだ局面の分だけ残す',
     run({ check, root }) {
       const L = load(root);
       const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
@@ -1653,7 +1653,7 @@ export const tests = [
       const big = m9.size;
       L.countSearch(sF, { memo: m9 });
       const k9 = L.countKnown(sD, m9);
-      check(`⑨覚えの上限 ${L.COUNT_MEMO_MAX}（10 万前後）：満ちたあと（${big} 件 → ${m9.size} 件）、遊んだ局面 sD の覚えは残り（${J(k9)}）・埋めた鍵は消える`, L.COUNT_MEMO_MAX >= 80000 && L.COUNT_MEMO_MAX <= 120000 && m9.size < 1000 && !!k9 && k9.v === bD && !m9.has('fill0'), { size: m9.size, k9 });
+      check(`⑨覚えの上限 ${L.COUNT_MEMO_MAX}（15 万前後）：満ちたあと（${big} 件 → ${m9.size} 件）、遊んだ局面 sD の覚えは残り（${J(k9)}）・埋めた鍵は消える`, L.COUNT_MEMO_MAX >= 120000 && L.COUNT_MEMO_MAX <= 180000 && m9.size < 1000 && !!k9 && k9.v === bD && !m9.has('fill0'), { size: m9.size, k9 });
     },
   },
   // ---------- 面の並べ方の決まり（2026-11-10・11。約束 §2.6・計画書 docs/plans/amai-parts.md §12〜§14） ----------
@@ -2289,10 +2289,10 @@ export const tests = [
     },
   },
   {
-    id: 'AL33', tier: 'smoke', node: true, title: 'あまいものあつめ：手詰まりを深く数える（2026-12-07。約束 §1.14 N15）：①COUNT_LIMIT 1500・COUNT_DEEP_LIMIT 20000・COUNT_MEMO_MAX 100000 ②300 面で [[0,2],[0,2],[2,1]] と押した直後の局面は、上限 1500 で「わからない」・同じ覚えで COUNT_DEEP_LIMIT まで数え続けると ちょうど 0（覚えなしでも ちょうど 0・7,519 局面）・上限 1500 のままでは わからない ③予備の局面 [[0,3],[2,2],[7,2],[77,3]] も同じ（1,711 局面）④2 回数えて同じ',
+    id: 'AL33', tier: 'smoke', node: true, title: 'あまいものあつめ：手詰まりを深く数える（2026-12-07。約束 §1.14 N15）：①COUNT_LIMIT 1500・COUNT_DEEP_LIMIT 30000・COUNT_MEMO_MAX 150000 ②300 面で [[0,2],[0,2],[2,1]] と押した直後の局面は、上限 1500 で「わからない」・同じ覚えで COUNT_DEEP_LIMIT まで数え続けると ちょうど 0（覚えなしでも ちょうど 0・7,519 局面）・上限 1500 のままでは わからない ③予備の局面 [[0,3],[2,2],[7,2],[77,3]] も同じ（1,711 局面）④2 回数えて同じ',
     run({ check, root }) {
       const L = load(root);
-      check(`定数：COUNT_LIMIT 1500（${L.COUNT_LIMIT}）・COUNT_DEEP_LIMIT 20000（${L.COUNT_DEEP_LIMIT}）・COUNT_MEMO_MAX 100000（${L.COUNT_MEMO_MAX}）`, L.COUNT_LIMIT === 1500 && L.COUNT_DEEP_LIMIT === 20000 && L.COUNT_MEMO_MAX === 100000, null);
+      check(`定数：COUNT_LIMIT 1500（${L.COUNT_LIMIT}）・COUNT_DEEP_LIMIT 30000（${L.COUNT_DEEP_LIMIT}）・COUNT_MEMO_MAX 150000（${L.COUNT_MEMO_MAX}）`, L.COUNT_LIMIT === 1500 && L.COUNT_DEEP_LIMIT === 30000 && L.COUNT_MEMO_MAX === 150000, null);
       const pk = L.pickPicture(300, null);
       const cases = [['②', [[0, 2], [0, 2], [2, 1]], 2, 7519], ['③予備', [[0, 3], [2, 2], [7, 2], [77, 3]], 77, 1711]];
       for (const [tag, mv, t, want] of cases) {
