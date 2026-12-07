@@ -4,8 +4,8 @@
  * 担当A（ロジック）だけが編集する。
  *
  * UMD: ブラウザでは window.AmaiLogic、Node では module.exports と globalThis.AmaiLogic。
- * 絵は AmaiPictures（pictures-a.js・pictures-b.js・pictures-c.js・pictures-d.js・pictures-e.js・pictures-f.js が作る { add(list), byId }）から、使うときに読む。
- *   Node では ./pictures-a.js・./pictures-b.js・./pictures-c.js・./pictures-d.js・./pictures-e.js・./pictures-f.js を require する（無ければ絵は空として扱う）。
+ * 絵は AmaiPictures（pictures-a.js・pictures-b.js・pictures-c.js・pictures-d.js・pictures-e.js・pictures-f.js・pictures-g.js・pictures-h.js が作る { add(list), byId }）から、使うときに読む。
+ *   Node では ./pictures-a.js〜./pictures-h.js の 8 つを require する（無ければ絵は空として扱う）。
  *   byId は関数（byId(id)）でも、id → 絵 の表（オブジェクト）でもよい。
  *
  * 中の作り：
@@ -24,7 +24,7 @@
   const NAME = "あまいものあつめ";
   const SLOTS = 3;
   // ちょうせんモード（2026-11-05。計画書 docs/plans/amai-challenge.md §1）：わく 2 つ。1手もどすは 2026-11-10 から何回でも（前は 3 回まで。CHAL_UNDO はやめた。約束 §0.11）。
-  // 選べるのはクリアしたことのある 1〜250 面だけ（main が決める）。面は ふつう と同じ作り方で、わく 2 つの局面で確かめる
+  // 選べるのはクリアしたことのある 1〜350 面だけ（3〜BASE_PICTURES。main が決める）。面は ふつう と同じ作り方で、わく 2 つの局面で確かめる
   const CHAL_SLOTS = 2;
   const EASY_BOXES = 5;   // 1〜2 面の箱の数の上限（1・2 面の絵は割っていない＝元の大きさなので 5 のまま。わくは 3 なので §2.1 の「必ず入る」保証は弱まる）
   // 1 はこびで 1 箱が運ぶ角砂糖の数（段 0b の測定用。1 なら今までと同じ動き）。
@@ -65,9 +65,9 @@
   const KSET = { S: [25, 45], M: [12, 45], L: [80, 99], XL: [40, 80], XXL: [50, 99] };   // 段ごとの箱の数の幅の上書き。空なら TIERS の値
   const GEN_OPT = { shuffleCols: false, solveNodes: 15, genTries: 5, softenEvery: 1 };
   const SOLVE_NODES = 15;   // 解ける押し順の探索で開く局面の上限は「箱の数＋この余り」（1 回の tryBuild ごと・600 まで）
-  const BASE_PICTURES = 250;   // 1〜250 面は PICTURE_ORDER の順に 1 枚ずつ。251 面からくり返し（49〜100 面は 2026-11-03、101〜150 面は 2026-11-04、151〜200 面は 2026-11-09、2026-11-10 に 50 枚足して並べ替えた。計画書 docs/plans/amai-more.md・amai-more2.md・amai-parts.md）
+  const BASE_PICTURES = 350;   // 1〜350 面は PICTURE_ORDER の順に 1 枚ずつ。351 面からくり返し（49〜100 面は 2026-11-03、101〜150 面は 2026-11-04、151〜200 面は 2026-11-09、2026-11-10 に 50 枚足して並べ替えた。251〜350 面は 2026-12-07。計画書 docs/plans/amai-more.md・amai-more2.md・amai-parts.md・amai-more3.md）
   const REPEAT_FROM = 9;
-  const FRESH_FROM = 3;   // 251 面からの「ずかんにまだ無い絵を先に」を探し始める絵の番号（§2.7）
+  const FRESH_FROM = 3;   // 351 面からの「ずかんにまだ無い絵を先に」を探し始める絵の番号（§2.7）
   const SAVE_V = 1;
   const BOOK_V = 1;
   const BOOK_MAX = 9999;
@@ -101,7 +101,7 @@
   const LETTER = Object.freeze(Object.fromEntries(COLORS.map((c) => [c.letter, c.id])));
 
   // ---------------------------------------------------------------- 段と面の表（§2.1。仮）
-  // 段の値（251 面からは lids・ices にこの「多い方」を使う。くり返しは +1）
+  // 段の値（351 面からは lids・ices にこの「多い方」を使う。くり返しは +1）
   const TIERS = Object.freeze({
     // 色の数・角砂糖の範囲は 2026-11-05 に背景をうめた 148 枚に合わせた（計画書 docs/plans/amai-bg.md §6）。kmin〜ices は前のまま
     S: Object.freeze({ tier: "S", colors: Object.freeze([3, 5]), sugar: Object.freeze([110, 1000]), kmin: 60, kmax: 99, pull: 0, lids: 0, ices: 0 }),
@@ -110,7 +110,7 @@
     XL: Object.freeze({ tier: "XL", colors: Object.freeze([9, 11]), sugar: Object.freeze([2860, 3072]), kmin: 40, kmax: 99, pull: 8, lids: 3, ices: 2 }),
     XXL: Object.freeze({ tier: "XXL", colors: Object.freeze([8, 12]), sugar: Object.freeze([2400, 3072]), kmin: 40, kmax: 99, pull: 12, lids: 4, ices: 3 }),
   });
-  // 1〜250 面の仕掛けの数（面の番号で決める）
+  // 1〜350 面の仕掛けの数（面の番号で決める）。251〜350 面は 37〜250 面と同じ XXL の続き（2026-12-07。計画書 docs/plans/amai-more3.md §2.4）
   const LEVELS = Object.freeze([
     { from: 1, to: 4, tier: "S", lids: 0, ices: 0 },
     { from: 5, to: 8, tier: "M", lids: 0, ices: 0 },
@@ -120,6 +120,7 @@
     { from: 25, to: 30, tier: "XL", lids: 3, ices: 1 },
     { from: 31, to: 36, tier: "XL", lids: 3, ices: 2 },
     { from: 37, to: 250, tier: "XXL", lids: 4, ices: 3 },
+    { from: 251, to: 350, tier: "XXL", lids: 4, ices: 3 },
   ].map((r) => Object.freeze(r)));
   const REPEAT_K = { kmin: 12, kmax: 40 };
 
@@ -174,6 +175,24 @@
     ["kumakouenodoru", "XXL"], ["usagiyukiyamaoekaki", "XXL"], ["pandaumibebooru", "XXL"], ["inuyuuenchihon", "XXL"], ["kumahanabatakeoyatsu", "XXL"], ["usagidaidokorooekaki", "XXL"],
     ["nekomachiutau", "XXL"], ["pandakouennemuru", "XXL"], ["butadaidokoroodoru", "XXL"], ["inumorioekaki", "XXL"], ["penginhoshizorajitensha", "XXL"], ["kaeruyuuenchibooru", "XXL"],
     ["pandayukiyamanemuru", "XXL"], ["zouumibeoekaki", "XXL"], ["kumamorioyatsu", "XXL"], ["nekohanabatakeodoru", "XXL"],
+    // 251〜350 面（XXL の続き。2026-12-07 に足した 100 枚。250→251 面の境目もふくめて 37 面からと同じ並べ方の決まり。計画書 docs/plans/amai-more3.md）
+    ["hitsujihataketaiko", "XXL"], ["hiyokomomijinawatobi", "XXL"], ["kamesuizokukanhon", "XXL"], ["butayuuenchishabondama", "XXL"], ["hitsujimachiutau", "XXL"], ["hiyokohanabatakeoekaki", "XXL"],
+    ["kameumibenemuru", "XXL"], ["zousuizokukanoyatsu", "XXL"], ["kaeruhatakebooru", "XXL"], ["hiyokomomijiodoru", "XXL"], ["kamekouenjitensha", "XXL"], ["hitsujimoritaiko", "XXL"],
+    ["inuhatakenawatobi", "XXL"], ["kumamomijihon", "XXL"], ["nekosuizokukanshabondama", "XXL"], ["hiyokohoshizorautau", "XXL"], ["hitsujidaidokorooyatsu", "XXL"], ["kamemomijioekaki", "XXL"],
+    ["pandayukiyamataiko", "XXL"], ["penginhatakenemuru", "XXL"], ["hitsujisuizokukanshabondama", "XXL"], ["hiyokoumibebooru", "XXL"], ["kameyuuenchiodoru", "XXL"], ["usagimomijinawatobi", "XXL"],
+    ["hitsujihatakejitensha", "XXL"], ["hiyokosuizokukanhon", "XXL"], ["kamehoshizorautau", "XXL"], ["kaerumorinawatobi", "XXL"], ["kamemachitaiko", "XXL"], ["hiyokohataketabako", "XXL"],
+    ["hitsujisuizokukanoekaki", "XXL"], ["zoumomijiodoru", "XXL"], ["nekokouenshabondama", "XXL"], ["hiyokodaidokorooyatsu", "XXL"], ["kamehanabatakejitensha", "XXL"], ["hitsujimomijihon", "XXL"],
+    ["kumasuizokukanutau", "XXL"], ["hitsujihatakenemuru", "XXL"], ["penginyukiyamataiko", "XXL"], ["kameyuuenchibooru", "XXL"], ["hiyokokouennawatobi", "XXL"], ["butahatakeoyatsu", "XXL"],
+    ["pandamomijiutau", "XXL"], ["hiyokosuizokukanoekaki", "XXL"], ["hitsujiumibehon", "XXL"], ["kamesuizokukanshabondama", "XXL"], ["hiyokomorinemuru", "XXL"], ["hitsujimomijinawatobi", "XXL"],
+    ["kamehatakebooru", "XXL"], ["hiyokomachijitensha", "XXL"], ["pandamomijitaiko", "XXL"], ["hitsujihatakeodoru", "XXL"], ["usagihanabatakenawatobi", "XXL"], ["kamesuizokukanutau", "XXL"],
+    ["hitsujihoshizoraoyatsu", "XXL"], ["hiyokoyuuenchitaiko", "XXL"], ["inumomijihon", "XXL"], ["kameumibeshabondama", "XXL"], ["kaerusuizokukanoekaki", "XXL"], ["hiyokohatakejitensha", "XXL"],
+    ["kumamoritaiko", "XXL"], ["hitsujidaidokoroodoru", "XXL"], ["kamehatakenawatobi", "XXL"], ["butasuizokukanhon", "XXL"], ["nekomomijiutau", "XXL"], ["hitsujiyukiyamabooru", "XXL"],
+    ["hiyokohatakenemuru", "XXL"], ["kamehanabatakeoekaki", "XXL"], ["zoumomijishabondama", "XXL"], ["penginsuizokukantaiko", "XXL"], ["kamekouennawatobi", "XXL"], ["hiyokohoshizoratabako", "XXL"],
+    ["hitsujiyuuenchijitensha", "XXL"], ["hiyokohatakeoyatsu", "XXL"], ["hitsujimomijiutau", "XXL"], ["kamemorihon", "XXL"], ["inumachinawatobi", "XXL"], ["zouumibeshabondama", "XXL"],
+    ["kamesuizokukantaiko", "XXL"], ["hitsujimomijibooru", "XXL"], ["hiyokomachiodoru", "XXL"], ["penginsuizokukanoekaki", "XXL"], ["usagihatakeutau", "XXL"], ["hitsujihoshizoranemuru", "XXL"],
+    ["kamedaidokorooyatsu", "XXL"], ["hiyokoyukiyamahon", "XXL"], ["butahatakeshabondama", "XXL"], ["hiyokomomijitaiko", "XXL"], ["kamesuizokukanoyatsu", "XXL"], ["hitsujiumibenawatobi", "XXL"],
+    ["pandahatakejitensha", "XXL"], ["nekosuizokukanhon", "XXL"], ["kamemomijinemuru", "XXL"], ["hiyokokouenbooru", "XXL"], ["hitsujimorioekaki", "XXL"], ["kumayuuenchitaiko", "XXL"],
+    ["kaeruhatakenawatobi", "XXL"], ["hitsujihanabatakeshabondama", "XXL"], ["kamemomijiodoru", "XXL"], ["hiyokosuizokukanutau", "XXL"],
   ].map(([id, tier]) => Object.freeze({ id, tier }));
 
   // 予備 2 の絵（§2.2 の 8.。りんご。絵が読めないときもこれで遊べる）
@@ -263,7 +282,7 @@
 
   // Node では絵のファイルを読む（無ければ空）。ブラウザでは index.html が先に読んでいる
   if (typeof module !== "undefined" && module.exports && typeof require === "function") {
-    for (const f of ["./pictures-a.js", "./pictures-b.js", "./pictures-c.js", "./pictures-d.js", "./pictures-e.js", "./pictures-f.js"]) {
+    for (const f of ["./pictures-a.js", "./pictures-b.js", "./pictures-c.js", "./pictures-d.js", "./pictures-e.js", "./pictures-f.js", "./pictures-g.js", "./pictures-h.js"]) {
       try {
         const m = require(f);
         if (!root.AmaiPictures && m && typeof m.add === "function") root.AmaiPictures = m;
@@ -863,8 +882,8 @@
       const b = bookOf(book);
       // ずかんにまだ無い絵（0 回）を、反転せずに先に出す。3 枚目から（1・2 枚目はやさしい面だけの絵）。
       // 3〜48 枚目も入れるのは、絵を描き直して id が替わったとき（2026-11-02）、くり返しに入っている人が新しい絵を
-      // 反転のくり返しで初めて見ないようにするため（計画書 docs/plans/amai-redraw.md §8.2）。足した 49〜250 枚目も同じ
-      // （ベスト 49 以上・101 以上・151 以上・201 以上だった人や、並べ替えで前の面に動いた絵を飛ばした人は、その絵を 251 面から反転せずに先に見る）
+      // 反転のくり返しで初めて見ないようにするため（計画書 docs/plans/amai-redraw.md §8.2）。足した 49〜350 枚目も同じ
+      // （ベスト 49 以上・101 以上・151 以上・201 以上・251 以上だった人や、並べ替えで前の面に動いた絵を飛ばした人は、その絵を 351 面から反転せずに先に見る）
       for (let i = FRESH_FROM - 1; i < PICTURE_ORDER.length; i++) {
         if (gotOf(b, PICTURE_ORDER[i].id) === 0) return Object.freeze({ id: PICTURE_ORDER[i].id, mirror: false, repeat: false });
       }
@@ -1763,7 +1782,7 @@
   }
 
   // 面えらび（2026-11-03。計画書 docs/plans/amai-select.md §1）：選べるのは 1〜ベスト＋1 面。
-  // 一覧に並べるのは 1〜250 面（BASE_PICTURES。絵が 1 枚ずつ決まっている面）。ベスト＋1 が 251 面より先なら、
+  // 一覧に並べるのは 1〜350 面（BASE_PICTURES。絵が 1 枚ずつ決まっている面）。ベスト＋1 が 351 面より先なら、
   // その 1 面だけを「つづき」として別に出す（一覧を長くしない）。壊れたベストは 0（1 面だけ選べる）。例外を出さない
   function levelChoices(best) {
     const b = validateBest(best);

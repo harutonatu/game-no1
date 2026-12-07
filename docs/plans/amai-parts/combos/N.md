@@ -6,13 +6,13 @@
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 338 | XXL | nekosuizokukanshabondama | すいぞくかんで ねこが しゃぼんだまを ふく | "" | すいぞくかん | ねこ | しゃぼんだまを ふく | x=30 y=46 |
-| 325 | XXL | nekokouenshabondama | こうえんで ねこが しゃぼんだまを ふく | "" | こうえん | ねこ | しゃぼんだまを ふく | x=37 y=46 ぎゃく 背景ぎゃく |
-| 343 | XXL | zoumomijishabondama | もみじの やまで ぞうが しゃぼんだまを ふく | aki | もみじの やま | ぞう | しゃぼんだまを ふく | x=30 y=46 背景ぎゃく sky=P |
-| 305 | XXL | zouumibeshabondama | うみべで ぞうが しゃぼんだまを ふく | natsu | うみべ | ぞう | しゃぼんだまを ふく | x=34 y=46 ぎゃく 背景ぎゃく sky=P |
-| 348 | XXL | butahatakeshabondama | はたけで ぶたが しゃぼんだまを ふく | "" | はたけ | ぶた | しゃぼんだまを ふく | x=37 y=46 ぎゃく 背景ぎゃく |
-| 314 | XXL | butayuuenchishabondama | ゆうえんちで ぶたが しゃぼんだまを ふく | "" | ゆうえんち | ぶた | しゃぼんだまを ふく | x=26 y=46 sky=S |
-| 333 | XXL | usagimomijinawatobi | もみじの やまで うさぎが なわとびを する | aki | もみじの やま | うさぎ | なわとびを する | x=30 y=46 |
-| 345 | XXL | usagihanabatakenawatobi | はなばたけで うさぎが なわとびを する | haru | はなばたけ | うさぎ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |
-| 337 | XXL | inuhatakenawatobi | はたけで いぬが なわとびを する | "" | はたけ | いぬ | なわとびを する | x=30 y=46 |
-| 318 | XXL | inumachinawatobi | まちで いぬが なわとびを する | "" | まち | いぬ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |
+| 265 | XXL | nekosuizokukanshabondama | すいぞくかんで ねこが しゃぼんだまを ふく | "" | すいぞくかん | ねこ | しゃぼんだまを ふく | x=30 y=46 |
+| 283 | XXL | nekokouenshabondama | こうえんで ねこが しゃぼんだまを ふく | "" | こうえん | ねこ | しゃぼんだまを ふく | x=37 y=46 ぎゃく 背景ぎゃく |
+| 319 | XXL | zoumomijishabondama | もみじの やまで ぞうが しゃぼんだまを ふく | aki | もみじの やま | ぞう | しゃぼんだまを ふく | x=30 y=46 背景ぎゃく sky=P |
+| 328 | XXL | zouumibeshabondama | うみべで ぞうが しゃぼんだまを ふく | natsu | うみべ | ぞう | しゃぼんだまを ふく | x=34 y=46 ぎゃく 背景ぎゃく sky=P |
+| 337 | XXL | butahatakeshabondama | はたけで ぶたが しゃぼんだまを ふく | "" | はたけ | ぶた | しゃぼんだまを ふく | x=37 y=46 ぎゃく 背景ぎゃく |
+| 254 | XXL | butayuuenchishabondama | ゆうえんちで ぶたが しゃぼんだまを ふく | "" | ゆうえんち | ぶた | しゃぼんだまを ふく | x=26 y=46 sky=S |
+| 274 | XXL | usagimomijinawatobi | もみじの やまで うさぎが なわとびを する | aki | もみじの やま | うさぎ | なわとびを する | x=30 y=46 |
+| 303 | XXL | usagihanabatakenawatobi | はなばたけで うさぎが なわとびを する | haru | はなばたけ | うさぎ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |
+| 263 | XXL | inuhatakenawatobi | はたけで いぬが なわとびを する | "" | はたけ | いぬ | なわとびを する | x=30 y=46 |
+| 327 | XXL | inumachinawatobi | まちで いぬが なわとびを する | "" | まち | いぬ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |

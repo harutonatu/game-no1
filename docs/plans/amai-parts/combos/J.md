@@ -6,13 +6,13 @@
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 294 | XXL | kamehatakebooru | はたけで かめが ボールで あそぶ | "" | はたけ | かめ | ボールで あそぶ | x=30 y=46 |
-| 278 | XXL | kameyuuenchibooru | ゆうえんちで かめが ボールで あそぶ | "" | ゆうえんち | かめ | ボールで あそぶ | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
-| 340 | XXL | kamemomijinemuru | もみじの やまで かめが ねむる | aki | もみじの やま | かめ | ねむる | x=30 y=46 |
-| 317 | XXL | kameumibenemuru | うみべで かめが ねむる | natsu | うみべ | かめ | ねむる | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
-| 296 | XXL | kamemomijioekaki | もみじの やまで かめが おえかきを する | aki | もみじの やま | かめ | おえかきを する | x=30 y=46 |
-| 308 | XXL | kamehanabatakeoekaki | はなばたけで かめが おえかきを する | haru | はなばたけ | かめ | おえかきを する | x=34 y=46 ぎゃく 背景ぎゃく |
-| 264 | XXL | kamemomijiodoru | もみじの やまで かめが おどる | aki | もみじの やま | かめ | おどる | x=27 y=46 |
-| 300 | XXL | kameyuuenchiodoru | ゆうえんちで かめが おどる | "" | ゆうえんち | かめ | おどる | x=40 y=46 ぎゃく ground=C |
-| 288 | XXL | kamesuizokukanhon | すいぞくかんで かめが ほんを よむ | "" | すいぞくかん | かめ | ほんを よむ | x=30 y=46 |
-| 254 | XXL | kamemorihon | もりで かめが ほんを よむ | "" | もり | かめ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |
+| 299 | XXL | kamehatakebooru | はたけで かめが ボールで あそぶ | "" | はたけ | かめ | ボールで あそぶ | x=30 y=46 |
+| 290 | XXL | kameyuuenchibooru | ゆうえんちで かめが ボールで あそぶ | "" | ゆうえんち | かめ | ボールで あそぶ | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
+| 343 | XXL | kamemomijinemuru | もみじの やまで かめが ねむる | aki | もみじの やま | かめ | ねむる | x=30 y=46 |
+| 257 | XXL | kameumibenemuru | うみべで かめが ねむる | natsu | うみべ | かめ | ねむる | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
+| 268 | XXL | kamemomijioekaki | もみじの やまで かめが おえかきを する | aki | もみじの やま | かめ | おえかきを する | x=30 y=46 |
+| 318 | XXL | kamehanabatakeoekaki | はなばたけで かめが おえかきを する | haru | はなばたけ | かめ | おえかきを する | x=34 y=46 ぎゃく 背景ぎゃく |
+| 349 | XXL | kamemomijiodoru | もみじの やまで かめが おどる | aki | もみじの やま | かめ | おどる | x=27 y=46 |
+| 273 | XXL | kameyuuenchiodoru | ゆうえんちで かめが おどる | "" | ゆうえんち | かめ | おどる | x=40 y=46 ぎゃく ground=C |
+| 253 | XXL | kamesuizokukanhon | すいぞくかんで かめが ほんを よむ | "" | すいぞくかん | かめ | ほんを よむ | x=30 y=46 |
+| 326 | XXL | kamemorihon | もりで かめが ほんを よむ | "" | もり | かめ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |

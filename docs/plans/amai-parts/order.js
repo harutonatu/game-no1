@@ -1,4 +1,5 @@
 // 使い方：node docs/plans/amai-parts/order.js [--combos]
+//        node docs/plans/amai-parts/order.js --more3 [--combos]（251〜350 面。下の「251 面から」）
 // あまいものあつめの面の並べ替え（計画書 docs/plans/amai-parts.md §12〜§14・約束 docs/ari-contract.md §2.6 の「面の並べ方の決まり」）。
 // 入力：order-before.txt（並べ替える前の 250 枚。1〜200 面は v77 まで（PICTURE_ORDER は v76 と同じ）の PICTURE_ORDER、201〜250 面は combos/*.md の仮の面）。
 // 出力：order.txt（並べ替えた 250 枚。「面 段 id」）。--combos のときは combos/A〜E.md の表の「面」の列だけを新しい番号に書き直す
@@ -18,14 +19,21 @@
 // 計算（37〜250 面＝XXL。2026-11-11 に「前の位置からなるべく動かさない」をやめた。計画書 §14.3）：XL_PICK を置いたあとに、乱数を使わず前から 1 面ずつ、
 //   決まりに合う絵のうち「動物・場所・行動それぞれの遅れ（その値の XXL の中の枚数 × 置いた面の数 ÷ 214 − もう置いた数）の合計」が大きい絵を先に選ぶ
 //   （同じなら id の辞書順。深さ優先。行き詰まったら戻る）。どの動物・場所・行動も 37〜250 面に同じくらいの間で散る。
+// 251 面から（2026-12-07。計画書 docs/plans/amai-more3.md §2.4・約束 docs/ari-contract.md §2.6。ユーザー「100面たします／それ以外はおすすめで」）：
+//   --more3 のときは、order.txt の 1〜250 面（と 1 行目の説明）を 1 文字も変えずにそのまま残し、combos/F〜P.md の 100 枚を 251〜350 面に並べて
+//   order.txt の後ろに足す（1〜250 面は、order-before.txt から上の計算で作り直した並びと同じかを先に確かめる）。
+//   決まりは 37 面からと同じ（となりに同じ行動・場所・動物を続けない／同じ行動は間を 3 面以上あける／連続 6 面に同じ動物・同じ場所は 2 回まで）で、
+//   250→251 面の境目もふくめて守る（300→301 面〔pictures-g.js と h.js の境目〕もふつうのとなり）。計算は spreadXXL と同じ（遅れの合計が大きい絵を先に。
+//   遅れは 100 枚の中の枚数で数える。同じなら id の辞書順。深さ優先）。--combos のときは combos/F〜P.md の「面」の列だけを書き直す。
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const DIR = __dirname;
 
-const ANIMALS = "neko kuma usagi inu panda pengin zou buta kaeru".split(" ");
-const PLACES = "kouen umibe daidokoro yukiyama mori hanabatake machi yuuenchi hoshizora".split(" ");
-const ACTS = "oyatsu booru nemuru oekaki odoru hon utau jitensha".split(" ");
+// 2026-12-07：251〜350 面の 3 匹（hiyoko kame hitsuji）・3 か所（hatake suizokukan momiji）・4 つ（shabondama nawatobi taiko tabako）を足した
+const ANIMALS = "neko kuma usagi inu panda pengin zou buta kaeru hiyoko kame hitsuji".split(" ");
+const PLACES = "kouen umibe daidokoro yukiyama mori hanabatake machi yuuenchi hoshizora hatake suizokukan momiji".split(" ");
+const ACTS = "oyatsu booru nemuru oekaki odoru hon utau jitensha shabondama nawatobi taiko tabako".split(" ");
 const TIER_ORDER = ["S", "M", "L", "XL", "XXL"];
 const GAP_FROM = 37;   // ここから（最後の面がこの番号以上の連続 4 面）は同じ行動の間を 3 面以上あける
 const WIN = 4;
@@ -143,6 +151,7 @@ function solve(before) {
 }
 
 // 37〜250 面（XXL）：動物・場所・行動がまんべんなく散る並び（上の説明。out の最後〔36 面〕に続けて置く）
+// 251〜350 面も同じ形で使う（out の最後〔250 面〕に続けて置く）
 function spreadXXL(out, list) {
   const items = list.slice().sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   const K = items.length;
@@ -182,9 +191,9 @@ function spreadXXL(out, list) {
 }
 
 // combos/*.md の面の列だけを書き直す
-function rewriteCombos(newNo) {
+function rewriteCombos(newNo, files = ["A", "B", "C", "D", "E"]) {
   let changed = 0;
-  for (const f of ["A", "B", "C", "D", "E"]) {
+  for (const f of files) {
     const file = path.join(DIR, "combos", f + ".md");
     const lines = fs.readFileSync(file, "utf8").split("\n");
     const res = lines.map((line) => {
@@ -215,8 +224,10 @@ function main() {
   after.forEach((x, i) => { if (before[i].tier !== x.tier) throw new Error("段の並びが変わった: " + (i + 1)); });
   const b = countRules(before), a = countRules(after);
   if (a.act || a.place || a.animal || a.gap || a.animal6 || a.place6) throw new Error("決まりに合わない: " + JSON.stringify(a));
+  // 251 面から（--more3 が足した行）があれば、そのまま後ろに残す（2026-12-07）
+  const tail = fs.readFileSync(path.join(DIR, "order.txt"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).slice(250);
   fs.writeFileSync(path.join(DIR, "order.txt"),
-    "# 並べ替えた 250 枚（order.js が書き出す。手で直さない）。面 段 id\n" + after.map((x, i) => `${i + 1} ${x.tier} ${x.id}`).join("\n") + "\n");
+    "# 並べ替えた 250 枚（order.js が書き出す。手で直さない）。面 段 id\n" + after.map((x, i) => `${i + 1} ${x.tier} ${x.id}`).join("\n") + "\n" + tail.map((l) => l + "\n").join(""));
   let moved = 0, maxMove = 0;
   after.forEach((x, i) => { const d = Math.abs(x.n - 1 - i); if (d) moved++; if (d > maxMove) maxMove = d; });
   const say = (r) => "となりで同じ行動 " + r.act + "・場所 " + r.place + "・動物 " + r.animal + "・37 面からの連続 4 面に同じ行動 " + r.gap +
@@ -231,5 +242,54 @@ function main() {
   }
 }
 
-if (require.main === module) main();
+// ---- 251 面から（上の「251 面から」）
+const MORE3_FILES = ["F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P"];
+const MORE3_FROM = 251, MORE3_N = 100;
+function readMore3() {
+  const list = [];
+  for (const f of MORE3_FILES) {
+    for (const line of fs.readFileSync(path.join(DIR, "combos", f + ".md"), "utf8").split("\n")) {
+      const m = /^\|\s*(\d+)\s*\|\s*(S|M|L|XL|XXL)\s*\|\s*([a-z]+)\s*\|/.exec(line);
+      if (!m) continue;
+      const q = parseId(m[3]);
+      if (!q) throw new Error("id を動物・場所・行動に読めない: " + m[3]);
+      if (m[2] !== "XXL") throw new Error("251 面からの絵が XXL でない: " + m[3]);
+      list.push({ n: Number(m[1]), tier: m[2], id: m[3], file: f, ...q });
+    }
+  }
+  if (list.length !== MORE3_N || new Set(list.map((x) => x.id)).size !== MORE3_N) throw new Error("combos/F〜P.md が 100 枚（id の重なり無し）でない: " + list.length);
+  return list;
+}
+function mainMore3() {
+  const txt = fs.readFileSync(path.join(DIR, "order.txt"), "utf8");
+  const lines = txt.split("\n");
+  // 1 行目の説明と 1〜250 面（2〜251 行目）はそのまま残す
+  const keep = lines.slice(0, 1 + 250);
+  const fixed = keep.slice(1).map((line, i) => {
+    const [n, tier, id] = line.split(" ");
+    if (Number(n) !== i + 1) throw new Error("order.txt の 1〜250 面の番号が続いていない: " + line);
+    return { n: Number(n), tier, id };
+  });
+  // 1〜250 面が order-before.txt からの計算と同じか
+  const again = solve(readBefore());
+  again.forEach((x, i) => { if (x.id !== fixed[i].id || x.tier !== fixed[i].tier) throw new Error("order.txt の " + (i + 1) + " 面が計算と合わない"); });
+  const out = again.slice();
+  const more = readMore3();
+  const ids = new Set(out.map((x) => x.id));
+  for (const x of more) if (ids.has(x.id)) throw new Error("1〜250 面の id と重なる: " + x.id);
+  spreadXXL(out, more);
+  if (out.length !== 250 + MORE3_N) throw new Error("枚数が合わない");
+  const r = countRules(out);
+  if (r.act || r.place || r.animal || r.gap || r.animal6 || r.place6) throw new Error("決まりに合わない: " + JSON.stringify(r));
+  const body = keep.join("\n") + "\n" + out.slice(250).map((x, i) => `${MORE3_FROM + i} ${x.tier} ${x.id}`).join("\n") + "\n";
+  if (!body.startsWith(keep.join("\n") + "\n") || !txt.startsWith(keep.join("\n"))) throw new Error("1〜250 面が変わった");
+  fs.writeFileSync(path.join(DIR, "order.txt"), body);
+  console.log("251〜350 面を並べた：" + JSON.stringify(r));
+  if (process.argv.includes("--combos")) {
+    const no = new Map(out.slice(250).map((x, i) => [x.id, MORE3_FROM + i]));
+    console.log("combos/F〜P の面を書き直した行：" + rewriteCombos(no, MORE3_FILES));
+  }
+}
+
+if (require.main === module) { if (process.argv.includes("--more3")) mainMore3(); else main(); }
 module.exports = { parseId, countRules, ANIMALS, PLACES, ACTS, GAP_FROM };

@@ -6,13 +6,13 @@
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 273 | XXL | hitsujimomijihon | もみじの やまで ひつじが ほんを よむ | aki | もみじの やま | ひつじ | ほんを よむ | x=30 y=46 |
-| 297 | XXL | hitsujiumibehon | うみべで ひつじが ほんを よむ | natsu | うみべ | ひつじ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |
-| 277 | XXL | hitsujimomijiutau | もみじの やまで ひつじが うたう | aki | もみじの やま | ひつじ | うたう | x=30 y=46 |
-| 289 | XXL | hitsujimachiutau | まちで ひつじが うたう | "" | まち | ひつじ | うたう | x=34 y=46 ぎゃく 背景ぎゃく |
-| 344 | XXL | hitsujihatakejitensha | はたけで ひつじが じてんしゃに のる | "" | はたけ | ひつじ | じてんしゃに のる | x=30 y=46 |
-| 261 | XXL | hitsujiyuuenchijitensha | ゆうえんちで ひつじが じてんしゃに のる | "" | ゆうえんち | ひつじ | じてんしゃに のる | x=34 y=46 ぎゃく 背景ぎゃく sky=S |
-| 309 | XXL | nekosuizokukanhon | すいぞくかんで ねこが ほんを よむ | "" | すいぞくかん | ねこ | ほんを よむ | x=27 y=46 背景ぎゃく |
-| 342 | XXL | kumasuizokukanutau | すいぞくかんで くまが うたう | "" | すいぞくかん | くま | うたう | x=35 y=46 背景ぎゃく |
-| 319 | XXL | usagihatakeutau | はたけで うさぎが うたう | "" | はたけ | うさぎ | うたう | x=28 y=46 ぎゃく |
-| 346 | XXL | inumomijihon | もみじの やまで いぬが ほんを よむ | aki | もみじの やま | いぬ | ほんを よむ | x=30 y=46 |
+| 286 | XXL | hitsujimomijihon | もみじの やまで ひつじが ほんを よむ | aki | もみじの やま | ひつじ | ほんを よむ | x=30 y=46 |
+| 295 | XXL | hitsujiumibehon | うみべで ひつじが ほんを よむ | natsu | うみべ | ひつじ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |
+| 325 | XXL | hitsujimomijiutau | もみじの やまで ひつじが うたう | aki | もみじの やま | ひつじ | うたう | x=30 y=46 |
+| 255 | XXL | hitsujimachiutau | まちで ひつじが うたう | "" | まち | ひつじ | うたう | x=34 y=46 ぎゃく 背景ぎゃく |
+| 275 | XXL | hitsujihatakejitensha | はたけで ひつじが じてんしゃに のる | "" | はたけ | ひつじ | じてんしゃに のる | x=30 y=46 |
+| 323 | XXL | hitsujiyuuenchijitensha | ゆうえんちで ひつじが じてんしゃに のる | "" | ゆうえんち | ひつじ | じてんしゃに のる | x=34 y=46 ぎゃく 背景ぎゃく sky=S |
+| 342 | XXL | nekosuizokukanhon | すいぞくかんで ねこが ほんを よむ | "" | すいぞくかん | ねこ | ほんを よむ | x=27 y=46 背景ぎゃく |
+| 287 | XXL | kumasuizokukanutau | すいぞくかんで くまが うたう | "" | すいぞくかん | くま | うたう | x=35 y=46 背景ぎゃく |
+| 333 | XXL | usagihatakeutau | はたけで うさぎが うたう | "" | はたけ | うさぎ | うたう | x=28 y=46 ぎゃく |
+| 307 | XXL | inumomijihon | もみじの やまで いぬが ほんを よむ | aki | もみじの やま | いぬ | ほんを よむ | x=30 y=46 |

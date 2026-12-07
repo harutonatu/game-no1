@@ -84,6 +84,8 @@ const APP_FILES = [
   "./games/amai/pictures-d.js",
   "./games/amai/pictures-e.js",
   "./games/amai/pictures-f.js",
+  "./games/amai/pictures-g.js",
+  "./games/amai/pictures-h.js",
   "./games/machi/",
   "./games/machi/index.html",
   "./games/machi/logic.js",

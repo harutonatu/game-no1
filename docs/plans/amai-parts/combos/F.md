@@ -7,6 +7,6 @@ compose.py の名前の表（PLACE・ANIMAL・ACT）に はたけ・すいぞく
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 251 | XXL | hiyokohataketabako | はたけで ひよこが タバコを すう | "" | はたけ | ひよこ | タバコを すう | x=24 y=46 |
-| 252 | XXL | kamesuizokukantaiko | すいぞくかんで かめが たいこを たたく | "" | すいぞくかん | かめ | たいこを たたく | x=26 y=46 |
-| 253 | XXL | hitsujimomijinawatobi | もみじの やまで ひつじが なわとびを する | aki | もみじの やま | ひつじ | なわとびを する | x=32 y=46 |
+| 280 | XXL | hiyokohataketabako | はたけで ひよこが タバコを すう | "" | はたけ | ひよこ | タバコを すう | x=24 y=46 |
+| 329 | XXL | kamesuizokukantaiko | すいぞくかんで かめが たいこを たたく | "" | すいぞくかん | かめ | たいこを たたく | x=26 y=46 |
+| 298 | XXL | hitsujimomijinawatobi | もみじの やまで ひつじが なわとびを する | aki | もみじの やま | ひつじ | なわとびを する | x=32 y=46 |

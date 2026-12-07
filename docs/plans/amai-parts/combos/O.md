@@ -6,13 +6,13 @@
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 326 | XXL | kaeruhatakenawatobi | はたけで かえるが なわとびを する | "" | はたけ | かえる | なわとびを する | x=30 y=46 |
-| 313 | XXL | kaerumorinawatobi | もりで かえるが なわとびを する | "" | もり | かえる | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく ground=Y |
-| 307 | XXL | kumamoritaiko | もりで くまが たいこを たたく | "" | もり | くま | たいこを たたく | x=30 y=46 |
-| 339 | XXL | kumayuuenchitaiko | ゆうえんちで くまが たいこを たたく | "" | ゆうえんち | くま | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく |
-| 349 | XXL | pandamomijitaiko | もみじの やまで ぱんだが たいこを たたく | aki | もみじの やま | ぱんだ | たいこを たたく | x=30 y=46 |
-| 320 | XXL | pandayukiyamataiko | ゆきやまで ぱんだが たいこを たたく | fuyu | ゆきやま | ぱんだ | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく ground=S |
-| 315 | XXL | penginsuizokukantaiko | すいぞくかんで ぺんぎんが たいこを たたく | "" | すいぞくかん | ぺんぎん | たいこを たたく | x=30 y=46 |
-| 330 | XXL | penginyukiyamataiko | ゆきやまで ぺんぎんが たいこを たたく | fuyu | ゆきやま | ぺんぎん | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく |
-| 311 | XXL | pandahatakejitensha | はたけで ぱんだが じてんしゃに のる | "" | はたけ | ぱんだ | じてんしゃに のる | x=35 y=46 背景ぎゃく |
-| 316 | XXL | zoumomijiodoru | もみじの やまで ぞうが おどる | aki | もみじの やま | ぞう | おどる | x=28 y=46 ぎゃく sky=P |
+| 347 | XXL | kaeruhatakenawatobi | はたけで かえるが なわとびを する | "" | はたけ | かえる | なわとびを する | x=30 y=46 |
+| 278 | XXL | kaerumorinawatobi | もりで かえるが なわとびを する | "" | もり | かえる | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく ground=Y |
+| 311 | XXL | kumamoritaiko | もりで くまが たいこを たたく | "" | もり | くま | たいこを たたく | x=30 y=46 |
+| 346 | XXL | kumayuuenchitaiko | ゆうえんちで くまが たいこを たたく | "" | ゆうえんち | くま | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく |
+| 301 | XXL | pandamomijitaiko | もみじの やまで ぱんだが たいこを たたく | aki | もみじの やま | ぱんだ | たいこを たたく | x=30 y=46 |
+| 269 | XXL | pandayukiyamataiko | ゆきやまで ぱんだが たいこを たたく | fuyu | ゆきやま | ぱんだ | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく ground=S |
+| 320 | XXL | penginsuizokukantaiko | すいぞくかんで ぺんぎんが たいこを たたく | "" | すいぞくかん | ぺんぎん | たいこを たたく | x=30 y=46 |
+| 289 | XXL | penginyukiyamataiko | ゆきやまで ぺんぎんが たいこを たたく | fuyu | ゆきやま | ぺんぎん | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく |
+| 341 | XXL | pandahatakejitensha | はたけで ぱんだが じてんしゃに のる | "" | はたけ | ぱんだ | じてんしゃに のる | x=35 y=46 背景ぎゃく |
+| 282 | XXL | zoumomijiodoru | もみじの やまで ぞうが おどる | aki | もみじの やま | ぞう | おどる | x=28 y=46 ぎゃく sky=P |
