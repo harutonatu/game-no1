@@ -1354,7 +1354,7 @@
     let nodes = 0, steps = 0, result = s0 ? null : "unknown", out = 0, stack = null;   // nodes＝開いた局面（上限 limit）・steps＝落ち着かせた回数（run(n) の区切り）
     // 頭打ち（既定 COUNT_CAP）。ヒント（makeHintPlan）だけが大きくして候補どうしの大小を付ける。CAP がちがう数えは覚えを分ける（覚えの v は CAP で頭打ちの値なので）
     const CAP = isInt(o.cap) && o.cap >= 1 ? o.cap : COUNT_CAP;
-    const lower =() => { let t = 0; for (const f of stack) t += f.acc; return t; };
+    const lower = () => { let t = 0; for (const f of stack) t += f.acc; return t; };
     // 打ち切り・頭打ちのとき：積んでいる局面のそれぞれに「そこから先で見つけた数」を下の限りとして覚える
     function keepLower() {
       let t = 0;

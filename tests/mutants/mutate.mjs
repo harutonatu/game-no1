@@ -609,6 +609,7 @@ const M = [
   ['MA140 あまいものあつめ：深く数える上限を COUNT_LIMIT に戻す（わからないのまま予備軍のカードが出ない。見つける：AW54 ①）', 'ルール', 'games/amai/count-worker.js', 'limit: L.COUNT_DEEP_LIMIT })', 'limit: L.COUNT_LIMIT })'],
   ['MA141 あまいものあつめ：深く数えた答えの番号を見ない（押す前の局面の 0 で予備軍のカード。見つける：AW54 ③）', 'ルール', 'games/amai/main.js', 'if (countDeep === null || m.seq !== countDeep) return;', 'if (countDeep === null) return;'],
   ['MA142 あまいものあつめ：深く数えた答えで予備軍か調べない（カードが出ない。見つける：AW54 ①④）', 'ルール', 'games/amai/main.js', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();\n    onCounted();', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();'],
+  ['MA143 あまいものあつめ：ヒントの手で同じ値のとき「ちょうど」の子を先にしない（見つける：AL31 ①。2 面・子の上限 3）', 'ルール', 'games/amai/logic.js', 'const better = (a, z) => (z.v - a.v) || ((z.x ? 1 : 0) - (a.x ? 1 : 0)) || (a.i - z.i);', 'const better = (a, z) => (z.v - a.v) || (a.i - z.i);'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）
   ['MC1 ぼくのまち：いりぐちと つながっていなくても 育つ（connected が みちの塊が あるだけで真。見つける：CL3）', 'ルール', 'games/machi/logic.js', 'return z >= 0 && s.net.comps[z] && s.net.comps[z].entry;', 'return z >= 0 && !!s.net.comps[z];'],

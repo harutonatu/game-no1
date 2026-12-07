@@ -74,7 +74,7 @@
   const HINT_TICKET_ZERO = "ヒントけんは あさ 6じはんに 1まい ふえるよ";
   const HINT_THINK = "ヒントを かんがえてるよ…";
   const HINT_THINK2 = "ヒントを かんがえなおしてるよ…";
-  const hintGuideText = (n) => `ヒント のこり ${n}て：ひかっている はこを おしてね`;
+  const hintGuideText = (n) => `ヒント あと ${n}て：ひかっている はこを おしてね`;   // ボタンの「のこり N まい」（けんの数）と分ける（v91 UX U2）
   const HINT_GUIDE_END = "ヒントは ここまで。がんばってね";
   const HINT_NOT_FOUND = "いまは ヒントが みつからなかったよ。けんは へって いないよ";
   const HINT_NOT_FOUND2 = "ここからは ヒントが みつからなかったよ";
@@ -461,8 +461,10 @@
   //   Worker が落ちた・答えが来ないときは j.fallback()（画面のスレッドで区切って回す作りで やり直す）
   function startJob(j) {
     if (job && job !== j) {
-      if (job.remote && !j.remote) cwPost({ t: "stop" });
-      if (typeof job.abort === "function") safeCall(() => job.abort());
+      const old = job;
+      job = null;   // 先に外してから取りやめる（取りやめの中で次の調べを頼んでも、入れ子で同じ取りやめをくり返さない）
+      if (old.remote && !j.remote) cwPost({ t: "stop" });
+      if (typeof old.abort === "function") safeCall(() => old.abort());
     }
     j.run = runId;
     job = j;
@@ -743,7 +745,13 @@
     let states = null;
     const base0Sure = !custom;
     const check = () => presses.length === np && !!state && !state.won;
-    const abort = () => { rescuing = false; renderTools(); if (run === runId) { dropSearchHint(); if (countWant()) startCount(true); } };   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
+    const abort = () => {   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
+      rescuing = false; renderTools();
+      if (run !== runId) return;
+      dropSearchHint(); if (countWant()) startCount(true);
+      const g = guide;   // 探す間 待たせたヒントの案内を、落ち着いたままなら今 続ける（もどせなかったので局面は同じ）
+      if (g && g.paid && !g.thinking && g.lit === null) later(() => { if (guide === g && !g.thinking && g.lit === null && stable && overlay === null && !hiddenNow && !rescuing) guideStable(); }, 0);
+    };
     const getStates = () => { if (!states) states = histStates(); return states && states.length ? states : null; };
     // 画面のスレッドで区切って回す（Worker が使えないとき・落ちたとき・Worker が局面を読めなかったとき）
     const local = () => {
@@ -957,7 +965,7 @@
   // 今の局面から案内を計算する（はじめて・計算し直し。Worker か、使えなければ画面のスレッドで区切って）。
   // 頼み { t: "hint", seq, mk, state, steps } → 答え { t: "hint", seq, why, plan: [{ c, key, v, x }], key0 }（計画書 §1.6）
   function hintThink(g) {
-    if (guide !== g) return;
+    if (guide !== g || rescuing) return false;   // もどす先を探している間は計算しない（もどしたあと落ち着いたら計算し直す）
     if (!state || state.won) { endGuide(undefined, "cancel"); return; }
     const token = ++hintTok;
     g.token = token;
@@ -979,7 +987,7 @@
       if (g.giveup) endGuide(g.paid ? HINT_NOT_FOUND2 : HINT_NOT_FOUND, "notfound");
       else if (!g.paid) endGuide(undefined, "cancel");
       // けんを使ったあとの計算し直しは、次に落ち着いたとき（afterStable）にもう一度。局面が変わらず落ち着いたままなら今
-      else later(() => { if (guide === g && !g.thinking && g.lit === null && stable && overlay === null && !hiddenNow) guideStable(); }, 0);
+      else later(() => { if (guide === g && !g.thinking && g.lit === null && stable && overlay === null && !hiddenNow && !rescuing && !job) guideStable(); }, 0);   // もどす先を探している間・ほかの調べの間は待つ
       restartCount();
     };
     const finish = (r) => {
@@ -997,7 +1005,8 @@
         // ちょうど 0（予備軍）：ヒントは出さず、今の予備軍のカード（けんは へらない／計算し直しなら案内おわり）
         endGuide(undefined, "zero");
         if (state && !state.won) {
-          doomed = true; doomTold = false; doomAsk = false; dropDeep();
+          if (!doomed || !g.paid) doomTold = false;   // 使う前（けんを押した）なら予備軍のカードを出し直す（§1.15 H2）。計算し直しで、もう予備軍と知らせたあとなら出し直さない（「このまま つづける」を選んだ人に くり返さない）
+          doomed = true; doomAsk = false; dropDeep();
           if (stable) checkDoom();
         }
       } else {
@@ -1029,6 +1038,7 @@
   // 案内が #hint を受け持ったら true
   function guideStable() {
     const g = guide;
+    if (rescuing) return false;   // もどす先を探している間は案内しない（もどす を取り消さない）
     if (!g || !state || state.won || phase !== "play" || isStuckNow()) return false;
     if (g.thinking) { const t = g.paid ? HINT_THINK2 : HINT_THINK; if (el.hint.textContent !== t) setHint(t, true); return true; }
     if (g.lit !== null) { markGuide(); const t = hintGuideText(g.left); if (el.hint.textContent !== t) setHint(t, true); return true; }
@@ -1047,7 +1057,12 @@
       hintDone(g, "ok");
       return true;
     }
-    if (g.cols.length && g.at >= g.cols.length && key !== null && key === g.keys[g.cols.length]) { endGuide(HINT_GUIDE_END, "end"); return true; }   // 計算した手が尽きた（先に選べる子が無かった）
+    if (g.cols.length && g.at >= g.cols.length && key !== null && key === g.keys[g.cols.length]) {
+      // 計算した手が尽きた（予算で計画が縮んだ）：残りがあれば ここから計算し直す（見つからなければ「みつからなかった」）
+      if (g.left > 0) { hintThink(g); return true; }
+      endGuide(HINT_GUIDE_END, "end");
+      return true;
+    }
     if (!g.paid) { endGuide(HINT_NOT_FOUND, "notfound"); return true; }   // 1 手目の前に局面がずれた（ふつうは起きない）
     hintThink(g);   // 計算とちがう局面：ここから計算し直す（けんは同じ）
     return true;
@@ -1545,7 +1560,7 @@
         <li>はこべるのは <b>おなじ いろ</b>で、<b>ふち</b>（えの そとがわ）に ある おさとうだけ。</li>
         <li><b>なかの いろ</b>は、そとの いろを さきに はこんで <b>みちを あけて</b> ね。</li>
         <li>えの したの <b>とける みち</b> は、ここから クリアできる やりかたの かず。たくさん あるときは ぼうで みせるよ。みじかく なるのは ふつうだよ。</li>
-        <li>うごけなくなったら<span style="white-space:nowrap">『1手もどす』</span>。こまったら『ヒント』。けんは まいあさ 1まい（3まいまで）。5て さきまで おしえるよ。なんども やりなおして いいよ。えを ぜんぶ はこぶと <b>ずかん</b>に はいるよ。${chal ? "ちょうせんで もどすと きんの わは つかないよ。" : ""}</li>
+        <li>うごけなくなったら<span style="white-space:nowrap">『1手もどす』</span>。こまったら『ヒント』。ヒントけんは まいあさ 1まい（3まいまで）。5て さきまで おしえるよ。なんども やりなおして いいよ。えを ぜんぶ はこぶと <b>ずかん</b>に はいるよ。${chal ? "ちょうせんで もどすと きんの わは つかないよ。" : ""}</li>
       </ol>
       <div class="btns"><button class="cta primary" type="button" data-cmd="close">わかった</button></div>`, {}, "help");
     const box = el.card.querySelector(".sample");
@@ -1940,8 +1955,8 @@
       return;
     }
     if (overlay === "select") { hideOverlay(); return; }
-    if (overlay === "rescue") { hideOverlay(); return; }
-    if (overlay === "ticket") { hideOverlay(); return; }   // ヒントけんを つかう？ の［やめる］   // このまま つづける（ヒントは HINT_DOOMED のまま）
+    if (overlay === "rescue") { hideOverlay(); return; }   // このまま つづける（ヒントは HINT_DOOMED のまま）
+    if (overlay === "ticket") { hideOverlay(); return; }   // ヒントけんを つかう？ の［やめる］
     if (overlay === "confirm") {
       if (confirmFrom === "stuck" && isStuckNow()) { overlay = null; showStuckCard(); return; }
       if (confirmFrom === "select") { overlay = null; showSelect(); return; }   // 確かめで「やめる」：面えらびの一覧に戻る（E-5）

@@ -3160,7 +3160,7 @@ export const tests = [
       const g0 = await gs(page), raw0 = await stored(page, 'amai.ticket');
       const tk0 = (() => { try { return JSON.parse(raw0); } catch { return null; } })();
       const lab = await page.evaluate(() => document.querySelector('.box.front[data-guide="1"]')?.getAttribute('aria-label') || '');
-      check(`③［つかう］で手前の箱 1 つが光る（列 ${J(lit0.cols)}）・guide.left 5（${J(g0.guide)}）・けん 1 → 0（state ${J(g0.ticket)}・保存 ${raw0}）・aria-label の終わりに「（ヒント）」（${lab}）・#hint「${lit0.hint}」`, lit0.cols.length === 1 && !!g0.guide && g0.guide.left === 5 && g0.ticket.n === 0 && !!tk0 && tk0.n === 0 && /（ヒント）$/.test(lab) && /ひかっている/.test(lit0.hint), { lit0, g0: g0.guide, tk0, lab });
+      check(`③［つかう］で手前の箱 1 つが光る（列 ${J(lit0.cols)}）・guide.left 5（${J(g0.guide)}）・けん 1 → 0（state ${J(g0.ticket)}・保存 ${raw0}）・aria-label の終わりに「（ヒント）」（${lab}）・#hint「ヒント あと 5て：ひかっている…」（「のこり」は使わない：${lit0.hint}）`, lit0.cols.length === 1 && !!g0.guide && g0.guide.left === 5 && g0.ticket.n === 0 && !!tk0 && tk0.n === 0 && /（ヒント）$/.test(lab) && /ヒント あと 5て：ひかっている/.test(lit0.hint) && !/のこり/.test(lit0.hint), { lit0, g0: g0.guide, tk0, lab });
       const b2 = await btn(page);
       check(`案内の間のボタン「あんない」（${J(b2)}）`, !!b2 && b2.text.includes('あんない'), b2);
       const pl = (await plays(page)).map((x) => x.n);
@@ -3298,7 +3298,7 @@ export const tests = [
     },
   },
   {
-    id: 'AW51', tier: 'full', title: 'あまいもの ヒントを使ったときの扱い（2026-12-07。計画書 amai-hint-ticket.md §1・§3・§6）：①ヒントを使ってもどさずにクリアすると「1手もどし なし！」・amai.clean に入る ②案内の途中で 1手もどす と、もどした局面から計算し直して left はへらない・クリアしても花輪なし ③光っていない箱を押すと計算し直して left が 1 へる ④left 1 でちがう箱を押すと案内おわり ⑤運んでいる途中は光らない ⑥ちょうせんで使っても amai.gold に入り amai.chal の used は false のまま ⑦予備軍の局面で使うと けんがへらず予備軍のカード ⑧開き直すと案内は消え、けんはへったまま',
+    id: 'AW51', tier: 'full', title: 'あまいもの ヒントを使ったときの扱い（2026-12-07。計画書 amai-hint-ticket.md §1・§3・§6）：①ヒントを使ってもどさずにクリアすると「1手もどし なし！」・amai.clean に入る ②案内の途中で 1手もどす と、もどした局面から計算し直して left はへらない・クリアしても花輪なし ③光っていない箱を押すと計算し直して left が 1 へる ④left 1 でちがう箱を押すと案内おわり ⑤運んでいる途中は光らない ⑥ちょうせんで使っても amai.gold に入り amai.chal の used は false のまま ⑦予備軍の局面で使うと けんがへらず予備軍のカード ⑧開き直すと案内は消え、けんはへったまま ⑨計算し直しの途中（2 回目のヒントの頼みに答えない Worker）に予備軍のカード→［もどす］で もどせる（もどした局面になる）・コンソールエラー 0（v91 技術レビュー 直すべき：もどすが取り消され、取りやめが入れ子でくり返した）',
     async run({ browser, check, root }) {
       const L = loadLogic(root);
       const TZ = 'Asia/Tokyo';
@@ -3411,6 +3411,45 @@ export const tests = [
         const g = await gs(page);
         check(`⑧開き直すと案内は消え（guide ${J(g.guide)}・光る箱 ${(await litNow(page)).length}）、けんは へったまま（${g.ticket.n}）`, !g.guide && (await litNow(page)).length === 0 && g.ticket.n === 2, g);
         await ctx.close();
+      }
+      // ⑨ 計算し直しの途中に予備軍のカード→［もどす］（本物の Worker に、2 回目からのヒントの頼みだけ答えず beat を送り続ける包みを足す）
+      {
+        const seq = findPath(L, 40, 'dead', { pick: { id: OLD_PIC[40], mirror: false, repeat: false } });
+        check(`⑨40 面で予備軍になる押す列が見つかる（${seq ? seq.length : '-'} 手）`, !!seq && seq.length >= 2);
+        if (seq && seq.length >= 2) {
+          const WRAP = '\n;(function () { const orig = self.onmessage; let h = 0; self.onmessage = (ev) => { const m = ev && ev.data; if (m && m.t === "hint" && ++h >= 2) { const seq = m.seq; const id = setInterval(() => self.postMessage({ t: "beat", seq }), 200); setTimeout(() => clearInterval(id), 20000); return; } orig(ev); }; })();\n';
+          const { ctx, page } = await start('AW51 ⑨');
+          const errs = [];
+          page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+          page.on('pageerror', (e) => errs.push(e.message));
+          await page.route(/\/games\/amai\/count-worker\.js/, async (r) => { const res = await r.fetch(); r.fulfill({ status: 200, contentType: 'text/javascript', body: (await res.text()) + WRAP }); });
+          await setOldLevel(page, 40);
+          await pressSeq(page, seq.slice(0, -1));
+          const g0 = await gs(page);
+          if (g0.overlay) { await wait(page, 450); await clickCmd(page, 'close'); await wait(page, 100); }
+          const l0 = await useHint(page);
+          const last = seq[seq.length - 1];
+          check(`⑨ひとつ前の局面でヒントが光り、予備軍になる手（列 ${last}）とちがう（光る ${J(l0.cols)}・counter ${g0.counter}・doomed ${g0.doomed}）`, l0.cols.length === 1 && l0.cols[0] !== last && g0.counter === 'worker', { l0, g0: { counter: g0.counter, doomed: g0.doomed, overlay: g0.overlay } });
+          if (l0.cols.length === 1 && l0.cols[0] !== last) {
+            await settleG(page); await pressCol(page, last);
+            for (let i = 0; i < 100; i++) { if ((await gs(page)).doomed) break; await sleep(50); }
+            await settleG(page); await skipG(page); await wait(page, 100); await skipG(page);
+            let g1 = await gs(page);
+            for (let i = 0; i < 40 && g1.overlay !== 'rescue'; i++) { await sleep(20); await wait(page, 50); await skipG(page); g1 = await gs(page); }
+            const n1 = g1.presses;
+            check(`⑨計算し直しの途中（thinking ${g1.guide && g1.guide.thinking}）に予備軍のカード（overlay ${g1.overlay}・doomed ${g1.doomed}）`, g1.overlay === 'rescue' && g1.doomed === true && !!g1.guide && g1.guide.thinking === true, { g1: { overlay: g1.overlay, doomed: g1.doomed, guide: g1.guide } });
+            await wait(page, 450);
+            const yes = await clickCmd(page, 'rewindYes');
+            let g2 = await gs(page);
+            for (let i = 0; i < 100; i++) { await sleep(30); await wait(page, 20); g2 = await gs(page); if (!g2.rescuing) break; }
+            await settleG(page); await skipG(page); await wait(page, 100);
+            const g3 = await gs(page), h3 = await hintText(page);
+            const want = g3.presses < n1 && J(g3.pressList) === J(g1.pressList.slice(0, g3.presses));   // もどした局面：押した手が前の手の頭と同じ
+            check(`⑨［もどす］（${yes}）で もどせる：押した数 ${n1} → ${g3.presses}・rescuing ${g3.rescuing}・doomed ${g3.doomed}・overlay ${g3.overlay}・「${h3}」・押した手が前の頭と同じ ${want}`, yes && want && g3.rescuing === false && g3.doomed === false && g3.overlay === null && h3 !== 'だいじょうぶな ところを さがしてるよ', { yes, n1, g3: { presses: g3.presses, rescuing: g3.rescuing, doomed: g3.doomed, overlay: g3.overlay }, h3, want });
+            check(`⑨コンソールエラー 0（${errs.length} 件：${errs.slice(0, 2).join(' / ').slice(0, 160)}）`, errs.length === 0, errs.slice(0, 5));
+          }
+          await ctx.close();
+        }
       }
     },
   },

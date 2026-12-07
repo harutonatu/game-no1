@@ -2074,7 +2074,7 @@ export const tests = [
   },
   // ---------- ヒントの手の決め方（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§6.1・約束 §1.15 H1・H2） ----------
   {
-    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 5 手、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
+    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・同じ値なら ちょうどの子が先（2 面・子の上限 3）・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 5 手、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
     run({ check, root }) {
       const L = load(root);
       if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function' || typeof L.hintCands !== 'function' || typeof L.hintBound !== 'function') throw new Error('makeHintPlan・hintSearch・hintCands・hintBound が無い（計画書 §1.2）');
@@ -2145,6 +2145,19 @@ export const tests = [
         check(`①${lv} 面の終わり近く（上の限り ${L.hintBound(found)}）：子の数 ${J(ref.vals)} のうち いちばん大きい子（列 ${ref.k && ref.k.c}）を選ぶ（${h.plan[0] && h.plan[0].c}・深く数えた数 d ${h.plan[0] && h.plan[0].d}＝総当たり ${ref.k && bf(ref.k.u)}）`,
           h.why === 'ok' && h.plan.length === 1 && !!ref.k && h.plan[0].c === ref.k.c && h.plan[0].d === bf(ref.k.u) && h.plan[0].v === 100, { h, ref: ref.vals });
         deepAll++;
+      }
+      // ① 同じ値なら「ちょうど」の子が先（v91 技術レビュー 5・変異 MA143）：2 面の解の 1 手目のあと、子の上限 3 で数えると
+      //   列 2 は「1 いじょう」（some）・列 3 は「ちょうど 1」（exact）。hintCands の順では列 2 が先だが、ちょうどの列 3 を選ぶ
+      {
+        const c2 = L.createLevel(2, L.pickPicture(2, null));
+        const sX = settle(L.press(settle(c2.state), c2.info.solution[0]).state);
+        const memoX = L.makeCountMemo(), seenX = new Set(), kx = [];
+        for (const col of L.hintCands(sX)) { const u = settle(L.press(sX, col).state); const k = L.countKey(u); if (seenX.has(k)) continue; seenX.add(k); const r = L.countSearch(u, { limit: 3, memo: memoX }); kx.push({ c: col, result: r.result, n: r.n, won: u.won === true }); }
+        const sm = kx.find((k) => k.result === 'some' && k.n === 1), ex = kx.find((k) => k.result === 'exact' && k.n === 1);
+        const pre = !!sm && !!ex && kx.indexOf(sm) < kx.indexOf(ex) && !kx.some((k) => k.won) && kx.every((k) => !(k.n > 1));
+        const hX = L.hintSearch(sX, { steps: 1, childLimit: 3, budget: 0 });
+        check(`①同じ値（1）なら ちょうどの子が先：子 ${J(kx)}（テストの前提 ${pre}）→ 選ぶ列 ${hX.plan[0] && hX.plan[0].c}（ちょうどの列 ${ex && ex.c}・x ${hX.plan[0] && hX.plan[0].x}）`,
+          pre && hX.why === 'ok' && hX.plan.length === 1 && hX.plan[0].c === ex.c && hX.plan[0].x === true, { kx, hX });
       }
       check(`①同じ値で並んだ手（${tiesAll}）と深く数えて決めた手（${deepAll}）を確かめた（空振りしない）`, tiesAll >= 1 && deepAll >= 3 && lateN === 3, { tiesAll, deepAll });
       // ② 1・3・13 面の最初・⑦ちょうせん 10・43 面の最初：5 手・鍵・1 とおり いじょう
