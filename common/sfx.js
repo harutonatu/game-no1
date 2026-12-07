@@ -15,7 +15,7 @@
  *   const sfx = YubiSfx.create("seizai");   // もくもくこうば（chop/saw/sell/buy/hire/tool/cheer/deny/order/deliver(kind)/stage(n)/away）
  *   const sfx = YubiSfx.create("asteroid"); // ちきゅうを守れ！ほしくだき（shot(w)/crack(n)/break(mat)/chunk(n)/absorb/up/evolve/unlock/swap/clear/glow/lost/boss/deny）
  *   const sfx = YubiSfx.create("machi");    // ぼくのまち（select/place/road/rail/green/erase/deny/grow/rank/voice(good)/good/oops。start/best/toggle は共通）
- *   const sfx = YubiSfx.create("amai");     // あまいものあつめ（place/nest/empty/clear/open/thaw/deny/undo/stuck）
+ *   const sfx = YubiSfx.create("amai");     // あまいものあつめ（place/nest/empty/clear/open/thaw/deny/undo/stuck/hint）
  *   const sfx = YubiSfx.create("menu");    // メニュー（共通の音だけ）
  *   sfx.play(name, arg) / sfx.unlock() / sfx.toggle() / sfx.on / sfx.buzz(pattern)
  *
@@ -37,7 +37,7 @@
   const GAP = { move: 0.03, rotate: 0.03, hold: 0.05, merge: 0.03, tap: 0.04, undo: 0.06, launch: 0.07, miss: 0.08, tick: 0.045, unwind: 0.045, limit: 0.25, step: 0.08, grow: 0.05, walk: 0.08, pour: 0.05, pick: 0.03, arrive: 0.08, select: 0.03, pop: 0.03 };
   // ミチビキ空港だけの間引き（lock・land は ブロック・ハシわたりにも同じ名前の音があるので、全体の GAP に入れずにこのゲームだけに効かせる）
   // あまいものあつめだけの間引き（箱が 5 つ働くと 1 秒に 10〜20 匹巣に入るので nest を間引く。約束 §5.1）
-  const GAP_AMAI = { nest: 0.09, place: 0.05, empty: 0.06, deny: 0.2 };
+  const GAP_AMAI = { nest: 0.09, place: 0.05, empty: 0.06, deny: 0.2, hint: 0.2 };
   const GAP_MICHIBIKI = { warn: 0.2, near: 0.5, bounce: 0.15, land: 0.05, lock: 0.1 };
   // もくもくこうばだけの間引き。作業音（chop・saw）は「合わせて」0.4 秒に 1 回まで（同じ組 work で最後に鳴った時刻を共有する）、売れた音は 1 秒に 2 回まで
   const GAP_SEIZAI = { chop: 0.4, saw: 0.4, sell: 0.5, buy: 0.06, deny: 0.2, cheer: 0.15, tool: 0.3 };
@@ -775,7 +775,9 @@
       // 1手もどす：逆回し風に上から下へ短く
       undo: () => { const t = N(); mallet(G5, t, { vol: 0.07, decay: 0.1, bright: 0.2 }); mallet(E5, t + 0.06, { vol: 0.06, decay: 0.12, bright: 0.2 }); },
       // うごかせない：やさしく下がる 2 音
-      stuck: () => { const t = N(); mallet(E5, t, { vol: 0.08, decay: 0.2, bright: 0.2 }); mallet(C5, t + 0.16, { vol: 0.075, decay: 0.32, bright: 0.2 }); }
+      stuck: () => { const t = N(); mallet(E5, t, { vol: 0.08, decay: 0.2, bright: 0.2 }); mallet(C5, t + 0.16, { vol: 0.075, decay: 0.32, bright: 0.2 }); },
+      // ヒントで箱が光る「きらん」：小さな鈴 2 つ（0.3 秒以内。nest より小さく）
+      hint: () => { const t = N(); bell(E6, t, { vol: 0.03, decay: 0.2 }); bell(G6, t + 0.07, { vol: 0.026, decay: 0.22 }); }
     };
 
     const table = Object.assign({}, COMMON,

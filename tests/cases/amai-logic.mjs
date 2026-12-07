@@ -9,6 +9,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 // 重さを測る CPU 時間（このスレッドだけ。T-21）
@@ -40,6 +41,55 @@ function mk(L, map, { cols = [[], [], [], []], slots = [], presses = 0, t = 0, t
   return s;
 }
 const at = (s, x, y) => y * s.W + x;
+
+// ---- ヒントけん（AL30）：別プロセスで TZ を指定して、ローカルの時刻からけんの日を作る（このプロセスの TZ に左右されない） ----
+// main と同じ流れ：new Date(ローカル) → localParts → ticketDay。時刻は「その TZ のローカルの年月日時分秒」か「前の時刻＋実時間の ms」で進める
+function ticketInTZ(root, tz) {
+  const code = String.raw`
+const L = require(process.argv[1]);
+const dayOf = (dt) => { const p = L.localParts(dt); return p ? L.ticketDay(p.y, p.mo, p.d, p.h, p.mi) : null; };
+const at = (...a) => new Date(...a);
+const o = { offsetDec: new Date(2026, 11, 7, 12).getTimezoneOffset(), offsetJul: new Date(2026, 6, 7, 12).getTimezoneOffset() };
+o.parts = L.localParts(at(2026, 11, 7, 6, 30, 0));
+o.days = {
+  b62959: dayOf(at(2026, 11, 7, 6, 29, 59)), b63000: dayOf(at(2026, 11, 7, 6, 30, 0)),
+  m235959: dayOf(at(2026, 11, 6, 23, 59, 59)), m000000: dayOf(at(2026, 11, 7, 0, 0, 0)),
+  jan1: dayOf(at(2026, 0, 1, 6, 29)), mar1leap: dayOf(at(2028, 2, 1, 6, 29)), mar1: dayOf(at(2026, 2, 1, 6, 29)),
+  dstOn629: dayOf(at(2026, 2, 8, 6, 29)), dstOn630: dayOf(at(2026, 2, 8, 6, 30)), dstOnNext0030: dayOf(at(2026, 2, 9, 0, 30)), dstOnNext629: dayOf(at(2026, 2, 9, 6, 29)),
+  dstOff629: dayOf(at(2026, 10, 1, 6, 29)), dstOff630: dayOf(at(2026, 10, 1, 6, 30)), dstOffNext0030: dayOf(at(2026, 10, 2, 0, 30)), dstOffNext629: dayOf(at(2026, 10, 2, 6, 29)),
+};
+o.diff = [L.dayDiff('2026-03-07', '2026-03-08'), L.dayDiff('2026-03-08', '2026-03-09'), L.dayDiff('2026-10-31', '2026-11-01'), L.dayDiff('2026-11-01', '2026-11-02'), L.dayDiff('2026-03-01', '2026-11-30')];
+// 時間の流れ：t（ms）を進めながら見直す（main が開いた・表に戻ったときにすること）
+const flow = (raw, played, steps) => {
+  const out = [];
+  let now = steps[0];
+  let t = L.validateTicket(raw, dayOf(new Date(now)), played);
+  out.push({ n: t.n, day: t.day, fixed: t.fixed });
+  for (const s of steps.slice(1)) {
+    now = typeof s === 'number' ? now + s : s.at;
+    const r = L.refreshTicket(t, dayOf(new Date(now)));
+    out.push({ n: r.n, day: r.day, added: r.added });
+    t = r;
+  }
+  return out;
+};
+const T = (...a) => ({ at: new Date(...a).getTime() });
+// ① 0 時またぎ → 6:30 の境目：遊んだ人（壊れた保存）が 23:59:50 に開く → 0:00:10 → 6:29:59 → 6:30:00 → 翌日 6:29:59 → 6:30:00 → 5 日後
+o.cross = flow('{', true, [new Date(2026, 11, 6, 23, 59, 50).getTime(), 20e3, T(2026, 11, 7, 6, 29, 59), 1e3, T(2026, 11, 8, 6, 29, 59), 1e3, 5 * 86400e3]);
+// ② 時計が戻る：保存の day が 2026-12-08、端末は 2026-12-07 10:00 → 足さない・day は今・n はへらない → 時計を正しく 2026-12-08 10:00 に → 1 日分だけ
+o.back = flow(L.makeTicket(1, '2026-12-08'), true, [new Date(2026, 11, 7, 10, 0).getTime(), T(2026, 11, 7, 23, 0), T(2026, 11, 8, 10, 0)]);
+// ③ 保存が壊れている＋0 時またぎ＋時計が戻る を同時に：day が 2026-02-30（n 0）で 23:59:30 に開く → 0:00:30 → 時計を前の日に戻す → 時計を直す（12-06 23:59）→ 6:29:59 → 6:30:00
+o.mixed = flow(JSON.stringify({ v: 1, n: 0, day: '2026-02-30' }), true, [new Date(2026, 11, 6, 23, 59, 30).getTime(), 60e3, T(2026, 11, 5, 12, 0), T(2026, 11, 6, 23, 59, 0), T(2026, 11, 7, 6, 29, 59), T(2026, 11, 7, 6, 30, 0)]);
+// はじめての人：7:00 に開く → 次の日の 6:29 まで 0 → 6:30 に 1。5:00 に開く → 同じ日の 6:30 に 1
+o.first7 = flow(null, false, [new Date(2026, 11, 7, 7, 0).getTime(), T(2026, 11, 8, 6, 29, 59), T(2026, 11, 8, 6, 30, 0)]);
+o.first5 = flow(null, false, [new Date(2026, 11, 7, 5, 0).getTime(), T(2026, 11, 7, 6, 29, 59), T(2026, 11, 7, 6, 30, 0)]);
+// 夏時間の日をまたぐ（実時間で 23 時間・25 時間の日）：けんの日の 6:30 から 6:30 で 1 枚ずつ
+o.dst = flow(L.makeTicket(0, '2026-03-07'), true, [new Date(2026, 2, 7, 6, 30).getTime(), T(2026, 2, 8, 6, 29), T(2026, 2, 8, 6, 30), T(2026, 2, 9, 6, 29), T(2026, 2, 9, 6, 30)]);
+console.log(JSON.stringify(o));
+`;
+  const r = spawnSync(process.execPath, ['-e', code, path.join(root, 'games/amai/logic.js')], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });
+  try { return JSON.parse(r.stdout); } catch { return { err: r.stderr || r.stdout }; }
+}
 
 // ---- 仮の絵（本物の絵がそろっていないとき、生成を確かめるために使う。テストの中だけ） ----
 // 楕円を色の数の種でボロノイに分けた自動の絵。段の決まり（大きさ・色の数・角砂糖の数・各色 3 個以上・閉じた空きなし）を守るまで種を変える
@@ -1915,6 +1965,111 @@ export const tests = [
         if (J(c) !== J(sm.challenge)) vBad.push({ name: sm.name, kind: 'ちょうせん', want: sm.challenge, got: c });
       }
       check(`251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤・答えの FNV が v89 のときと同じ（ちがう ${vBad.length}）`, vBad.length === 0, vBad);
+    },
+  },
+  {
+    id: 'AL30', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントけんの数え方（計画書 docs/plans/amai-hint-ticket.md §2・§5）：定数・localParts・ticketDay（6:29:59／6:30:00・0 時をまたいでも同じけんの日・1 月 1 日・うるう年・夏時間）・isDateStr・dayDiff・validateTicket（はじめて 0／遊んだ人 1・壊れた値・99→3・壊れた day）・refreshTicket（差 0・1・2・5・3 で止まる・未来の day・上限は day だけ進む）・makeTicket・日付の 3 つ（0 時またぎ・時計が戻る・壊れた保存）を東京とロサンゼルスの別プロセスで同時に・例外なし',
+    run({ check, root }) {
+      const L = load(root);
+      const need = ['localParts', 'ticketDay', 'isDateStr', 'dayDiff', 'validateTicket', 'refreshTicket', 'makeTicket'];
+      const miss = need.filter((k) => typeof L[k] !== 'function');
+      if (miss.length) throw new Error('logic.js にけんの関数が無い：' + miss.join('・'));
+      check('定数：TICKET_CAP 3・TICKET_HOUR 6・TICKET_MIN 30・SAVE_KEY_TICKET "amai.ticket"', L.TICKET_CAP === 3 && L.TICKET_HOUR === 6 && L.TICKET_MIN === 30 && L.SAVE_KEY_TICKET === 'amai.ticket', [L.TICKET_CAP, L.TICKET_HOUR, L.TICKET_MIN, L.SAVE_KEY_TICKET]);
+
+      // ---- ticketDay（年月日時分を受け取る。時計は読まない） ----
+      const td = (...a) => L.ticketDay(...a);
+      check('ticketDay：6:29 は前の日・6:30 からその日・23:59 はその日・0:00 は前の日', td(2026, 12, 7, 6, 29) === '2026-12-06' && td(2026, 12, 7, 6, 30) === '2026-12-07' && td(2026, 12, 7, 23, 59) === '2026-12-07' && td(2026, 12, 8, 0, 0) === '2026-12-07', [td(2026, 12, 7, 6, 29), td(2026, 12, 7, 6, 30), td(2026, 12, 7, 23, 59), td(2026, 12, 8, 0, 0)]);
+      check('ticketDay：1 月 1 日 6:29 → 前の年の 12-31・3 月 1 日 6:29 → 2-28（うるう年 2028 は 2-29・2100 は 2-28）・月はじめ → 前の月の末', td(2026, 1, 1, 6, 29) === '2025-12-31' && td(2026, 3, 1, 6, 29) === '2026-02-28' && td(2028, 3, 1, 6, 29) === '2028-02-29' && td(2100, 3, 1, 0, 0) === '2100-02-28' && td(2026, 5, 1, 6, 0) === '2026-04-30', [td(2026, 1, 1, 6, 29), td(2026, 3, 1, 6, 29), td(2028, 3, 1, 6, 29), td(2100, 3, 1, 0, 0), td(2026, 5, 1, 6, 0)]);
+      const tdBad = [[2026, 2, 30, 12, 0], [2026, 13, 1, 12, 0], [2026, 12, 7, 24, 0], [2026, 12, 7, 6, 60], [2026, 12, 7, 6.5, 0], ['2026', 12, 7, 12, 0], [NaN, 1, 1, 1, 1], [], [null, null, null, null, null], [1, 1, 1, 0, 0]].map((a) => { try { return td(...a); } catch (e) { return 'throw'; } });
+      check('ticketDay：実在しない日・範囲外・整数でない・文字・空・0001-01-01 の 6:30 より前 → null（例外なし）', tdBad.every((x) => x === null), tdBad);
+
+      // ---- isDateStr・dayDiff ----
+      const dsOk = ['2026-12-07', '2028-02-29', '2026-02-28', '2026-12-31', '0001-01-01'].map(L.isDateStr);
+      const dsNg = ['2026-02-30', '2027-02-29', '2026-13-01', '2026-00-10', '2026-12-00', '2026-12-7', '2026/12/07', ' 2026-12-07', '', null, undefined, 20261207, {}, ['2026-12-07'], '0000-01-01'].map((x) => { try { return L.isDateStr(x); } catch (e) { return 'throw'; } });
+      check('isDateStr：実在する YYYY-MM-DD だけ true（2026-02-30・2027-02-29・13 月・桁ちがい・数・null → false）', dsOk.every((x) => x === true) && dsNg.every((x) => x === false), { dsOk, dsNg });
+      const dd = [L.dayDiff('2026-12-06', '2026-12-07'), L.dayDiff('2026-12-07', '2026-12-06'), L.dayDiff('2026-12-31', '2027-01-01'), L.dayDiff('2028-02-28', '2028-03-01'), L.dayDiff('2026-12-07', '2026-12-07'), L.dayDiff('2026-01-01', '2027-01-01'), L.dayDiff('2026-03-07', '2026-03-09'), L.dayDiff('2026-10-31', '2026-11-02')];
+      check('dayDiff：b−a の日数（1・−1・年またぎ 1・うるう年 2・同じ日 0・1 年 365・夏時間の日をまたいでも 2）', J(dd) === J([1, -1, 1, 2, 0, 365, 2, 2]), dd);
+      const ddBad = [['2026-02-30', '2026-12-07'], ['2026-12-07', 'x'], [null, '2026-12-07'], [undefined, undefined], [20261206, 20261207]].map((a) => { try { return L.dayDiff(...a); } catch (e) { return 'throw'; } });
+      check('dayDiff：どちらかが日付でなければ 0（例外なし）', ddBad.every((x) => x === 0), ddBad);
+
+      // ---- localParts ----
+      const lp = L.localParts(new Date(2026, 11, 7, 6, 30, 45));
+      const lpBad = [new Date(NaN), null, undefined, 1765000000000, '2026-12-07', {}].map((x) => { try { return L.localParts(x); } catch (e) { return 'throw'; } });
+      check('localParts：Date からローカルの { y, mo(1〜12), d, h, mi }・壊れた Date や Date でない物は null（今の時刻は読まない）', J(lp) === J({ y: 2026, mo: 12, d: 7, h: 6, mi: 30 }) && lpBad.every((x) => x === null), { lp, lpBad });
+
+      // ---- validateTicket ----
+      const today = '2026-12-07', yest = '2026-12-06';
+      const vt = (raw, played) => { try { return L.validateTicket(raw, today, played); } catch (e) { return 'throw:' + e.message; } };
+      check('validateTicket：保存なし（null・undefined）→ はじめての人 0 枚・遊んだ人 1 枚、day は今、fixed', J(vt(null, false)) === J({ n: 0, day: today, fixed: true }) && J(vt(undefined, false)) === J({ n: 0, day: today, fixed: true }) && J(vt(null, true)) === J({ n: 1, day: today, fixed: true }), [vt(null, false), vt(null, true)]);
+      const evil = {}; Object.defineProperty(evil, 'v', { get() { throw new Error('わざと'); } });
+      const broken = ['abc', '', '{', 'null', '[]', '1', '"x"', 'true', JSON.stringify([1, 2, 3]), JSON.stringify({ n: 2, day: yest }), JSON.stringify({ v: 2, n: 2, day: yest }), JSON.stringify({ v: '1', n: 2, day: yest }),
+        JSON.stringify({ v: 1, n: -1, day: yest }), JSON.stringify({ v: 1, n: 1.5, day: yest }), JSON.stringify({ v: 1, n: '2', day: yest }), JSON.stringify({ v: 1, n: null, day: yest }), JSON.stringify({ v: 1, day: yest }), JSON.stringify({ v: 1, n: true, day: yest }),
+        '{"v":1,"n":1e400,"day":"2026-12-06"}', 42, true, evil, Symbol('x')];
+      const bOut = broken.map((b) => [vt(b, false), vt(b, true)]);
+      const bBad = bOut.map((r, i) => ({ i, raw: String(typeof broken[i] === 'symbol' ? 'Symbol' : broken[i]), r })).filter(({ r }) => J(r[0]) !== J({ n: 0, day: today, fixed: true }) || J(r[1]) !== J({ n: 1, day: today, fixed: true }));
+      check(`validateTicket：壊れた値 ${broken.length} 通り（JSON でない・配列・v ちがい・n が −1／1.5／"2"／null／無い／true／Infinity・数・投げる getter）→ 無いときと同じ（はじめて 0・遊んだ人 1。上限まで入れない。例外なし）`, broken.length >= 15 && bBad.length === 0, bBad.slice(0, 5));
+      check('validateTicket：n が 3 より大きい整数（4・99）は 3、day はそのまま', J(vt(JSON.stringify({ v: 1, n: 99, day: yest }), false)) === J({ n: 3, day: yest, fixed: true }) && vt(JSON.stringify({ v: 1, n: 4, day: yest }), true).n === 3, [vt(JSON.stringify({ v: 1, n: 99, day: yest }), false)]);
+      const badDays = ['2026-02-30', 20261206, null, '2026-13-01', '2026-12-6', '', ['2026-12-06']];
+      const bdOut = badDays.map((d) => vt(JSON.stringify({ v: 1, n: 2, day: d }), false)).concat([vt(JSON.stringify({ v: 1, n: 2 }), false)]);
+      check('validateTicket：day が実在しない日付（2026-02-30）・数・null・文字でない・無い → day は今（足さない）、n はそのまま 2', bdOut.every((r) => J(r) === J({ n: 2, day: today, fixed: true })), bdOut);
+      check('validateTicket：正しい保存はそのまま（fixed false）・読み込んだ物（オブジェクト）でもよい・未来の day はここでは残す', J(vt(JSON.stringify({ v: 1, n: 2, day: yest }), false)) === J({ n: 2, day: yest, fixed: false }) && J(vt({ v: 1, n: 0, day: yest }, true)) === J({ n: 0, day: yest, fixed: false }) && J(vt(JSON.stringify({ v: 1, n: 1, day: '2026-12-09' }), true)) === J({ n: 1, day: '2026-12-09', fixed: false }), null);
+
+      // ---- refreshTicket ----
+      const rt = (n, day, now) => { try { return L.refreshTicket({ n, day }, now); } catch (e) { return 'throw:' + e.message; } };
+      const rOk = [
+        ['差 0：足さない', rt(1, today, today), { n: 1, day: today, added: 0 }],
+        ['差 1：1 枚', rt(1, yest, today), { n: 2, day: today, added: 1 }],
+        ['差 2：2 枚', rt(0, '2026-12-05', today), { n: 2, day: today, added: 2 }],
+        ['差 5：3 枚で止まる', rt(0, '2026-12-02', today), { n: 3, day: today, added: 3 }],
+        ['2 枚で差 5：3 で止まる', rt(2, '2026-12-02', today), { n: 3, day: today, added: 1 }],
+        ['1 枚で差 2：3', rt(1, '2026-12-05', today), { n: 3, day: today, added: 2 }],
+        ['上限 3 で差 1：数は増やさず day だけ進む', rt(3, yest, today), { n: 3, day: today, added: 0 }],
+        ['未来の day（時計が戻った）：足さず減らさず day を今に', rt(2, '2026-12-10', today), { n: 2, day: today, added: 0 }],
+        ['年またぎ 1 日', rt(0, '2026-12-31', '2027-01-01'), { n: 1, day: '2027-01-01', added: 1 }],
+        ['1000 日あいても 3', rt(0, '2024-01-01', today), { n: 3, day: today, added: 3 }],
+      ];
+      const rBad = rOk.filter(([, got, want]) => J(got) !== J(want)).map(([name, got, want]) => ({ name, got, want }));
+      check('refreshTicket：差 0・1・2・5・上限 3 で止まる・上限は day だけ進む・未来の day は今に（n はそのまま）・年またぎ', rBad.length === 0, rBad);
+      const rWeird = [L.refreshTicket(null, today), L.refreshTicket({ n: 1, day: 'x' }, today), L.refreshTicket({ n: 1, day: yest }, 'x'), L.refreshTicket({ n: 1, day: yest }, undefined), L.refreshTicket(undefined, undefined)];
+      check('refreshTicket：t が null・day が壊れている・今のけんの日が壊れている → 足さない（added 0、n は 0〜3、例外なし）', rWeird.every((r) => r.added === 0 && Number.isInteger(r.n) && r.n >= 0 && r.n <= 3) && rWeird[0].n === 0 && rWeird[1].n === 1 && rWeird[1].day === today && rWeird[2].n === 1, rWeird);
+      // 開くたびに足さない（同じけんの日に何度見直しても増えない）
+      let rep = { n: 0, day: yest };
+      for (let i = 0; i < 5; i++) rep = L.refreshTicket(rep, today);
+      check('refreshTicket：同じけんの日に 5 回見直しても 1 枚だけ（開くたびに足さない）', rep.n === 1 && rep.day === today, rep);
+
+      // ---- makeTicket ----
+      const mt = L.makeTicket(2, today);
+      check('makeTicket：{ v: 1, n, day } の文字で、validateTicket に通すと同じ（fixed false）', mt === JSON.stringify({ v: 1, n: 2, day: today }) && J(L.validateTicket(mt, today, false)) === J({ n: 2, day: today, fixed: false }), mt);
+      check('makeTicket：n は 0〜3 の整数にそろえる（9 → 3・−1 → 0・1.5 → 0）', JSON.parse(L.makeTicket(9, today)).n === 3 && JSON.parse(L.makeTicket(-1, today)).n === 0 && JSON.parse(L.makeTicket(1.5, today)).n === 0, null);
+
+      // ---- 日付の 3 つ（0 時またぎ・時計が戻る・壊れた保存）を東京とロサンゼルスで（別プロセス） ----
+      const offs = [];
+      for (const tz of ['Asia/Tokyo', 'America/Los_Angeles']) {
+        const r = ticketInTZ(root, tz);
+        if (r.err) { check(`${tz}：別プロセスが動く`, false, r.err); continue; }
+        offs.push([r.offsetDec, r.offsetJul]);
+        check(`${tz}：localParts はその TZ のローカルの時分（6:30）`, J(r.parts) === J({ y: 2026, mo: 12, d: 7, h: 6, mi: 30 }), r.parts);
+        const wantDays = { b62959: '2026-12-06', b63000: '2026-12-07', m235959: '2026-12-06', m000000: '2026-12-06', jan1: '2025-12-31', mar1leap: '2028-02-29', mar1: '2026-02-28',
+          dstOn629: '2026-03-07', dstOn630: '2026-03-08', dstOnNext0030: '2026-03-08', dstOnNext629: '2026-03-08', dstOff629: '2026-10-31', dstOff630: '2026-11-01', dstOffNext0030: '2026-11-01', dstOffNext629: '2026-11-01' };
+        const dBad = Object.keys(wantDays).filter((k) => r.days[k] !== wantDays[k]).map((k) => ({ k, want: wantDays[k], got: r.days[k] }));
+        check(`${tz}：けんの日（6:29:59／6:30:00・23:59:59 と 0:00:00 は同じけんの日・1 月 1 日・うるう年・夏時間の始まりと終わりの日とその次の日）`, dBad.length === 0, dBad);
+        check(`${tz}：dayDiff は夏時間の日をまたいでも 1（3 月 1 日 → 11 月 30 日は 274）`, J(r.diff) === J([1, 1, 1, 1, 274]), r.diff);
+        const flowOk = (got, want) => J(got) === J(want);
+        check(`${tz}：0 時またぎ：壊れた保存の遊んだ人が 23:59:50 に開いて 1 枚 → 0:00:10・6:29:59 は増えない → 6:30:00 に 2 枚 → 翌日 6:30:00 に 3 枚 → 5 日後も 3（day だけ進む）`, flowOk(r.cross, [
+          { n: 1, day: '2026-12-06', fixed: true }, { n: 1, day: '2026-12-06', added: 0 }, { n: 1, day: '2026-12-06', added: 0 }, { n: 2, day: '2026-12-07', added: 1 },
+          { n: 2, day: '2026-12-07', added: 0 }, { n: 3, day: '2026-12-08', added: 1 }, { n: 3, day: '2026-12-13', added: 0 }]), r.cross);
+        check(`${tz}：時計が戻る：保存の day が明日 → 増えも減りもせず day は今 → 正しい日に戻すと 1 日分だけ`, flowOk(r.back, [
+          { n: 1, day: '2026-12-08', fixed: false }, { n: 1, day: '2026-12-07', added: 0 }, { n: 2, day: '2026-12-08', added: 1 }]), r.back);
+        check(`${tz}：3 つを同時に：day が 2026-02-30 の保存を 23:59:30 に開く（n 0 のまま）→ 0 時をまたぐ → 時計を前の日に戻す → 戻した時計を直す → 6:29:59 → 6:30:00（どこでも上限まで増えない）`, flowOk(r.mixed, [
+          { n: 0, day: '2026-12-06', fixed: true }, { n: 0, day: '2026-12-06', added: 0 }, { n: 0, day: '2026-12-05', added: 0 },
+          { n: 1, day: '2026-12-06', added: 1 }, { n: 1, day: '2026-12-06', added: 0 }, { n: 2, day: '2026-12-07', added: 1 }]), r.mixed);
+        check(`${tz}：はじめての人：7:00 に開くと 0 枚で次の日の 6:29:59 まで 0 → 6:30 に 1／5:00 に開くと同じ日の 6:30 に 1`, flowOk(r.first7, [
+          { n: 0, day: '2026-12-07', fixed: true }, { n: 0, day: '2026-12-07', added: 0 }, { n: 1, day: '2026-12-08', added: 1 }]) && flowOk(r.first5, [
+          { n: 0, day: '2026-12-06', fixed: true }, { n: 0, day: '2026-12-06', added: 0 }, { n: 1, day: '2026-12-07', added: 1 }]), { first7: r.first7, first5: r.first5 });
+        check(`${tz}：夏時間の始まりの日をまたいでも 6:30 ごとに 1 枚（6:29 は増えない）`, flowOk(r.dst, [
+          { n: 0, day: '2026-03-07', fixed: false }, { n: 0, day: '2026-03-07', added: 0 }, { n: 1, day: '2026-03-08', added: 1 }, { n: 1, day: '2026-03-08', added: 0 }, { n: 2, day: '2026-03-09', added: 1 }]), r.dst);
+      }
+      check('2 つの TZ が本当にちがい、ロサンゼルスは夏時間がある（空振りしない）', offs.length === 2 && offs[0][0] !== offs[1][0] && offs[0][0] === offs[0][1] && offs[1][0] !== offs[1][1], offs);
     },
   },
 ];

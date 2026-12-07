@@ -1798,6 +1798,90 @@
     return raw === "1";
   }
 
+  // ---- ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §2・§5）----
+  // 毎朝 6 時 30 分（端末のローカル時刻）に 1 枚たまる・3 枚まで。logic は時計にさわらない：今の時刻は main が渡す。
+  // 「けんの日」＝6:30 で切り替わる年月日（6:30 より前は前の日）。前の日・日の差は年月日（暦）の整数の計算だけで出す
+  // （時刻の引き算はしない＝夏時間の日でもずれない。AL2 の決まりで、この中では日時の組み込みの型を作らない）。
+  // 保存 amai.ticket の形：{ "v": 1, "n": 0〜3, "day": "YYYY-MM-DD" }。どの関数も例外を出さない。
+  const TICKET_CAP = 3;
+  const TICKET_HOUR = 6;
+  const TICKET_MIN = 30;
+  const TICKET_V = 1;
+  const SAVE_KEY_TICKET = "amai.ticket";
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function ymdStr(y, mo, d) { return ("000" + y).slice(-4) + "-" + pad2(mo) + "-" + pad2(d); }
+  function isLeap(y) { return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0); }
+  function monthDays(y, mo) { return mo === 2 ? (isLeap(y) ? 29 : 28) : [31, 0, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]; }
+  // 1970-01-01 から数えた日の番号（グレゴリオ暦の年月日 → 整数。H. Hinnant の days_from_civil）
+  function dayIndex(y, mo, d) {
+    const yy = mo <= 2 ? y - 1 : y;
+    const era = Math.floor(yy / 400), yoe = yy - era * 400;
+    const doy = Math.floor((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468;
+  }
+  // 実在する "YYYY-MM-DD" か（2026-02-30 などは false）
+  function isDateStr(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+    return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= monthDays(y, m);
+  }
+  // b − a の日数。どちらかが日付でなければ 0
+  function dayDiff(a, b) {
+    if (!isDateStr(a) || !isDateStr(b)) return 0;
+    const num = (s) => dayIndex(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10));
+    return num(b) - num(a);
+  }
+  // main が今の時刻で作って渡す日時（new した物）から、ローカルの { y, mo(1〜12), d, h, mi }。日時でない・壊れた物は null（例外なし）
+  function localParts(date) {
+    try {
+      if (!date || typeof date !== "object" || typeof date.getTime !== "function" || typeof date.getFullYear !== "function") return null;
+      if (!Number.isFinite(date.getTime())) return null;
+      const p = { y: date.getFullYear(), mo: date.getMonth() + 1, d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };
+      return Object.values(p).every(Number.isInteger) ? p : null;
+    } catch (e) { return null; }
+  }
+  // ローカルの年月日・時分 → けんの日 "YYYY-MM-DD"。6:30 より前なら前の日（暦のまま 1 日もどす。時刻の引き算はしない）。
+  // 値が変（整数でない・範囲外・実在しない日）なら null
+  function ticketDay(y, mo, d, h, mi) {
+    const ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+    if (!ok(y, 1, 9999) || !ok(mo, 1, 12) || !ok(h, 0, 23) || !ok(mi, 0, 59) || !ok(d, 1, monthDays(y, mo))) return null;
+    if (h * 60 + mi >= TICKET_HOUR * 60 + TICKET_MIN) return ymdStr(y, mo, d);
+    if (d > 1) return ymdStr(y, mo, d - 1);
+    if (mo > 1) return ymdStr(y, mo - 1, monthDays(y, mo - 1));
+    return y > 1 ? ymdStr(y - 1, 12, 31) : null;
+  }
+  // 保存（amai.ticket の文字。読み込んだ物でもよい）を確かめる。day＝今のけんの日、played＝今遊んでいる人（あまいものあつめの保存がほかにある）か。
+  // 無い・JSON でない・形ちがい・v が 1 でない・n が 0 以上の整数でない → はじめての人 0 枚／遊んだ人 1 枚、day は今（fixed: true。上限までは入れない）。
+  // n が 3 より大きい整数は 3。day が実在しない日付・文字でない → day は今（足さない）、n はそのまま。
+  // 未来の day（時計が戻った）はここでは残す（refreshTicket が足さずに今にする）
+  function validateTicket(raw, day, played) {
+    const fresh = () => ({ n: played === true ? 1 : 0, day, fixed: true });
+    try {
+      const o = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!o || typeof o !== "object" || Array.isArray(o)) return fresh();
+      if (o.v !== TICKET_V || !Number.isInteger(o.n) || o.n < 0) return fresh();
+      let fixed = false, n = o.n, d = o.day;
+      if (n > TICKET_CAP) { n = TICKET_CAP; fixed = true; }
+      if (!isDateStr(d)) { d = day; fixed = true; }
+      return { n, day: d, fixed };
+    } catch (e) { return fresh(); }
+  }
+  // けんの日の差だけ足す（3 枚で止まる）。未来の day（時計が戻った）は足さず減らさず day を今に。上限のときは day だけ進む
+  function refreshTicket(t, day) {
+    const n0 = t && Number.isInteger(t.n) && t.n >= 0 ? Math.min(t.n, TICKET_CAP) : 0;
+    const d0 = t && isDateStr(t.day) ? t.day : null;
+    if (!isDateStr(day)) return { n: n0, day: d0 !== null ? d0 : day, added: 0 };
+    const diff = d0 === null ? 0 : dayDiff(d0, day);
+    const n = diff > 0 ? Math.min(TICKET_CAP, n0 + diff) : n0;
+    return { n, day, added: n - n0 };
+  }
+  // 保存する文字。n は 0〜3 の整数にそろえる
+  function makeTicket(n, day) {
+    const k = Number.isInteger(n) ? Math.max(0, Math.min(TICKET_CAP, n)) : 0;
+    return JSON.stringify({ v: TICKET_V, n: k, day });
+  }
+
   const api = Object.freeze({
     NAME, SLOTS, CHAL_SLOTS, COLS, TICK_MS, FAST_MS, CARRY_N, CARRY_FROM,
     MAX_W, MAX_H, MAX_SUGAR, MAX_COUNT, MAX_PRESSES, MAX_T,
@@ -1815,6 +1899,8 @@
     validateBest, recordBest, validateBook, addToBook, bookCount, validateClean, addClean, hasClean, validateGold, addGold, hasGold,
     levelChoices, canSelect,
     validateFlag, colorName,
+    TICKET_CAP, TICKET_HOUR, TICKET_MIN, SAVE_KEY_TICKET,
+    localParts, ticketDay, isDateStr, dayDiff, validateTicket, refreshTicket, makeTicket,
   });
   root.AmaiLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
