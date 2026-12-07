@@ -9,7 +9,7 @@
 | 267 | XXL | hitsujidaidokorooyatsu | だいどころで ひつじが おやつを たべる | "" | だいどころ | ひつじ | おやつを たべる | x=30 y=46 sky=S |
 | 303 | XXL | hitsujihoshizoraoyatsu | ほしぞらで ひつじが おやつを たべる | "" | ほしぞら | ひつじ | おやつを たべる | x=34 y=46 ぎゃく 背景ぎゃく |
 | 271 | XXL | hitsujimomijibooru | もみじの やまで ひつじが ボールで あそぶ | aki | もみじの やま | ひつじ | ボールで あそぶ | x=30 y=46 |
-| 283 | XXL | hitsujiyukiyamabooru | ゆきやまで ひつじが ボールで あそぶ | fuyu | ゆきやま | ひつじ | ボールで あそぶ | x=34 y=46 ぎゃく 背景ぎゃく ground=S |
+| 283 | XXL | hitsujiyukiyamabooru | ゆきやまで ひつじが ボールで あそぶ | fuyu | ゆきやま | ひつじ | ボールで あそぶ | x=40 y=46 ぎゃく 背景ぎゃく ground=S |
 | 301 | XXL | hitsujihatakenemuru | はたけで ひつじが ねむる | "" | はたけ | ひつじ | ねむる | x=30 y=46 |
 | 259 | XXL | hitsujihoshizoranemuru | ほしぞらで ひつじが ねむる | "" | ほしぞら | ひつじ | ねむる | x=34 y=46 ぎゃく 背景ぎゃく |
 | 324 | XXL | hitsujisuizokukanoekaki | すいぞくかんで ひつじが おえかきを する | "" | すいぞくかん | ひつじ | おえかきを する | x=30 y=46 |
