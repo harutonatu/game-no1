@@ -9,6 +9,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 // 重さを測る CPU 時間（このスレッドだけ。T-21）
@@ -40,6 +41,55 @@ function mk(L, map, { cols = [[], [], [], []], slots = [], presses = 0, t = 0, t
   return s;
 }
 const at = (s, x, y) => y * s.W + x;
+
+// ---- ヒントけん（AL30）：別プロセスで TZ を指定して、ローカルの時刻からけんの日を作る（このプロセスの TZ に左右されない） ----
+// main と同じ流れ：new Date(ローカル) → localParts → ticketDay。時刻は「その TZ のローカルの年月日時分秒」か「前の時刻＋実時間の ms」で進める
+function ticketInTZ(root, tz) {
+  const code = String.raw`
+const L = require(process.argv[1]);
+const dayOf = (dt) => { const p = L.localParts(dt); return p ? L.ticketDay(p.y, p.mo, p.d, p.h, p.mi) : null; };
+const at = (...a) => new Date(...a);
+const o = { offsetDec: new Date(2026, 11, 7, 12).getTimezoneOffset(), offsetJul: new Date(2026, 6, 7, 12).getTimezoneOffset() };
+o.parts = L.localParts(at(2026, 11, 7, 6, 30, 0));
+o.days = {
+  b62959: dayOf(at(2026, 11, 7, 6, 29, 59)), b63000: dayOf(at(2026, 11, 7, 6, 30, 0)),
+  m235959: dayOf(at(2026, 11, 6, 23, 59, 59)), m000000: dayOf(at(2026, 11, 7, 0, 0, 0)),
+  jan1: dayOf(at(2026, 0, 1, 6, 29)), mar1leap: dayOf(at(2028, 2, 1, 6, 29)), mar1: dayOf(at(2026, 2, 1, 6, 29)),
+  dstOn629: dayOf(at(2026, 2, 8, 6, 29)), dstOn630: dayOf(at(2026, 2, 8, 6, 30)), dstOnNext0030: dayOf(at(2026, 2, 9, 0, 30)), dstOnNext629: dayOf(at(2026, 2, 9, 6, 29)),
+  dstOff629: dayOf(at(2026, 10, 1, 6, 29)), dstOff630: dayOf(at(2026, 10, 1, 6, 30)), dstOffNext0030: dayOf(at(2026, 10, 2, 0, 30)), dstOffNext629: dayOf(at(2026, 10, 2, 6, 29)),
+};
+o.diff = [L.dayDiff('2026-03-07', '2026-03-08'), L.dayDiff('2026-03-08', '2026-03-09'), L.dayDiff('2026-10-31', '2026-11-01'), L.dayDiff('2026-11-01', '2026-11-02'), L.dayDiff('2026-03-01', '2026-11-30')];
+// 時間の流れ：t（ms）を進めながら見直す（main が開いた・表に戻ったときにすること）
+const flow = (raw, played, steps) => {
+  const out = [];
+  let now = steps[0];
+  let t = L.validateTicket(raw, dayOf(new Date(now)), played);
+  out.push({ n: t.n, day: t.day, fixed: t.fixed });
+  for (const s of steps.slice(1)) {
+    now = typeof s === 'number' ? now + s : s.at;
+    const r = L.refreshTicket(t, dayOf(new Date(now)));
+    out.push({ n: r.n, day: r.day, added: r.added });
+    t = r;
+  }
+  return out;
+};
+const T = (...a) => ({ at: new Date(...a).getTime() });
+// ① 0 時またぎ → 6:30 の境目：遊んだ人（壊れた保存）が 23:59:50 に開く → 0:00:10 → 6:29:59 → 6:30:00 → 翌日 6:29:59 → 6:30:00 → 5 日後
+o.cross = flow('{', true, [new Date(2026, 11, 6, 23, 59, 50).getTime(), 20e3, T(2026, 11, 7, 6, 29, 59), 1e3, T(2026, 11, 8, 6, 29, 59), 1e3, 5 * 86400e3]);
+// ② 時計が戻る：保存の day が 2026-12-08、端末は 2026-12-07 10:00 → 足さない・day は今・n はへらない → 時計を正しく 2026-12-08 10:00 に → 1 日分だけ
+o.back = flow(L.makeTicket(1, '2026-12-08'), true, [new Date(2026, 11, 7, 10, 0).getTime(), T(2026, 11, 7, 23, 0), T(2026, 11, 8, 10, 0)]);
+// ③ 保存が壊れている＋0 時またぎ＋時計が戻る を同時に：day が 2026-02-30（n 0）で 23:59:30 に開く → 0:00:30 → 時計を前の日に戻す → 時計を直す（12-06 23:59）→ 6:29:59 → 6:30:00
+o.mixed = flow(JSON.stringify({ v: 1, n: 0, day: '2026-02-30' }), true, [new Date(2026, 11, 6, 23, 59, 30).getTime(), 60e3, T(2026, 11, 5, 12, 0), T(2026, 11, 6, 23, 59, 0), T(2026, 11, 7, 6, 29, 59), T(2026, 11, 7, 6, 30, 0)]);
+// はじめての人：7:00 に開く → 次の日の 6:29 まで 0 → 6:30 に 1。5:00 に開く → 同じ日の 6:30 に 1
+o.first7 = flow(null, false, [new Date(2026, 11, 7, 7, 0).getTime(), T(2026, 11, 8, 6, 29, 59), T(2026, 11, 8, 6, 30, 0)]);
+o.first5 = flow(null, false, [new Date(2026, 11, 7, 5, 0).getTime(), T(2026, 11, 7, 6, 29, 59), T(2026, 11, 7, 6, 30, 0)]);
+// 夏時間の日をまたぐ（実時間で 23 時間・25 時間の日）：けんの日の 6:30 から 6:30 で 1 枚ずつ
+o.dst = flow(L.makeTicket(0, '2026-03-07'), true, [new Date(2026, 2, 7, 6, 30).getTime(), T(2026, 2, 8, 6, 29), T(2026, 2, 8, 6, 30), T(2026, 2, 9, 6, 29), T(2026, 2, 9, 6, 30)]);
+console.log(JSON.stringify(o));
+`;
+  const r = spawnSync(process.execPath, ['-e', code, path.join(root, 'games/amai/logic.js')], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });
+  try { return JSON.parse(r.stdout); } catch { return { err: r.stderr || r.stdout }; }
+}
 
 // ---- 仮の絵（本物の絵がそろっていないとき、生成を確かめるために使う。テストの中だけ） ----
 // 楕円を色の数の種でボロノイに分けた自動の絵。段の決まり（大きさ・色の数・角砂糖の数・各色 3 個以上・閉じた空きなし）を守るまで種を変える
@@ -1530,7 +1580,7 @@ export const tests = [
   },
   // ---------- とける みち の数（2026-11-26。約束 §0.13・§1.14・計画書 docs/plans/amai-count.md） ----------
   {
-    id: 'AL27', tier: 'smoke', node: true, title: 'あまいものあつめ：とける みち の数 countSearch・makeCount（2026-11-26。約束 §1.14）：①手で組んだ小さな局面と 1 面の最初で、数＝「落ち着いてから押す」で行き着ける ちがう局面の並びを全部たどった数（テストの中の総当たり。同じ局面へ行く列は 1 つ）・100 を超える局面は many（n＝100）②決定的（2 回とも同じ・run(1) の小分けでも同じ）③上限：limit 0 は unknown・途中で打ち切ると some（1〜ほんとうの数）・同じ覚えで最後まで数えるとほんとうの数 ④80 面の最初（道しるべ solution）は many ⑤うごかせない局面・あと 1 手で必ず うごかせない局面は exact 0 ⑥覚え：countKnown が数を返し、makeRewind（覚えあり）は覚えている「とける」いちばん新しい局面へ（budget 0 でも）・覚えなしは今までどおり k＝0 ⑦壊れた局面でも例外なし（unknown・null）⑧覚えが空でも makeRescue（60）で言い切れない局面を数える処理で拾って戻し先にする ⑨覚えの上限 3 万・満ちたら遊んだ局面の分だけ残す',
+    id: 'AL27', tier: 'smoke', node: true, title: 'あまいものあつめ：とける みち の数 countSearch・makeCount（2026-11-26。約束 §1.14）：①手で組んだ小さな局面と 1 面の最初で、数＝「落ち着いてから押す」で行き着ける ちがう局面の並びを全部たどった数（テストの中の総当たり。同じ局面へ行く列は 1 つ）・100 を超える局面は many（n＝100）②決定的（2 回とも同じ・run(1) の小分けでも同じ）③上限：limit 0 は unknown・途中で打ち切ると some（1〜ほんとうの数）・同じ覚えで最後まで数えるとほんとうの数 ④80 面の最初（道しるべ solution）は many ⑤うごかせない局面・あと 1 手で必ず うごかせない局面は exact 0 ⑥覚え：countKnown が数を返し、makeRewind（覚えあり）は覚えている「とける」いちばん新しい局面へ（budget 0 でも）・覚えなしは今までどおり k＝0 ⑦壊れた局面でも例外なし（unknown・null）⑧覚えが空でも makeRescue（60）で言い切れない局面を数える処理で拾って戻し先にする ⑨覚えの上限 10 万（深く数える分を入れて 3 万から上げた。2026-12-07・§1.14 N15）・満ちたら遊んだ局面の分だけ残す',
     run({ check, root }) {
       const L = load(root);
       const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
@@ -1603,7 +1653,7 @@ export const tests = [
       const big = m9.size;
       L.countSearch(sF, { memo: m9 });
       const k9 = L.countKnown(sD, m9);
-      check(`⑨覚えの上限 ${L.COUNT_MEMO_MAX}（3 万前後）：満ちたあと（${big} 件 → ${m9.size} 件）、遊んだ局面 sD の覚えは残り（${J(k9)}）・埋めた鍵は消える`, L.COUNT_MEMO_MAX >= 20000 && L.COUNT_MEMO_MAX <= 40000 && m9.size < 1000 && !!k9 && k9.v === bD && !m9.has('fill0'), { size: m9.size, k9 });
+      check(`⑨覚えの上限 ${L.COUNT_MEMO_MAX}（10 万前後）：満ちたあと（${big} 件 → ${m9.size} 件）、遊んだ局面 sD の覚えは残り（${J(k9)}）・埋めた鍵は消える`, L.COUNT_MEMO_MAX >= 80000 && L.COUNT_MEMO_MAX <= 120000 && m9.size < 1000 && !!k9 && k9.v === bD && !m9.has('fill0'), { size: m9.size, k9 });
     },
   },
   // ---------- 面の並べ方の決まり（2026-11-10・11。約束 §2.6・計画書 docs/plans/amai-parts.md §12〜§14） ----------
@@ -1915,6 +1965,353 @@ export const tests = [
         if (J(c) !== J(sm.challenge)) vBad.push({ name: sm.name, kind: 'ちょうせん', want: sm.challenge, got: c });
       }
       check(`251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤・答えの FNV が v89 のときと同じ（ちがう ${vBad.length}）`, vBad.length === 0, vBad);
+    },
+  },
+  {
+    id: 'AL30', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントけんの数え方（計画書 docs/plans/amai-hint-ticket.md §2・§5）：定数・localParts・ticketDay（6:29:59／6:30:00・0 時をまたいでも同じけんの日・1 月 1 日・うるう年・夏時間）・isDateStr・dayDiff・validateTicket（はじめて 0／遊んだ人 1・壊れた値・99→3・壊れた day）・refreshTicket（差 0・1・2・5・3 で止まる・未来の day・上限は day だけ進む）・makeTicket・日付の 3 つ（0 時またぎ・時計が戻る・壊れた保存）を東京とロサンゼルスの別プロセスで同時に・例外なし',
+    run({ check, root }) {
+      const L = load(root);
+      const need = ['localParts', 'ticketDay', 'isDateStr', 'dayDiff', 'validateTicket', 'refreshTicket', 'makeTicket'];
+      const miss = need.filter((k) => typeof L[k] !== 'function');
+      if (miss.length) throw new Error('logic.js にけんの関数が無い：' + miss.join('・'));
+      check('定数：TICKET_CAP 3・TICKET_HOUR 6・TICKET_MIN 30・SAVE_KEY_TICKET "amai.ticket"', L.TICKET_CAP === 3 && L.TICKET_HOUR === 6 && L.TICKET_MIN === 30 && L.SAVE_KEY_TICKET === 'amai.ticket', [L.TICKET_CAP, L.TICKET_HOUR, L.TICKET_MIN, L.SAVE_KEY_TICKET]);
+
+      // ---- ticketDay（年月日時分を受け取る。時計は読まない） ----
+      const td = (...a) => L.ticketDay(...a);
+      check('ticketDay：6:29 は前の日・6:30 からその日・23:59 はその日・0:00 は前の日', td(2026, 12, 7, 6, 29) === '2026-12-06' && td(2026, 12, 7, 6, 30) === '2026-12-07' && td(2026, 12, 7, 23, 59) === '2026-12-07' && td(2026, 12, 8, 0, 0) === '2026-12-07', [td(2026, 12, 7, 6, 29), td(2026, 12, 7, 6, 30), td(2026, 12, 7, 23, 59), td(2026, 12, 8, 0, 0)]);
+      check('ticketDay：1 月 1 日 6:29 → 前の年の 12-31・3 月 1 日 6:29 → 2-28（うるう年 2028 は 2-29・2100 は 2-28）・月はじめ → 前の月の末', td(2026, 1, 1, 6, 29) === '2025-12-31' && td(2026, 3, 1, 6, 29) === '2026-02-28' && td(2028, 3, 1, 6, 29) === '2028-02-29' && td(2100, 3, 1, 0, 0) === '2100-02-28' && td(2026, 5, 1, 6, 0) === '2026-04-30', [td(2026, 1, 1, 6, 29), td(2026, 3, 1, 6, 29), td(2028, 3, 1, 6, 29), td(2100, 3, 1, 0, 0), td(2026, 5, 1, 6, 0)]);
+      const tdBad = [[2026, 2, 30, 12, 0], [2026, 13, 1, 12, 0], [2026, 12, 7, 24, 0], [2026, 12, 7, 6, 60], [2026, 12, 7, 6.5, 0], ['2026', 12, 7, 12, 0], [NaN, 1, 1, 1, 1], [], [null, null, null, null, null], [1, 1, 1, 0, 0]].map((a) => { try { return td(...a); } catch (e) { return 'throw'; } });
+      check('ticketDay：実在しない日・範囲外・整数でない・文字・空・0001-01-01 の 6:30 より前 → null（例外なし）', tdBad.every((x) => x === null), tdBad);
+
+      // ---- isDateStr・dayDiff ----
+      const dsOk = ['2026-12-07', '2028-02-29', '2026-02-28', '2026-12-31', '0001-01-01'].map(L.isDateStr);
+      const dsNg = ['2026-02-30', '2027-02-29', '2026-13-01', '2026-00-10', '2026-12-00', '2026-12-7', '2026/12/07', ' 2026-12-07', '', null, undefined, 20261207, {}, ['2026-12-07'], '0000-01-01'].map((x) => { try { return L.isDateStr(x); } catch (e) { return 'throw'; } });
+      check('isDateStr：実在する YYYY-MM-DD だけ true（2026-02-30・2027-02-29・13 月・桁ちがい・数・null → false）', dsOk.every((x) => x === true) && dsNg.every((x) => x === false), { dsOk, dsNg });
+      const dd = [L.dayDiff('2026-12-06', '2026-12-07'), L.dayDiff('2026-12-07', '2026-12-06'), L.dayDiff('2026-12-31', '2027-01-01'), L.dayDiff('2028-02-28', '2028-03-01'), L.dayDiff('2026-12-07', '2026-12-07'), L.dayDiff('2026-01-01', '2027-01-01'), L.dayDiff('2026-03-07', '2026-03-09'), L.dayDiff('2026-10-31', '2026-11-02')];
+      check('dayDiff：b−a の日数（1・−1・年またぎ 1・うるう年 2・同じ日 0・1 年 365・夏時間の日をまたいでも 2）', J(dd) === J([1, -1, 1, 2, 0, 365, 2, 2]), dd);
+      const ddBad = [['2026-02-30', '2026-12-07'], ['2026-12-07', 'x'], [null, '2026-12-07'], [undefined, undefined], [20261206, 20261207]].map((a) => { try { return L.dayDiff(...a); } catch (e) { return 'throw'; } });
+      check('dayDiff：どちらかが日付でなければ 0（例外なし）', ddBad.every((x) => x === 0), ddBad);
+
+      // ---- localParts ----
+      const lp = L.localParts(new Date(2026, 11, 7, 6, 30, 45));
+      const lpBad = [new Date(NaN), null, undefined, 1765000000000, '2026-12-07', {}].map((x) => { try { return L.localParts(x); } catch (e) { return 'throw'; } });
+      check('localParts：Date からローカルの { y, mo(1〜12), d, h, mi }・壊れた Date や Date でない物は null（今の時刻は読まない）', J(lp) === J({ y: 2026, mo: 12, d: 7, h: 6, mi: 30 }) && lpBad.every((x) => x === null), { lp, lpBad });
+
+      // ---- validateTicket ----
+      const today = '2026-12-07', yest = '2026-12-06';
+      const vt = (raw, played) => { try { return L.validateTicket(raw, today, played); } catch (e) { return 'throw:' + e.message; } };
+      check('validateTicket：保存なし（null・undefined）→ はじめての人 0 枚・遊んだ人 1 枚、day は今、fixed', J(vt(null, false)) === J({ n: 0, day: today, fixed: true }) && J(vt(undefined, false)) === J({ n: 0, day: today, fixed: true }) && J(vt(null, true)) === J({ n: 1, day: today, fixed: true }), [vt(null, false), vt(null, true)]);
+      const evil = {}; Object.defineProperty(evil, 'v', { get() { throw new Error('わざと'); } });
+      const broken = ['abc', '', '{', 'null', '[]', '1', '"x"', 'true', JSON.stringify([1, 2, 3]), JSON.stringify({ n: 2, day: yest }), JSON.stringify({ v: 2, n: 2, day: yest }), JSON.stringify({ v: '1', n: 2, day: yest }),
+        JSON.stringify({ v: 1, n: -1, day: yest }), JSON.stringify({ v: 1, n: 1.5, day: yest }), JSON.stringify({ v: 1, n: '2', day: yest }), JSON.stringify({ v: 1, n: null, day: yest }), JSON.stringify({ v: 1, day: yest }), JSON.stringify({ v: 1, n: true, day: yest }),
+        '{"v":1,"n":1e400,"day":"2026-12-06"}', 42, true, evil, Symbol('x')];
+      const bOut = broken.map((b) => [vt(b, false), vt(b, true)]);
+      const bBad = bOut.map((r, i) => ({ i, raw: String(typeof broken[i] === 'symbol' ? 'Symbol' : broken[i]), r })).filter(({ r }) => J(r[0]) !== J({ n: 0, day: today, fixed: true }) || J(r[1]) !== J({ n: 1, day: today, fixed: true }));
+      check(`validateTicket：壊れた値 ${broken.length} 通り（JSON でない・配列・v ちがい・n が −1／1.5／"2"／null／無い／true／Infinity・数・投げる getter）→ 無いときと同じ（はじめて 0・遊んだ人 1。上限まで入れない。例外なし）`, broken.length >= 15 && bBad.length === 0, bBad.slice(0, 5));
+      check('validateTicket：n が 3 より大きい整数（4・99）は 3、day はそのまま', J(vt(JSON.stringify({ v: 1, n: 99, day: yest }), false)) === J({ n: 3, day: yest, fixed: true }) && vt(JSON.stringify({ v: 1, n: 4, day: yest }), true).n === 3, [vt(JSON.stringify({ v: 1, n: 99, day: yest }), false)]);
+      const badDays = ['2026-02-30', 20261206, null, '2026-13-01', '2026-12-6', '', ['2026-12-06']];
+      const bdOut = badDays.map((d) => vt(JSON.stringify({ v: 1, n: 2, day: d }), false)).concat([vt(JSON.stringify({ v: 1, n: 2 }), false)]);
+      check('validateTicket：day が実在しない日付（2026-02-30）・数・null・文字でない・無い → day は今（足さない）、n はそのまま 2', bdOut.every((r) => J(r) === J({ n: 2, day: today, fixed: true })), bdOut);
+      check('validateTicket：正しい保存はそのまま（fixed false）・読み込んだ物（オブジェクト）でもよい・未来の day はここでは残す', J(vt(JSON.stringify({ v: 1, n: 2, day: yest }), false)) === J({ n: 2, day: yest, fixed: false }) && J(vt({ v: 1, n: 0, day: yest }, true)) === J({ n: 0, day: yest, fixed: false }) && J(vt(JSON.stringify({ v: 1, n: 1, day: '2026-12-09' }), true)) === J({ n: 1, day: '2026-12-09', fixed: false }), null);
+
+      // ---- refreshTicket ----
+      const rt = (n, day, now) => { try { return L.refreshTicket({ n, day }, now); } catch (e) { return 'throw:' + e.message; } };
+      const rOk = [
+        ['差 0：足さない', rt(1, today, today), { n: 1, day: today, added: 0 }],
+        ['差 1：1 枚', rt(1, yest, today), { n: 2, day: today, added: 1 }],
+        ['差 2：2 枚', rt(0, '2026-12-05', today), { n: 2, day: today, added: 2 }],
+        ['差 5：3 枚で止まる', rt(0, '2026-12-02', today), { n: 3, day: today, added: 3 }],
+        ['2 枚で差 5：3 で止まる', rt(2, '2026-12-02', today), { n: 3, day: today, added: 1 }],
+        ['1 枚で差 2：3', rt(1, '2026-12-05', today), { n: 3, day: today, added: 2 }],
+        ['上限 3 で差 1：数は増やさず day だけ進む', rt(3, yest, today), { n: 3, day: today, added: 0 }],
+        ['未来の day（時計が戻った）：足さず減らさず day を今に', rt(2, '2026-12-10', today), { n: 2, day: today, added: 0 }],
+        ['年またぎ 1 日', rt(0, '2026-12-31', '2027-01-01'), { n: 1, day: '2027-01-01', added: 1 }],
+        ['1000 日あいても 3', rt(0, '2024-01-01', today), { n: 3, day: today, added: 3 }],
+      ];
+      const rBad = rOk.filter(([, got, want]) => J(got) !== J(want)).map(([name, got, want]) => ({ name, got, want }));
+      check('refreshTicket：差 0・1・2・5・上限 3 で止まる・上限は day だけ進む・未来の day は今に（n はそのまま）・年またぎ', rBad.length === 0, rBad);
+      const rWeird = [L.refreshTicket(null, today), L.refreshTicket({ n: 1, day: 'x' }, today), L.refreshTicket({ n: 1, day: yest }, 'x'), L.refreshTicket({ n: 1, day: yest }, undefined), L.refreshTicket(undefined, undefined)];
+      check('refreshTicket：t が null・day が壊れている・今のけんの日が壊れている → 足さない（added 0、n は 0〜3、例外なし）', rWeird.every((r) => r.added === 0 && Number.isInteger(r.n) && r.n >= 0 && r.n <= 3) && rWeird[0].n === 0 && rWeird[1].n === 1 && rWeird[1].day === today && rWeird[2].n === 1, rWeird);
+      // 開くたびに足さない（同じけんの日に何度見直しても増えない）
+      let rep = { n: 0, day: yest };
+      for (let i = 0; i < 5; i++) rep = L.refreshTicket(rep, today);
+      check('refreshTicket：同じけんの日に 5 回見直しても 1 枚だけ（開くたびに足さない）', rep.n === 1 && rep.day === today, rep);
+
+      // ---- makeTicket ----
+      const mt = L.makeTicket(2, today);
+      check('makeTicket：{ v: 1, n, day } の文字で、validateTicket に通すと同じ（fixed false）', mt === JSON.stringify({ v: 1, n: 2, day: today }) && J(L.validateTicket(mt, today, false)) === J({ n: 2, day: today, fixed: false }), mt);
+      check('makeTicket：n は 0〜3 の整数にそろえる（9 → 3・−1 → 0・1.5 → 0）', JSON.parse(L.makeTicket(9, today)).n === 3 && JSON.parse(L.makeTicket(-1, today)).n === 0 && JSON.parse(L.makeTicket(1.5, today)).n === 0, null);
+
+      // ---- 日付の 3 つ（0 時またぎ・時計が戻る・壊れた保存）を東京とロサンゼルスで（別プロセス） ----
+      const offs = [];
+      for (const tz of ['Asia/Tokyo', 'America/Los_Angeles']) {
+        const r = ticketInTZ(root, tz);
+        if (r.err) { check(`${tz}：別プロセスが動く`, false, r.err); continue; }
+        offs.push([r.offsetDec, r.offsetJul]);
+        check(`${tz}：localParts はその TZ のローカルの時分（6:30）`, J(r.parts) === J({ y: 2026, mo: 12, d: 7, h: 6, mi: 30 }), r.parts);
+        const wantDays = { b62959: '2026-12-06', b63000: '2026-12-07', m235959: '2026-12-06', m000000: '2026-12-06', jan1: '2025-12-31', mar1leap: '2028-02-29', mar1: '2026-02-28',
+          dstOn629: '2026-03-07', dstOn630: '2026-03-08', dstOnNext0030: '2026-03-08', dstOnNext629: '2026-03-08', dstOff629: '2026-10-31', dstOff630: '2026-11-01', dstOffNext0030: '2026-11-01', dstOffNext629: '2026-11-01' };
+        const dBad = Object.keys(wantDays).filter((k) => r.days[k] !== wantDays[k]).map((k) => ({ k, want: wantDays[k], got: r.days[k] }));
+        check(`${tz}：けんの日（6:29:59／6:30:00・23:59:59 と 0:00:00 は同じけんの日・1 月 1 日・うるう年・夏時間の始まりと終わりの日とその次の日）`, dBad.length === 0, dBad);
+        check(`${tz}：dayDiff は夏時間の日をまたいでも 1（3 月 1 日 → 11 月 30 日は 274）`, J(r.diff) === J([1, 1, 1, 1, 274]), r.diff);
+        const flowOk = (got, want) => J(got) === J(want);
+        check(`${tz}：0 時またぎ：壊れた保存の遊んだ人が 23:59:50 に開いて 1 枚 → 0:00:10・6:29:59 は増えない → 6:30:00 に 2 枚 → 翌日 6:30:00 に 3 枚 → 5 日後も 3（day だけ進む）`, flowOk(r.cross, [
+          { n: 1, day: '2026-12-06', fixed: true }, { n: 1, day: '2026-12-06', added: 0 }, { n: 1, day: '2026-12-06', added: 0 }, { n: 2, day: '2026-12-07', added: 1 },
+          { n: 2, day: '2026-12-07', added: 0 }, { n: 3, day: '2026-12-08', added: 1 }, { n: 3, day: '2026-12-13', added: 0 }]), r.cross);
+        check(`${tz}：時計が戻る：保存の day が明日 → 増えも減りもせず day は今 → 正しい日に戻すと 1 日分だけ`, flowOk(r.back, [
+          { n: 1, day: '2026-12-08', fixed: false }, { n: 1, day: '2026-12-07', added: 0 }, { n: 2, day: '2026-12-08', added: 1 }]), r.back);
+        check(`${tz}：3 つを同時に：day が 2026-02-30 の保存を 23:59:30 に開く（n 0 のまま）→ 0 時をまたぐ → 時計を前の日に戻す → 戻した時計を直す → 6:29:59 → 6:30:00（どこでも上限まで増えない）`, flowOk(r.mixed, [
+          { n: 0, day: '2026-12-06', fixed: true }, { n: 0, day: '2026-12-06', added: 0 }, { n: 0, day: '2026-12-05', added: 0 },
+          { n: 1, day: '2026-12-06', added: 1 }, { n: 1, day: '2026-12-06', added: 0 }, { n: 2, day: '2026-12-07', added: 1 }]), r.mixed);
+        check(`${tz}：はじめての人：7:00 に開くと 0 枚で次の日の 6:29:59 まで 0 → 6:30 に 1／5:00 に開くと同じ日の 6:30 に 1`, flowOk(r.first7, [
+          { n: 0, day: '2026-12-07', fixed: true }, { n: 0, day: '2026-12-07', added: 0 }, { n: 1, day: '2026-12-08', added: 1 }]) && flowOk(r.first5, [
+          { n: 0, day: '2026-12-06', fixed: true }, { n: 0, day: '2026-12-06', added: 0 }, { n: 1, day: '2026-12-07', added: 1 }]), { first7: r.first7, first5: r.first5 });
+        check(`${tz}：夏時間の始まりの日をまたいでも 6:30 ごとに 1 枚（6:29 は増えない）`, flowOk(r.dst, [
+          { n: 0, day: '2026-03-07', fixed: false }, { n: 0, day: '2026-03-07', added: 0 }, { n: 1, day: '2026-03-08', added: 1 }, { n: 1, day: '2026-03-08', added: 0 }, { n: 2, day: '2026-03-09', added: 1 }]), r.dst);
+      }
+      check('2 つの TZ が本当にちがい、ロサンゼルスは夏時間がある（空振りしない）', offs.length === 2 && offs[0][0] !== offs[1][0] && offs[0][0] === offs[0][1] && offs[1][0] !== offs[1][1], offs);
+    },
+  },
+  // ---------- ヒントの手の決め方（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§6.1・約束 §1.15 H1・H2） ----------
+  {
+    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・同じ値なら ちょうどの子が先（2 面・子の上限 3）・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 5 手、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
+    run({ check, root }) {
+      const L = load(root);
+      if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function' || typeof L.hintCands !== 'function' || typeof L.hintBound !== 'function') throw new Error('makeHintPlan・hintSearch・hintCands・hintBound が無い（計画書 §1.2）');
+      check(`定数：HINT_STEPS 5（${L.HINT_STEPS}）・HINT_CHILD_LIMIT 200（${L.HINT_CHILD_LIMIT}）・HINT_BUDGET・HINT_DEEP_CAP・HINT_DEEP_LIMIT が正の整数・HINT_DEEP_CAP は COUNT_CAP より大きい`,
+        L.HINT_STEPS === 5 && L.HINT_CHILD_LIMIT === 200 && [L.HINT_BUDGET, L.HINT_DEEP_CAP, L.HINT_DEEP_LIMIT].every((v) => Number.isSafeInteger(v) && v > 0) && L.HINT_DEEP_CAP > L.COUNT_CAP, null);
+      const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
+      // 総当たり（AL27 と同じ別の作り。上限なし）：落ち着かせ → 押せる列を全部 → 同じ局面へ行く列は 1 つ → クリアで 1
+      const keyOf = (s) => J([s.cells, s.cols, s.slots]);
+      const bfMemo = new Map();
+      const bf = (s) => {
+        s = settle(s); if (s.won) return 1;
+        const k = keyOf(s); if (bfMemo.has(k)) return bfMemo.get(k);
+        const kids = new Set(); let t = 0;
+        for (let c = 0; c < 4; c++) { if (L.canPress(s, c) !== null) continue; const u = settle(L.press(s, c).state); const kk = keyOf(u); if (kids.has(kk)) continue; kids.add(kk); t += bf(u); }
+        bfMemo.set(k, t); return t;
+      };
+      // 子（hintCands の順・同じ局面へ行く列は 1 つ）
+      const kidsOf = (s) => { s = settle(s); const out = [], seen = new Set(); for (const c of L.hintCands(s)) { const u = settle(L.press(s, c).state); const k = L.countKey(u); if (seen.has(k)) continue; seen.add(k); out.push({ c, u, key: k, won: u.won === true }); } return out; };
+      // テストの中の正しい選び方：クリアできる子 → 総当たりの数がいちばん大きい子 → 同じなら hintCands の順
+      const refPick = (s) => {
+        const ks = kidsOf(s);
+        const w = ks.find((k) => k.won); if (w) return { k: w, ties: 0, vals: ks.map((k) => (k.won ? 'won' : bf(k.u))) };
+        const vals = ks.map((k) => bf(k.u));
+        const mx = Math.max(...vals);
+        return { k: mx >= 1 ? ks[vals.indexOf(mx)] : null, ties: vals.filter((v) => v === mx).length, vals };
+      };
+      // 案内をたどって、各手が正しい選び方と同じか
+      const follow = (s0, plan) => {
+        let s = settle(s0); const bad = []; let ties = 0, deep = 0;
+        for (let i = 0; i < plan.length; i++) {
+          const ref = refPick(s);
+          if (ref.ties >= 2) ties++;
+          if (plan[i].d !== null) deep++;
+          if (!ref.k || ref.k.c !== plan[i].c || ref.k.key !== plan[i].key) bad.push({ i, want: ref.k && ref.k.c, got: plan[i].c, vals: ref.vals, d: plan[i].d });
+          s = settle(L.press(s, plan[i].c).state);
+        }
+        return { bad, ties, deep, end: s };
+      };
+      // ① 手で組んだ小さな局面（AL27 と同じ地図）
+      const map = ['RRRRR', 'RBBBR', 'RRRRR'];
+      const sD = mk(L, map, { cols: [[{ c: LET.R, n: 6 }], [{ c: LET.R, n: 6 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }]] });
+      const sF = mk(L, map, { cols: [[{ c: LET.B, n: 1 }, { c: LET.R, n: 6 }], [{ c: LET.R, n: 6 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }], []] });
+      const sA = mk(L, map, { cols: [[{ c: LET.R, n: 4 }], [{ c: LET.R, n: 4 }], [{ c: LET.R, n: 4 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }]] });
+      const sT = mk(L, map, { cols: [[{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }]] });
+      let tiesAll = 0, deepAll = 0;
+      for (const [nm, s] of [['sD', sD], ['sF', sF], ['sA', sA], ['sT', sT]]) {
+        const h = L.hintSearch(s);
+        const f = follow(s, h.plan);
+        tiesAll += f.ties; deepAll += f.deep;
+        check(`①${nm}：${h.why}・${h.plan.length} 手（${h.plan.map((p) => p.c + (p.d !== null ? '(' + p.d + ')' : '')).join(' ')}）が どれも「総当たりの数がいちばん大きい子・同じなら hintCands の順・クリアが先」（並んだ手 ${f.ties}）`, h.why === 'ok' && h.plan.length >= 1 && f.bad.length === 0, f.bad);
+      }
+      // ① 面の終わり近く（100 を超えて並ぶ子を深く数える所）：解を再生して、上の限りが HINT_DEEP_CAP 以下で 100 いじょうの子が 2 つ以上の局面
+      let lateN = 0;
+      for (const lv of [13, 40, 300]) {
+        const c = L.createLevel(lv, L.pickPicture(lv, null));
+        let s = settle(c.state), found = null;
+        for (const col of c.info.solution) {
+          if (L.hintBound(s) <= 30000) {
+            const ks = kidsOf(s);
+            if (!ks.some((k) => k.won) && ks.filter((k) => bf(k.u) >= 100).length >= 2) { found = s; break; }
+          }
+          s = settle(L.press(s, col).state);
+        }
+        if (!found) { check(`①${lv} 面：終わり近くに 100 を超えて並ぶ局面がある（テストの前提）`, false, null); continue; }
+        lateN++;
+        const h = L.hintSearch(found, { steps: 1 });
+        const ref = refPick(found);
+        check(`①${lv} 面の終わり近く（上の限り ${L.hintBound(found)}）：子の数 ${J(ref.vals)} のうち いちばん大きい子（列 ${ref.k && ref.k.c}）を選ぶ（${h.plan[0] && h.plan[0].c}・深く数えた数 d ${h.plan[0] && h.plan[0].d}＝総当たり ${ref.k && bf(ref.k.u)}）`,
+          h.why === 'ok' && h.plan.length === 1 && !!ref.k && h.plan[0].c === ref.k.c && h.plan[0].d === bf(ref.k.u) && h.plan[0].v === 100, { h, ref: ref.vals });
+        deepAll++;
+      }
+      // ① 同じ値なら「ちょうど」の子が先（v91 技術レビュー 5・変異 MA143）：2 面の解の 1 手目のあと、子の上限 3 で数えると
+      //   列 2 は「1 いじょう」（some）・列 3 は「ちょうど 1」（exact）。hintCands の順では列 2 が先だが、ちょうどの列 3 を選ぶ
+      {
+        const c2 = L.createLevel(2, L.pickPicture(2, null));
+        const sX = settle(L.press(settle(c2.state), c2.info.solution[0]).state);
+        const memoX = L.makeCountMemo(), seenX = new Set(), kx = [];
+        for (const col of L.hintCands(sX)) { const u = settle(L.press(sX, col).state); const k = L.countKey(u); if (seenX.has(k)) continue; seenX.add(k); const r = L.countSearch(u, { limit: 3, memo: memoX }); kx.push({ c: col, result: r.result, n: r.n, won: u.won === true }); }
+        const sm = kx.find((k) => k.result === 'some' && k.n === 1), ex = kx.find((k) => k.result === 'exact' && k.n === 1);
+        const pre = !!sm && !!ex && kx.indexOf(sm) < kx.indexOf(ex) && !kx.some((k) => k.won) && kx.every((k) => !(k.n > 1));
+        const hX = L.hintSearch(sX, { steps: 1, childLimit: 3, budget: 0 });
+        check(`①同じ値（1）なら ちょうどの子が先：子 ${J(kx)}（テストの前提 ${pre}）→ 選ぶ列 ${hX.plan[0] && hX.plan[0].c}（ちょうどの列 ${ex && ex.c}・x ${hX.plan[0] && hX.plan[0].x}）`,
+          pre && hX.why === 'ok' && hX.plan.length === 1 && hX.plan[0].c === ex.c && hX.plan[0].x === true, { kx, hX });
+      }
+      check(`①同じ値で並んだ手（${tiesAll}）と深く数えて決めた手（${deepAll}）を確かめた（空振りしない）`, tiesAll >= 1 && deepAll >= 3 && lateN === 3, { tiesAll, deepAll });
+      // ② 1・3・13 面の最初・⑦ちょうせん 10・43 面の最初：5 手・鍵・1 とおり いじょう
+      const playPlan = (s0, h, memo) => {
+        let s = settle(s0); const bad = [];
+        if (h.key0 !== L.countKey(s0)) bad.push({ key0: h.key0 });
+        h.plan.forEach((p, i) => {
+          if (L.canPress(s, p.c) !== null) { bad.push({ i, cant: p.c }); return; }
+          s = settle(L.press(s, p.c).state);
+          const n = s.won ? 1 : L.countSearch(s, { memo }).n;
+          if (L.countKey(s) !== p.key || !(n >= 1) || !(p.v >= 1)) bad.push({ i, key: L.countKey(s) === p.key, n, v: p.v });
+        });
+        return { bad, won: s.won === true };
+      };
+      for (const [lv, chal] of [[1, false], [3, false], [13, false], [10, true], [43, true]]) {
+        const c = chal ? L.createLevel(lv, L.pickPicture(lv, null), { challenge: true }) : L.createLevel(lv, L.pickPicture(lv, null));
+        const memo = L.makeCountMemo();
+        L.countSearch(c.state, { memo, path: c.info.solution });   // 画面は面の最初を道しるべ（解）つきで先に数えている（約束 §1.14 N5。同じ覚えを使う）
+        const h = L.hintSearch(c.state, { memo });
+        const p = playPlan(c.state, h, memo);
+        check(`${chal ? '⑦ちょうせん（わく ' + c.state.slots.length + '）' : '②'}${lv} 面の最初：${h.why}・${h.plan.length} 手（${h.plan.map((x) => x.c).join(' ')}）・案内どおり押して落ち着いた局面の鍵が plan[i].key・どれも 1 とおり いじょう・${h.steps} 歩`,
+          h.why === 'ok' && (h.plan.length === 5 || p.won) && p.bad.length === 0 && (!chal || c.state.slots.length === 2), p.bad);
+      }
+      // ③ steps 3・クリア目前・予算 0
+      const c13 = L.createLevel(13, L.pickPicture(13, null));
+      const h3 = L.hintSearch(c13.state, { steps: 3 });
+      check(`③steps 3 なら 3 手（${h3.plan.length}）で、5 手の頭 3 つと同じ`, h3.why === 'ok' && h3.plan.length === 3 && J(h3.plan) === J(L.hintSearch(c13.state).plan.slice(0, 3)), h3);
+      const c3 = L.createLevel(3, L.pickPicture(3, null));
+      let near = c3.state; for (const col of c3.info.solution.slice(0, -2)) near = settle(L.press(settle(near), col).state);
+      near = settle(near);
+      const oneWin = kidsOf(near).some((k) => k.won);
+      const hN = L.hintSearch(near);
+      const pN = playPlan(near, hN);
+      check(`③あと 2 手でクリアの局面（1 手でクリアできる子 ${oneWin ? 'あり' : 'なし'}）：${hN.plan.length} 手で止まり、案内どおり押すとクリア・最後の手の v は 1`, hN.why === 'ok' && pN.won && pN.bad.length === 0 && hN.plan.length === (oneWin ? 1 : 2) && hN.plan[hN.plan.length - 1].v === 1, { hN, pN });
+      const h0 = L.hintSearch(sA, { budget: 0 });
+      check(`③予算 0 なら 1 手だけ（${h0.plan.length}）で深く数えない（d ${h0.plan[0] && h0.plan[0].d}）`, h0.why === 'ok' && h0.plan.length === 1 && h0.plan[0].d === null, h0);
+      // ④ zero・unknown・bad
+      const stuck = mk(L, map, { slots: [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }, { c: LET.B, n: 1 }], cols: [[{ c: LET.R, n: 12 }], [], [], []] });
+      const nearDead = mk(L, map, { slots: [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }], cols: [[{ c: LET.B, n: 1 }, { c: LET.R, n: 12 }], [], [], []] });
+      const z1 = L.hintSearch(stuck), z2 = L.hintSearch(nearDead), u0 = L.hintSearch(c13.state, { childLimit: 0 });
+      check(`④うごかせない局面は zero（${z1.why}）・あと 1 手で必ず うごかせない局面も zero（${z2.why}）・どちらも手なし・子の上限 0 は unknown（${u0.why}・${u0.plan.length} 手）`,
+        z1.why === 'zero' && z1.plan.length === 0 && z2.why === 'zero' && z2.plan.length === 0 && u0.why === 'unknown' && u0.plan.length === 0 && z1.key0 === L.countKey(stuck), { z1, z2, u0 });
+      const won = playSolution(L, c3).state;
+      let threw = null; const whys = [];
+      try {
+        for (const x of [null, undefined, {}, 1, 'x', { cols: 1 }, won]) whys.push(L.hintSearch(x).why);
+        const c1 = L.createLevel(1, L.pickPicture(1, null));
+        for (const st of [0, -1, 1.5, '2']) whys.push(L.hintSearch(c1.state, { steps: st }).why);
+        whys.push(L.hintSearch(c1.state, null).why, L.hintSearch(c1.state, { memo: 'x', budget: -1, childLimit: 'a' }).why);
+      } catch (e) { threw = e.message; }
+      check(`④壊れた局面・クリアした局面・steps 0／−1／1.5／"2" は bad、壊れた opt は既定で ok（${J(whys)}）・例外なし（${threw || 'なし'}）`,
+        threw === null && J(whys) === J(['bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'ok', 'ok']), whys);
+      // ⑤ 決定的
+      for (const [nm, s5] of [['深く数える手で並ぶ局面 sT', sT], ['3 面の最初', c3.state]]) {
+        const a1 = L.hintSearch(s5), a2 = L.hintSearch(s5, { memo: L.makeCountMemo() });
+        const sliced = (n) => { const m = L.makeHintPlan(s5); let r = null, calls = 0; while (calls < 200000) { r = m.run(n); calls++; if (r.done) break; } return { r, calls }; };
+        const b1 = sliced(1), b7 = sliced(7);
+        check(`⑤${nm}：2 回とも同じ・run(1) を ${b1.calls} 回・run(7) を ${b7.calls} 回の小分けでも同じ手と歩数（${a1.steps} 歩）`,
+          J(a1) === J(a2) && J(b1.r) === J(a1) && J(b7.r) === J(a1) && b1.calls > 1, { a1, b1: b1.r, b7: b7.r });
+      }
+      // ⑥ 元の局面を変えない
+      const c1b = L.createLevel(1, L.pickPicture(1, null));
+      const before = [J(c1b.state), J(sD), J(sA)];
+      L.hintSearch(c1b.state); L.hintSearch(sD); L.hintSearch(sA);
+      check('⑥元の局面（面の最初・手で組んだ局面）を変えない', J([J(c1b.state), J(sD), J(sA)]) === J(before), null);
+    },
+  },
+  {
+    id: 'AL32', tier: 'full', node: true, solo: true, flaky: { why: 'Node でヒントの計算の時間を測る', checks: /^時間/ }, title: 'あまいものあつめ：ヒントの重さと確かさ（計画書 amai-hint-ticket.md §1.7・§6.1）：80 面・ちょうせん 43 面・251〜350 面から 6 面を 遊ぶ人をまねた手（3 割でたらめ）で遊び、落ち着くたびに Worker と同じ覚えで 5 手を作る。予算の中で 1 手目が出る割合 95% いじょう・案内した局面は どれも 1 とおり いじょう（別の覚えで数え直して ちょうど 0 が無い）・歩数と Node の時間（中央・95%・最大。iPhone XS 相当は ×4 の見積もり）',
+    run({ check, root }) {
+      const L = load(root);
+      if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function') throw new Error('makeHintPlan・hintSearch が無い（計画書 §1.2）');
+      const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
+      const q = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.round(p * (b.length - 1)))] : 0; };
+      const plays = [[80, false], [43, true], [251, false], [270, false], [290, false], [310, false], [330, false], [350, false]];
+      const ms = [], firstMs = [], stepsAll = [], whys = {}, deadKeys = [], unknownKeys = [];
+      let tried = 0, firstOk = 0, inBudget = 0, deepUsed = 0, guided = 0;
+      for (const [lv, chal] of plays) {
+        let seed = lv * 7 + (chal ? 3 : 0); const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+        const c = chal ? L.createLevel(lv, L.pickPicture(lv, null), { challenge: true }) : L.createLevel(lv, L.pickPicture(lv, null));
+        const memo = L.makeCountMemo();
+        let s = c.state, prev = null;
+        for (let st = 0; st < 120; st++) {
+          L.countSearch(s, { memo, path: st === 0 ? c.info.solution : null });   // 画面が先に数えている（Worker と同じ覚え）
+          s = settle(s);
+          if (s.won || L.isStuck(s)) break;
+          const can = [0, 1, 2, 3].filter((k) => L.canPress(s, k) === null);
+          if (st % 2 === 1) { s = L.press(s, (prev && prev.length > 1 && can.includes(prev[1].c) && rnd() >= 0.3) ? prev[1].c : can[Math.floor(rnd() * can.length)]).state; continue; }   // 1 つおきに調べる（時間を半分に）：前の案内の 2 手目か でたらめ
+          let t = performance.now();
+          const h1 = L.hintSearch(s, { memo, steps: 1 });
+          firstMs.push(performance.now() - t);
+          t = performance.now();
+          const h = L.hintSearch(s, { memo });
+          ms.push(performance.now() - t);
+          stepsAll.push(h.steps);
+          whys[h.why] = (whys[h.why] || 0) + 1;
+          if (h.why !== 'zero') {
+            tried++;
+            if (h.why === 'ok' && h.plan.length >= 1) firstOk++;
+            if (h1.why === 'ok' && h1.steps <= L.HINT_BUDGET) inBudget++;
+            if (h.plan.some((p) => p.d !== null)) deepUsed++;
+          }
+          // 案内した局面を、覚えなしで数え直す（ちょうど 0 なら まちがい）
+          let g = s;
+          const fresh = L.makeCountMemo();   // この案内の分だけの新しい覚え（ヒントの覚えは使わない）
+          for (const p of h.plan) {
+            g = settle(L.press(g, p.c).state); guided++;
+            if (g.won) break;
+            const r = L.countSearch(g, { limit: 3000, memo: fresh });
+            if (r.result === 'exact' && r.n === 0) deadKeys.push({ lv, st, p });
+            else if (r.result === 'unknown') unknownKeys.push({ lv, st });
+          }
+          // 遊ぶ人をまねる：7 割はヒントの 1 手目、3 割はでたらめ
+          prev = h.plan;
+          let col = h.plan.length ? h.plan[0].c : can[0];
+          if (rnd() < 0.3) col = can[Math.floor(rnd() * can.length)];
+          s = L.press(s, col).state;
+        }
+      }
+      const rate = tried ? firstOk / tried : 0;
+      check(`1 つおきの局面 ${tried + (whys.zero || 0)} で、1 手目が出る割合 ${(rate * 100).toFixed(1)}%（${firstOk}/${tried}。ちょうど 0 の局面を除く）・予算 ${L.HINT_BUDGET} 歩の中で 1 手目 ${inBudget}/${tried}：95% いじょう・why ${J(whys)}・深く数えて決めた案内 ${deepUsed}`,
+        tried >= 120 && rate >= 0.95 && inBudget / tried >= 0.95, { tried, firstOk, inBudget, whys });
+      check(`案内した局面 ${guided} が どれも 1 とおり いじょう（ヒントと別の新しい覚え・上限 3000 で数え直して ちょうど 0 が ${deadKeys.length}・わからない ${unknownKeys.length}）`, guided >= 500 && deadKeys.length === 0, { dead: deadKeys.slice(0, 5), unknown: unknownKeys.slice(0, 5) });
+      const stepMax = Math.max(...stepsAll);
+      check(`歩数（5 手）：中央 ${q(stepsAll, 0.5)}・95% ${q(stepsAll, 0.95)}・最大 ${stepMax}（予算 ${L.HINT_BUDGET} ＋ 1 手ぶんの数え）`, stepMax <= L.HINT_BUDGET * 2, { stepMax });
+      const f = (a) => `中央 ${q(a, 0.5).toFixed(0)}ms・95% ${q(a, 0.95).toFixed(0)}ms・最大 ${Math.max(...a).toFixed(0)}ms`;
+      check(`時間（Node・5 手）：${f(ms)}（1 手だけ：${f(firstMs)}）。iPhone XS 相当（×4）で 中央 0.5 秒・最大 3 秒 以下の見積もり＝Node で 中央 125ms・最大 750ms 以下`,
+        q(ms, 0.5) <= 125 && Math.max(...ms) <= 750, { n: ms.length });
+    },
+  },
+  {
+    id: 'AL33', tier: 'smoke', node: true, title: 'あまいものあつめ：手詰まりを深く数える（2026-12-07。約束 §1.14 N15）：①COUNT_LIMIT 1500・COUNT_DEEP_LIMIT 20000・COUNT_MEMO_MAX 100000 ②300 面で [[0,2],[0,2],[2,1]] と押した直後の局面は、上限 1500 で「わからない」・同じ覚えで COUNT_DEEP_LIMIT まで数え続けると ちょうど 0（覚えなしでも ちょうど 0・7,519 局面）・上限 1500 のままでは わからない ③予備の局面 [[0,3],[2,2],[7,2],[77,3]] も同じ（1,711 局面）④2 回数えて同じ',
+    run({ check, root }) {
+      const L = load(root);
+      check(`定数：COUNT_LIMIT 1500（${L.COUNT_LIMIT}）・COUNT_DEEP_LIMIT 20000（${L.COUNT_DEEP_LIMIT}）・COUNT_MEMO_MAX 100000（${L.COUNT_MEMO_MAX}）`, L.COUNT_LIMIT === 1500 && L.COUNT_DEEP_LIMIT === 20000 && L.COUNT_MEMO_MAX === 100000, null);
+      const pk = L.pickPicture(300, null);
+      const cases = [['②', [[0, 2], [0, 2], [2, 1]], 2, 7519], ['③予備', [[0, 3], [2, 2], [7, 2], [77, 3]], 77, 1711]];
+      for (const [tag, mv, t, want] of cases) {
+        const runOnce = (all) => {
+          const rp = L.replay(300, pk, mv, t);
+          if (!rp.ok || rp.applied !== mv.length) return { ok: false, rp: { ok: rp.ok, applied: rp.applied } };
+          const memo = L.makeCountMemo();
+          const a = L.countSearch(rp.state, { memo });   // 画面が頼む数え（上限 COUNT_LIMIT）
+          const b = L.countSearch(rp.state, { memo, limit: L.COUNT_DEEP_LIMIT });   // Worker が続けて深く数える（同じ覚え）
+          if (!all) return { ok: true, a: [a.result, a.n, a.nodes], b: [b.result, b.n, b.nodes], size: memo.size };
+          const f = L.countSearch(rp.state, { limit: L.COUNT_DEEP_LIMIT });   // 覚えなし
+          const g = L.countSearch(rp.state, { limit: L.COUNT_LIMIT });   // 覚えなし・上限 1500 のまま
+          return { ok: true, a: [a.result, a.n, a.nodes], b: [b.result, b.n, b.nodes], size: memo.size, f: [f.result, f.n, f.nodes], g: [g.result, g.n] };
+        };
+        const r1 = runOnce(true), r2 = runOnce(false);
+        check(`${tag}：300 面 ${J(mv)}：上限 1500 で わからない（${r1.a && r1.a.join(' ')}）・同じ覚えで深く数えると ちょうど 0（${r1.b && r1.b.join(' ')}）・覚えなしでも ちょうど 0 で ${want} 局面（${r1.f && r1.f.join(' ')}）・上限 1500 のままでは わからない（${r1.g && r1.g.join(' ')}）`,
+          r1.ok && r1.a[0] === 'unknown' && r1.b[0] === 'exact' && r1.b[1] === 0 && r1.f[0] === 'exact' && r1.f[1] === 0 && r1.f[2] === want && r1.f[2] <= L.COUNT_DEEP_LIMIT && r1.g[0] === 'unknown', r1);
+        check(`④${tag}：2 回数えて同じ`, r1.ok && r2.ok && J([r1.a, r1.b, r1.size]) === J([r2.a, r2.b, r2.size]), { r1, r2 });
+      }
     },
   },
 ];

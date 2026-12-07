@@ -27,6 +27,9 @@
   const KEY_CLEAN = L.SAVE_KEY_CLEAN || "amai.clean";   // 1手もどし なしで クリアした絵（logic.js の validateClean・addClean・hasClean）
   const KEY_GOLD = L.SAVE_KEY_GOLD || "amai.gold";      // ちょうせんで クリアした絵（金の花輪。logic.js の validateGold・addGold・hasGold）
   const KEY_CHAL = L.SAVE_KEY_CHAL || "amai.chal";      // ちょうせんの途中（2026-11-22。logic.js の validateChal・makeChal。約束 §4.2）
+  const KEY_TICKET = L.SAVE_KEY_TICKET || "amai.ticket";   // ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §2・§5。約束 §1.15）
+  // 「今遊んでいる人」（けんを 1 枚から）：amai.ticket は無いが、このどれかがある人（計画書 §9 の 3）
+  const PLAYED_KEYS = [KEY_BEST, KEY_BOOK, KEY_SAVE, KEY_CHAL, KEY_CLEAN, KEY_GOLD, KEY_HELP];
   const TICK_MS = Number(L.TICK_MS) > 0 ? Number(L.TICK_MS) : 500;
   const FAST_MS = Number(L.FAST_MS) > 0 ? Number(L.FAST_MS) : 250;
   const CARD_LOCK_MS = 400;     // クリア・うごかせないのカードを出してから押せない時間
@@ -46,6 +49,10 @@
   const CW_URL = "count-worker.js";
   const CW_SILENT_MS = 8000;    // 調べている間に Worker から これより長く何も来なければ、落ちたとみなす（Worker は約 0.25 秒ごとに知らせる）
   const CW_WATCH_MS = 1000;     // 見張りの間隔
+  // ヒントけん（計画書 §1）：1 枚で 5 手先まで案内。考えるのに 5 秒より長くかかったら取りやめ（けんは へらさない）
+  const TICKET_CAP = Number.isInteger(L.TICKET_CAP) && L.TICKET_CAP > 0 ? L.TICKET_CAP : 3;
+  const HINT_STEPS = Number.isInteger(L.HINT_STEPS) && L.HINT_STEPS > 0 ? L.HINT_STEPS : 5;
+  const HINT_GIVEUP_MS = 5000;
 
   // 案内は絵と わくの間に 1 行で出す（SE 縦の幅 288px に 12px で入る長さ。入らなければ 11px に縮める）
   const HINT_FIRST = "はこを おすと、ありんこが はこぶよ";
@@ -63,6 +70,15 @@
   const HINT_CHAL_LOST = "もどしたので きんの わは つかないよ";   // ちょうせんで はじめて もどしたときに 1 回だけ（約束 §0.11）
   const HINT_SEARCH = "だいじょうぶな ところを さがしてるよ";
   const HINT_REWOUND = "ここからなら ぜんぶ はこべるよ";
+  // ヒントけんの言葉（計画書 §4.3。急かさない）
+  const HINT_TICKET_ZERO = "ヒントけんは あさ 6じはんに 1まい ふえるよ";
+  const HINT_THINK = "ヒントを かんがえてるよ…";
+  const HINT_THINK2 = "ヒントを かんがえなおしてるよ…";
+  const hintGuideText = (n) => `ヒント あと ${n}て：ひかっている はこを おしてね`;   // ボタンの「のこり N まい」（けんの数）と分ける（v91 UX U2）
+  const HINT_GUIDE_END = "ヒントは ここまで。がんばってね";
+  const HINT_NOT_FOUND = "いまは ヒントが みつからなかったよ。けんは へって いないよ";
+  const HINT_NOT_FOUND2 = "ここからは ヒントが みつからなかったよ";
+  const HINT_GUIDING = "いまは ヒントの あんないちゅうだよ";
   const MARK_WORD = { circle: "まる", triangle: "さんかく", star: "ほし", diamond: "ひしがた", plus: "じゅうじ", cross: "ばつ", heart: "ハート", bars: "よこせん", ring: "わ", stripes: "たてせん", moon: "つき", drop: "しずく" };
   const SEASON_WORD = { haru: "はる", natsu: "なつ", aki: "あき", fuyu: "ふゆ" };
 
@@ -78,6 +94,7 @@
   };
   const missing = Object.keys(el).filter((k) => !el[k]);
   if (missing.length) throw new Error("あまいものあつめ: 画面の部品が見つかりません：" + missing.join(", "));
+  el.ticketBtn = $("ticketBtn");   // ヒントけんのボタン（無くても遊べる）
 
   function safeCall(fn, fallback) { try { return fn(); } catch (e) { console.error("あまいものあつめ:", e); return fallback; } }
 
@@ -201,12 +218,19 @@
   let countSeq = 0;             // 局面が変わる（押す・もどす・やりなおし・面を始める）たびに 1 増やす
   let countRes = null;          // { result, n }。数えている間は null
   let countSlow = false;        // 数えるのに COUNT_SHOW_MS より長くかかっている（「かぞえてるよ…」を出す）
+  let countDeep = null;         // Worker が深く数えている頼みの番号（seq。COUNT_LIMIT で「わからない」のあと COUNT_DEEP_LIMIT まで。約束 §1.14 N15）。無ければ null
   let boxBase = 0;              // 面の最初の列の箱の合計（とける みち の棒の長さの元。2026-11-27。計画書 docs/plans/amai-paths-bar.md・§1.14 N7）
   let memoGen = 0;              // setState のたびに 1 増やす（Worker の覚えを作り直す印）
   // Worker（§1.14 N11）。cw＝Worker（使えないときは null）・cwSeq＝頼みの番号（古い答えを捨てる）・cwHeard＝最後に何か来た時刻
   // 見張りの時計は now()（performance.now）。テストの早送り（page.clock）は performance.now も Event の時刻も進めるので、早送りで 8 秒を超えると
   // 答えないとみなして画面の中の作りに戻る（答えは同じ）。cwMemoSize＝Worker の覚えの件数（数え終えたときの知らせ。テスト用）
   let cw = null, cwSeq = 0, cwHeard = 0, cwWatchId = 0, cwMemoSize = null;
+  // ヒントけん（計画書 §1.4・§2）。ticket＝{ n, day }（保存から読み直した最後の値。保存できない端末ではページの中だけの数）。
+  // guide＝案内（保存しない）：{ left 残りの手数, cols 今の計算の手, keys 各手のあとの局面の鍵（keys[0]＝計算を始めた局面）, at 次に光らせる手,
+  //   lit 光っている列か null, paid けんを使ったか（1 手目が光ったとき）, thinking 考えている, token 頼みの番号, giveup, resolve テスト用 }
+  let ticket = null;
+  let guide = null;
+  let hintTok = 0;
 
   // 1 はこびを回すのは、表に出ていて・古いページでなく・カードが無く・落ち着いていないときだけ（変異 MA14 の置換元。1 行の式のまま）
   const running = () => !hiddenNow && !stale && overlay === null && !stable;
@@ -304,6 +328,7 @@
     el.helpBtn.disabled = rescuing;
     el.bookBtn.disabled = rescuing;
     el.selectBtn.disabled = rescuing;
+    if (el.ticketBtn) el.ticketBtn.disabled = rescuing;
     // うごかせないとき：押して意味のある方を目立たせる
     const need = phase === "stuck";
     el.undoBtn.dataset.attention = need && !el.undoBtn.disabled ? "1" : "0";
@@ -421,6 +446,8 @@
     save();
     renderTools();
     if (isStuckNow()) { if (el.hint.dataset.soft === "1") setHint("", true); waitAnts(enterStuck); return; }
+    ticketNow();   // けんの見直し（6:30 をまたいで遊び続けていても、落ち着いたときに増える。§2.1）
+    if (guide && guideStable()) { checkDoom(); return; }   // ヒントの案内（光らせる・計算し直す・おわり）が #hint を受け持つ
     if (resumeNote) { if (el.hint.textContent !== resumeNote) setHint(resumeNote); checkDoom(); return; }   // 押す・もどすまでは、落ち着くたびに同じ案内（上書きしない）
     const h = stableHint();
     if (h) setHint(h, true, h.indexOf("が はこべるよ。") > 0);
@@ -434,8 +461,10 @@
   //   Worker が落ちた・答えが来ないときは j.fallback()（画面のスレッドで区切って回す作りで やり直す）
   function startJob(j) {
     if (job && job !== j) {
-      if (job.remote && !j.remote) cwPost({ t: "stop" });
-      if (typeof job.abort === "function") safeCall(() => job.abort());
+      const old = job;
+      job = null;   // 先に外してから取りやめる（取りやめの中で次の調べを頼んでも、入れ子で同じ取りやめをくり返さない）
+      if (old.remote && !j.remote) cwPost({ t: "stop" });
+      if (typeof old.abort === "function") safeCall(() => old.abort());
     }
     j.run = runId;
     job = j;
@@ -508,7 +537,8 @@
     if (m.t === "fail") { cwFail(w, "fail:" + m.why); return; }
     if (m.t === "ready") { if (window.YubiDebug && typeof window.YubiDebug.log === "function") safeCall(() => window.YubiDebug.log("info", "あまいものあつめ: とける みち は Worker で数えます")); return; }   // ?debug=1 の実機確認用
     if (m.t === "count" && Number.isSafeInteger(m.size)) cwMemoSize = m.size;
-    if (m.t !== "count" && m.t !== "rewind") return;
+    if (m.t === "count" && m.deep === true) { onDeep(m); return; }   // 深く数えた答え（job とは別。seq が今の数えと同じときだけ使う）
+    if (m.t !== "count" && m.t !== "rewind" && m.t !== "hint") return;
     const j = job;
     if (!j || !j.remote || j.seq !== m.seq || j.kind !== m.t) return;   // 古い頼みの答え：捨てる
     if (j.run !== runId || (j.check && !j.check())) { stopJob(); return; }
@@ -605,14 +635,27 @@
     const fill = box.firstChild, w = bar + "%";   // 見た目は CSS の min-width で 4px より細くしない（data-bar は 1〜100 のまま。レビュー UX-5）
     if (fill.style.width !== w) fill.style.width = w;
   }
-  function startCount() {
+  // 深く数えるのをやめる（Worker が今それをしているとき＝ほかの頼みが無いときだけ stop を送る。ほかの頼みがあれば、それが深い数えを取りやめている）
+  function dropDeep() {
+    if (countDeep === null) return;
+    countDeep = null;
+    if (!job) cwPost({ t: "stop" });
+  }
+  // 数えを頼み直すか：答えが無い・深く数えている途中で取りやめられた（ヒント・もどす先の調べ・裏に回った。予備軍のカードを出したあとは要らない）
+  function countWant() { return !countRes || (countDeep !== null && !doomed); }
+  // again：今の答え（わからない）を消さずに頼み直す（深く数えるのを再開する。覚えは Worker に残っている）
+  function startCount(again) {
     countSeq += 1;
     const seq = countSeq;
-    countRes = null;
-    countSlow = false;
-    renderPaths();
+    dropDeep();
+    const keep = again === true && !!countRes && countRes.result === "unknown";
+    if (!keep) {
+      countRes = null;
+      countSlow = false;
+      renderPaths();
+    }
     if (!state || state.won || rescuing) return;
-    later(() => { if (seq === countSeq && !countRes) { countSlow = true; renderPaths(); } }, COUNT_SHOW_MS);
+    if (!keep) later(() => { if (seq === countSeq && !countRes) { countSlow = true; renderPaths(); } }, COUNT_SHOW_MS);
     const st = state, path = solHint();
     const check = () => seq === countSeq && !rescuing;
     const finish = (r) => {
@@ -629,7 +672,23 @@
       startJob({ searcher, check, finish });
     };
     if (!cw) { local(); return; }
-    startJob({ remote: true, kind: "count", msg: (tr) => ({ t: "count", state: packState(st, tr), path }), check, finish, fallback: () => { if (check()) local(); } });
+    // Worker には deep:true（わからないときは続けて深く数える。答えに more:true が付いたら、その seq の deep の答えを待つ）
+    const done = (m) => {
+      finish(m);
+      if (seq === countSeq && m && m.more === true && Number.isSafeInteger(m.seq) && countRes && countRes.result === "unknown" && !doomed) countDeep = m.seq;
+    };
+    startJob({ remote: true, kind: "count", msg: (tr) => ({ t: "count", state: packState(st, tr), path, deep: true }), check, finish: done, fallback: () => { if (check()) local(); } });
+  }
+  // 深く数えた答え：今の数えの頼み（countDeep）と同じ seq のときだけ使う（押した・もどした あとの古い答えは捨てる）
+  function onDeep(m) {
+    if (countDeep === null || m.seq !== countDeep) return;
+    countDeep = null;
+    if (!state || state.won || phase === "clear" || rescuing) return;
+    const ok = m.result === "exact" || m.result === "many" || m.result === "some" || m.result === "unknown";
+    if (!ok) return;
+    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };
+    renderPaths();
+    onCounted();
   }
   // 箱を押したあとに ちょうど 0 と言い切れた：予備軍（カードは落ち着いてから 1 回だけ）
   function onCounted() {
@@ -637,6 +696,7 @@
     if (!doomAsk || custom || !state || state.won || !presses.length || rescuing || doomed) return;
     doomAsk = false;
     doomed = true;
+    dropDeep();
     if (stable) checkDoom();
   }
   function showRescueCard() {
@@ -685,7 +745,13 @@
     let states = null;
     const base0Sure = !custom;
     const check = () => presses.length === np && !!state && !state.won;
-    const abort = () => { rescuing = false; renderTools(); if (run === runId) { dropSearchHint(); if (!countRes) startCount(); } };   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
+    const abort = () => {   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
+      rescuing = false; renderTools();
+      if (run !== runId) return;
+      dropSearchHint(); if (countWant()) startCount(true);
+      const g = guide;   // 探す間 待たせたヒントの案内を、落ち着いたままなら今 続ける（もどせなかったので局面は同じ）
+      if (g && g.paid && !g.thinking && g.lit === null) later(() => { if (guide === g && !g.thinking && g.lit === null && stable && overlay === null && !hiddenNow && !rescuing) guideStable(); }, 0);
+    };
     const getStates = () => { if (!states) states = histStates(); return states && states.length ? states : null; };
     // 画面のスレッドで区切って回す（Worker が使えないとき・落ちたとき・Worker が局面を読めなかったとき）
     const local = () => {
@@ -724,16 +790,17 @@
   }
   function applyRewind(states, k, sure) {
     const st = Number.isSafeInteger(k) && k >= 0 && k < states.length ? states[k] : null;
-    if (!st || !state || state.won || phase === "clear") { renderTools(); dropSearchHint(); if (!countRes) startCount(); return; }
+    if (!st || !state || state.won || phase === "clear") { renderTools(); dropSearchHint(); if (countWant()) startCount(true); return; }
     cancelPending();
     flush();
-    if (state.won || overlay !== null) { renderTools(); dropSearchHint(); if (!countRes) startCount(); return; }
+    if (state.won || overlay !== null) { renderTools(); dropSearchHint(); if (countWant()) startCount(true); return; }
     presses.length = k;
     if (custom) customHist.length = k;
     else hist = states.slice(0, k);
     if (noUndo === true) noUndo = false;   // もどした面には 1手もどし なし の花輪を付けない（§0.11）
     const firstLost = chal && !chalUsed;   // ちょうせんで はじめて もどした：金の花輪が付かないことを 1 回だけ知らせる
     if (chal) chalUsed = true;             // ちょうせんで もどした：金の花輪は付けない（§0.11）
+    guideRewound();                        // ヒントの案内：残りの手数は へらさず、落ち着いたら計算し直す（§1.4）
     doomed = false; doomTold = false; doomAsk = false;
     state = st;
     stable = false;
@@ -757,6 +824,270 @@
     setHint(HINT_STUCK, true);
     sfx.play("stuck");
     showStuckCard();
+  }
+
+  // ===== ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1〜§5。約束 §1.15） =====
+  // けんの数え方は logic（validateTicket・refreshTicket・makeTicket）。ここは今の時刻を渡し、保存から読み直してから書く（X-20：stale の間は writeKey が書かない）
+  function ticketDayNow() {
+    const p = safeCall(() => (typeof L.localParts === "function" ? L.localParts(new Date()) : null), null);
+    return p ? safeCall(() => L.ticketDay(p.y, p.mo, p.d, p.h, p.mi), null) : null;
+  }
+  const playedNow = () => PLAYED_KEYS.some((k) => readKey(k) !== null);
+  // けんを見直す（開いたとき・表に戻ったとき・面を始めるとき・落ち着いたとき・押す直前）。保存を読み直し、日の数え直しで増えた・作り直したときは書く
+  function ticketNow() {
+    if (typeof L.validateTicket !== "function" || typeof L.refreshTicket !== "function" || typeof L.makeTicket !== "function") return ticket || { n: 0, day: null };
+    const day = ticketDayNow();
+    const raw = readKey(KEY_TICKET);
+    let t;
+    if (raw === null && ticket) t = { n: ticket.n, day: ticket.day, fixed: false };   // 保存できない端末：ページの中だけの数（使えば へる）
+    else t = safeCall(() => L.validateTicket(raw, day, playedNow()), null) || { n: 0, day, fixed: true };
+    const r = safeCall(() => L.refreshTicket(t, day), null) || { n: t.n, day: t.day, added: 0 };
+    const n = Number.isInteger(r.n) ? Math.max(0, Math.min(TICKET_CAP, r.n)) : 0;
+    const okDay = !!safeCall(() => L.isDateStr(r.day), false);
+    const d = okDay ? r.day : t.day;
+    if (okDay && (raw === null || t.fixed || r.added > 0 || r.day !== t.day)) safeCall(() => writeKey(KEY_TICKET, L.makeTicket(n, d)), false);
+    ticket = { n, day: d };
+    renderTicket();
+    return ticket;
+  }
+  // 1 手目が光るときだけ 1 枚へらす（使う直前に保存から読み直す。古いページ（stale）は使えない）
+  function payTicket() {
+    if (stale) return false;
+    const t = ticketNow();
+    if (!t || t.n < 1) return false;
+    const n = t.n - 1;
+    safeCall(() => writeKey(KEY_TICKET, L.makeTicket(n, t.day)), false);   // 書けない端末でもページの中の数は へらす
+    ticket = { n, day: t.day };
+    renderTicket();
+    return true;
+  }
+  function renderTicket() {
+    const b = el.ticketBtn;
+    if (!b) return;
+    const n = ticket ? ticket.n : 0;
+    const busy = !!guide;
+    b.dataset.empty = !busy && n === 0 ? "1" : "0";
+    b.dataset.busy = busy ? "1" : "0";
+    const label = `ヒント のこり ${n} まい`;
+    if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
+    const rest = b.querySelector(".trest");
+    if (!rest) return;
+    // 2 行目：「のこり N」。0 枚は「あさ」、案内の間（考えている間も）は「あんない」（§4.2）
+    const word = busy ? "あんない" : n === 0 ? "あさ" : "";
+    if (word) { if (rest.textContent !== word) rest.textContent = word; return; }
+    const tn = rest.querySelector(".tn");
+    if (tn && rest.textContent === "のこり" + n) return;
+    rest.textContent = "のこり";
+    const bn = document.createElement("b");
+    bn.className = "tn";
+    bn.textContent = String(n);
+    rest.appendChild(bn);
+  }
+  // 光る箱（.box.front[data-guide="1"]。読み上げは終わりに「（ヒント）」）
+  function markGuide() {
+    const col = guide && guide.lit !== null ? guide.lit : null;
+    el.grid.querySelectorAll('.box.front[data-guide="1"]').forEach((b) => {
+      if (col !== null && Number(b.dataset.col) === col) return;
+      delete b.dataset.guide;
+      const lb = b.getAttribute("aria-label") || "";
+      if (lb.endsWith("（ヒント）")) b.setAttribute("aria-label", lb.slice(0, -"（ヒント）".length));
+    });
+    if (col === null) return;
+    const box = el.grid.querySelector(`.box.front[data-col="${col}"]`);
+    if (!box) return;
+    box.dataset.guide = "1";
+    const lb = box.getAttribute("aria-label") || "";
+    if (!lb.endsWith("（ヒント）")) box.setAttribute("aria-label", lb + "（ヒント）");
+  }
+  // 案内おわり（msg があれば #hint に出す）。やりなおし・面を変えた・クリアは何も言わない
+  function endGuide(msg, why) {
+    const g = guide;
+    if (!g) return;
+    guide = null;
+    hintTok += 1;
+    if (g.thinking && job && job.kind === "hint") {
+      dropJob();   // 考えている途中の取りやめ：取りやめた数えを頼み直す（§1.6）
+      later(() => { if (!job && countWant() && state && !state.won && phase !== "clear") startCount(true); }, 0);
+    }
+    g.lit = null;
+    markGuide();
+    renderTicket();
+    if (typeof msg === "string") setHint(msg, true);
+    else if (el.hint.textContent === HINT_THINK || el.hint.textContent === HINT_THINK2) setHint("");
+    hintDone(g, why || "end");
+  }
+  // テスト用 hint() の答え（1 回だけ）
+  function hintDone(g, why) {
+    const f = g && g.resolve;
+    if (!f) return;
+    g.resolve = null;
+    safeCall(() => f({ ok: why === "ok", why, ticket: ticket ? ticket.n : 0 }));
+  }
+  // まだ けんを使っていない（1 手目が光る前）案内の取りやめ：局面が変わった・カードが開いた・裏に回った（けんは へらない）
+  function cancelFirst() {
+    if (guide && !guide.paid) endGuide(undefined, "cancel");
+  }
+  // ヒントのボタン（押す → けんを見直す → 0 枚なら理由、あれば確かめのカード）
+  function onTicket() {
+    sfx.unlock();
+    if (stale || !state || overlay !== null || rescuing) return;
+    if (guide) { setHint(HINT_GUIDING); return; }
+    if (state.won || phase !== "play") return;
+    const t = ticketNow();
+    if (!t || t.n < 1) { sfx.play("deny"); setHint(HINT_TICKET_ZERO); return; }
+    flush();
+    if (overlay !== null || state.won || phase !== "play") return;
+    safeCall(() => render.pause());
+    showCard(`
+      <h2 id="cardTitle">ヒントけんを つかう？</h2>
+      <p data-f="p"></p>
+      <div class="btns">
+        <button class="cta primary" type="button" data-cmd="ticketYes">つかう</button>
+        <button class="cta" type="button" data-cmd="close">やめる</button>
+      </div>`, { p: `${HINT_STEPS}て さきまで ひかる はこで おしえるよ（のこり ${t.n} まい）` }, "ticket");
+    cardShownAt = now();
+    el.card.querySelectorAll(".btns button").forEach((btn) => btn.setAttribute("aria-disabled", "true"));
+    later(unlockCard, CARD_LOCK_MS);
+  }
+  // ［つかう］：考え始める（けんは 1 手目が光ったときに へらす）。resolve はテスト用
+  function beginHint(resolve) {
+    const fail = (why) => { if (resolve) safeCall(() => resolve({ ok: false, why, ticket: ticket ? ticket.n : 0 })); return false; };
+    if (stale) return fail("stale");
+    if (!state || state.won || phase !== "play" || rescuing || overlay !== null) return fail("busy");
+    if (guide) { setHint(HINT_GUIDING); return fail("guiding"); }
+    const t = ticketNow();
+    if (!t || t.n < 1) { sfx.play("deny"); setHint(HINT_TICKET_ZERO); return fail("empty"); }
+    guide = { left: HINT_STEPS, cols: [], keys: [], at: 0, lit: null, paid: false, thinking: false, off: false, token: 0, giveup: false, resolve: resolve || null };
+    renderTicket();
+    hintThink(guide);
+    return true;
+  }
+  // 今の局面から案内を計算する（はじめて・計算し直し。Worker か、使えなければ画面のスレッドで区切って）。
+  // 頼み { t: "hint", seq, mk, state, steps } → 答え { t: "hint", seq, why, plan: [{ c, key, v, x }], key0 }（計画書 §1.6）
+  function hintThink(g) {
+    if (guide !== g || rescuing) return false;   // もどす先を探している間は計算しない（もどしたあと落ち着いたら計算し直す）
+    if (!state || state.won) { endGuide(undefined, "cancel"); return; }
+    const token = ++hintTok;
+    g.token = token;
+    g.thinking = true;
+    g.giveup = false;
+    g.off = false;
+    g.lit = null;
+    markGuide();
+    renderTicket();
+    setHint(g.paid ? HINT_THINK2 : HINT_THINK, true);
+    const st = state, steps = Math.max(1, g.left);
+    const live = () => guide === g && g.token === token && g.thinking;
+    const check = () => live() && (g.paid || (overlay === null && !hiddenNow));
+    const restartCount = () => later(() => { if (!job && countWant() && state && !state.won && phase !== "clear") startCount(true); }, 0);
+    // 取りやめ（ほかの調べに替わった・局面が変わった・5 秒たった・カードが開いた）
+    const abort = () => {
+      if (!live()) return;
+      g.thinking = false;
+      if (g.giveup) endGuide(g.paid ? HINT_NOT_FOUND2 : HINT_NOT_FOUND, "notfound");
+      else if (!g.paid) endGuide(undefined, "cancel");
+      // けんを使ったあとの計算し直しは、次に落ち着いたとき（afterStable）にもう一度。局面が変わらず落ち着いたままなら今
+      else later(() => { if (guide === g && !g.thinking && g.lit === null && stable && overlay === null && !hiddenNow && !rescuing && !job) guideStable(); }, 0);   // もどす先を探している間・ほかの調べの間は待つ
+      restartCount();
+    };
+    const finish = (r) => {
+      if (!live()) return;
+      g.thinking = false;
+      const raw = r && r.why === "ok" && Array.isArray(r.plan) ? r.plan : [];
+      const plan = [];
+      for (const p of raw) { if (!p || !Number.isInteger(p.c) || p.c < 0 || p.c > 3 || typeof p.key !== "string") break; plan.push(p); }
+      if (plan.length && typeof r.key0 === "string") {
+        g.cols = plan.map((p) => p.c);
+        g.keys = [r.key0].concat(plan.map((p) => p.key));
+        g.at = 0;
+        if (stable) guideStable();   // 落ち着いていれば今すぐ光らせる（運んでいる途中なら、落ち着いたとき）
+      } else if (r && r.why === "zero") {
+        // ちょうど 0（予備軍）：ヒントは出さず、今の予備軍のカード（けんは へらない／計算し直しなら案内おわり）
+        endGuide(undefined, "zero");
+        if (state && !state.won) {
+          if (!doomed || !g.paid) doomTold = false;   // 使う前（けんを押した）なら予備軍のカードを出し直す（§1.15 H2）。計算し直しで、もう予備軍と知らせたあとなら出し直さない（「このまま つづける」を選んだ人に くり返さない）
+          doomed = true; doomAsk = false; dropDeep();
+          if (stable) checkDoom();
+        }
+      } else {
+        endGuide(g.paid ? HINT_NOT_FOUND2 : HINT_NOT_FOUND, "notfound");
+      }
+      if (countWant() && state && !state.won && phase !== "clear") startCount(true);   // ヒントの間 取りやめた数え（深く数えるのも）を頼み直す（§1.6・§1.14 N15）
+    };
+    later(() => {
+      if (!live()) return;
+      g.giveup = true;
+      if (job && job.kind === "hint" && job.hintTok === token) stopJob();
+      else abort();
+    }, HINT_GIVEUP_MS);
+    // 画面のスレッドで区切って回す（Worker が使えないとき・落ちたとき）
+    const local = () => {
+      if (!live()) return;
+      if (typeof L.makeHintPlan !== "function") { finish({ why: "unknown" }); return; }
+      const o = { steps, memo: memoNow() };
+      if (Number.isInteger(L.HINT_CHILD_LIMIT)) o.childLimit = L.HINT_CHILD_LIMIT;
+      if (Number.isInteger(L.HINT_BUDGET)) o.budget = L.HINT_BUDGET;
+      const searcher = safeCall(() => L.makeHintPlan(st, o), null);
+      if (!searcher || typeof searcher.run !== "function") { finish({ why: "bad" }); return; }
+      startJob({ kind: "hint", hintTok: token, searcher, check, finish, abort });
+    };
+    if (!cw || typeof L.makeHintPlan !== "function") { local(); return; }
+    startJob({ remote: true, kind: "hint", hintTok: token, msg: (tr) => ({ t: "hint", state: packState(st, tr), steps }), check, finish, abort, fallback: () => { if (check()) local(); else abort(); } });
+  }
+  // 落ち着いたとき：計算どおりの局面なら次の手を光らせる。ちがえば計算し直す。残り 0・手が尽きたら おわり。
+  // 案内が #hint を受け持ったら true
+  function guideStable() {
+    const g = guide;
+    if (rescuing) return false;   // もどす先を探している間は案内しない（もどす を取り消さない）
+    if (!g || !state || state.won || phase !== "play" || isStuckNow()) return false;
+    if (g.thinking) { const t = g.paid ? HINT_THINK2 : HINT_THINK; if (el.hint.textContent !== t) setHint(t, true); return true; }
+    if (g.lit !== null) { markGuide(); const t = hintGuideText(g.left); if (el.hint.textContent !== t) setHint(t, true); return true; }
+    if (g.left <= 0) { endGuide(HINT_GUIDE_END, "end"); return true; }
+    const key = g.keys.length && !g.off ? safeCall(() => L.countKey(state), null) : null;
+    if (g.at < g.cols.length && key !== null && key === g.keys[g.at]) {
+      if (!g.paid) {
+        if (!payTicket()) { endGuide(HINT_TICKET_ZERO, "empty"); return true; }
+        g.paid = true;
+      }
+      g.lit = g.cols[g.at];
+      markGuide();
+      sfx.play("hint");
+      setHint(hintGuideText(g.left), true);
+      renderTicket();
+      hintDone(g, "ok");
+      return true;
+    }
+    if (g.cols.length && g.at >= g.cols.length && key !== null && key === g.keys[g.cols.length]) {
+      // 計算した手が尽きた（予算で計画が縮んだ）：残りがあれば ここから計算し直す（見つからなければ「みつからなかった」）
+      if (g.left > 0) { hintThink(g); return true; }
+      endGuide(HINT_GUIDE_END, "end");
+      return true;
+    }
+    if (!g.paid) { endGuide(HINT_NOT_FOUND, "notfound"); return true; }   // 1 手目の前に局面がずれた（ふつうは起きない）
+    hintThink(g);   // 計算とちがう局面：ここから計算し直す（けんは同じ）
+    return true;
+  }
+  // 箱を押した（案内の手数を数える）。光った箱なら次へ、ちがう箱（運んでいる途中に押した箱も）なら 1 へって、落ち着いたら計算し直す
+  function guidePressed(col) {
+    const g = guide;
+    if (!g) return;
+    if (!g.paid) { cancelFirst(); return; }
+    const hit = g.lit !== null && g.lit === col;
+    g.lit = null;
+    markGuide();
+    g.left -= 1;
+    if (hit) g.at += 1;
+    if (!hit) g.off = true;   // 計算とちがう手：次に落ち着いたら計算し直す
+    // 残りが 0 でも、ここでは終えない（落ち着いたら「ここまで」。途中でクリアしたら そのままクリア。§1.1 の 5）
+  }
+  // 1手もどす・だいじょうぶな ところまで もどす：残りの手数は へらさず、落ち着いたら計算し直す
+  function guideRewound() {
+    const g = guide;
+    if (!g) return;
+    if (!g.paid) { cancelFirst(); return; }
+    g.lit = null;
+    markGuide();
+    g.off = true;
   }
 
   // ===== 面を始める =====
@@ -800,6 +1131,7 @@
     custom = null;
     customHist = [];
     hist = prs.length === 0 ? [] : null;   // 途中から再開した面は、使うときに replayStates で作る
+    endGuide(undefined, "cancel");   // 面を始めた：案内おわり（何も言わない。案内は保存しない）
     dropJob(); rescuing = false; doomed = false; doomTold = false; doomAsk = false; chalUsed = false;
     if (ch && mode.used === true) chalUsed = true;   // ちょうせんの続き：もどした印も戻す（金の花輪を付けない）
     resumeNote = ch && mode.resume === true ? `ちょうせんの つづきから${chalUsed ? "・もどしたので きんの わは つかないよ" : ""}` : "";   // 続きだけ 1 回（v84 レビュー L-2）
@@ -808,6 +1140,7 @@
     sinceSave = 0;
     acc = 0;
     lastClear = null;
+    ticketNow();   // 面を始めるとき：けんの見直し
     safeCall(() => render.build(state, picture));
     hud();
     setPhase("play");
@@ -857,6 +1190,7 @@
     presses.push([Number(state.t) || 0, col]);
     state = res.state;
     stable = false;
+    guidePressed(col);   // ヒントの案内：光った箱なら次へ、ちがう箱なら残りの手数を 1 へらす（§1.4）
     if (phase === "stuck") setPhase("play");
     save();
     hud();
@@ -895,6 +1229,7 @@
     if (custom) customHist.pop();
     else if (hist) hist.pop();
     doomed = false; doomTold = false; doomAsk = false;
+    guideRewound();   // ヒントの案内：残りの手数は へらさず、落ち着いたら計算し直す（§1.4）
     const firstLost = chal && !chalUsed;   // ちょうせんで はじめて もどした：金の花輪が付かないことを 1 回だけ知らせる
     if (chal) chalUsed = true;   // ちょうせんで 1手もどすを使った面は、金の花輪を付けない（§0.11）
     if (noUndo === true) noUndo = false;
@@ -936,6 +1271,7 @@
       const base = custom;
       clearLater(); runId += 1; cancelPending(); safeCall(() => render.finishAll());
       state = base; presses = []; customHist = []; stable = false;
+      endGuide(undefined, "cancel");
       dropJob(); rescuing = false; doomed = false; doomTold = false; doomAsk = false; chalUsed = false;
       safeCall(() => render.build(state, picture));
       hud(); setPhase("play"); setHint("");
@@ -963,7 +1299,8 @@
     stable = true;
     cancelPending();
     setPhase("clear");
-    countSeq += 1; countRes = null; renderPaths();   // クリア：とける みち は出さない
+    countSeq += 1; dropDeep(); countRes = null; renderPaths();   // クリア：とける みち は出さない
+    endGuide(undefined, guide && guide.paid ? "end" : "cancel");   // クリア：案内おわり（ヒントの言葉は出さない）
     if (job && !rescuing) dropJob();   // クリアしたら要らない数えを回さない（技術レビュー 低）
     const id = state.picture || pick.id;
     let count = 1, got = 0, nextPick = null, improved = false;
@@ -1223,7 +1560,7 @@
         <li>はこべるのは <b>おなじ いろ</b>で、<b>ふち</b>（えの そとがわ）に ある おさとうだけ。</li>
         <li><b>なかの いろ</b>は、そとの いろを さきに はこんで <b>みちを あけて</b> ね。</li>
         <li>えの したの <b>とける みち</b> は、ここから クリアできる やりかたの かず。たくさん あるときは ぼうで みせるよ。みじかく なるのは ふつうだよ。</li>
-        <li>うごけなくなったら<span style="white-space:nowrap">『1手もどす』</span>。なんども やりなおして いいよ。えを ぜんぶ はこぶと <b>ずかん</b>に はいるよ。${chal ? "ちょうせんで もどすと きんの わは つかないよ。" : ""}</li>
+        <li>うごけなくなったら<span style="white-space:nowrap">『1手もどす』</span>。こまったら『ヒント』。ヒントけんは まいあさ 1まい（3まいまで）。5て さきまで おしえるよ。なんども やりなおして いいよ。えを ぜんぶ はこぶと <b>ずかん</b>に はいるよ。${chal ? "ちょうせんで もどすと きんの わは つかないよ。" : ""}</li>
       </ol>
       <div class="btns"><button class="cta primary" type="button" data-cmd="close">わかった</button></div>`, {}, "help");
     const box = el.card.querySelector(".sample");
@@ -1574,6 +1911,7 @@
   // ===== カード =====
   let focusBack = null;
   function showCard(html, fields, kind) {
+    cancelFirst();   // 1 手目が光る前にカードが開いた：ヒントは取りやめ（けんは へらない。§1.3）
     const keepFocus = overlay !== null ? focusBack : null;   // カードからカードへ移るときは、最初の戻り先を残す
     focusBack = keepFocus || document.activeElement;
     // カードの間は、うしろのプレイ画面を Tab・読み上げ・押す対象から外す（a#back・？・♪ はカードからも使えるので外さない。はし HS-07 と同じ）
@@ -1618,6 +1956,7 @@
     }
     if (overlay === "select") { hideOverlay(); return; }
     if (overlay === "rescue") { hideOverlay(); return; }   // このまま つづける（ヒントは HINT_DOOMED のまま）
+    if (overlay === "ticket") { hideOverlay(); return; }   // ヒントけんを つかう？ の［やめる］
     if (overlay === "confirm") {
       if (confirmFrom === "stuck" && isStuckNow()) { overlay = null; showStuckCard(); return; }
       if (confirmFrom === "select") { overlay = null; showSelect(); return; }   // 確かめで「やめる」：面えらびの一覧に戻る（E-5）
@@ -1629,7 +1968,7 @@
     if (note) { if (!(e.target.closest && e.target.closest(".url"))) note.textContent = ""; return; }   // 吹き出しは押すと閉じる。あどれすを長おしして選ぶ途中では閉じない（IB-60）
     const btn = e.target && e.target.closest ? e.target.closest("[data-cmd]") : null;
     if (!btn) return;
-    if ((overlay === "clear" || overlay === "stuck" || overlay === "rescue") && now() - cardShownAt < CARD_LOCK_MS) return;   // 出た直後の連打で押し間違えない
+    if ((overlay === "clear" || overlay === "stuck" || overlay === "rescue" || overlay === "ticket") && now() - cardShownAt < CARD_LOCK_MS) return;   // 出た直後の連打で押し間違えない
     const cmd = btn.dataset.cmd;
     if (cmd === "next") goNext();
     else if (cmd === "menu") goMenu();
@@ -1649,6 +1988,7 @@
     else if (cmd === "undo") { if (overlay === "stuck" && presses.length) { hideOverlay(); undo(); } }
     else if (cmd === "restart") { if (overlay === "stuck") askRestart("stuck"); }
     else if (cmd === "rewindYes") doRewind();
+    else if (cmd === "ticketYes") { if (overlay === "ticket") { hideOverlay(); beginHint(null); } }
     else if (cmd === "chalThis") { if (overlay === "clear" && lastClear && lastClear.chalThis) startChosen(lastClear.level, true); }
     else if (cmd === "chalNext") { if (overlay === "clear" && lastClear && lastClear.nextChal) startChosen(lastClear.nextChal, true); }
   });
@@ -1658,6 +1998,7 @@
   el.fastBtn.addEventListener("click", () => toggleFast());
   el.bookBtn.addEventListener("click", () => showBook("play"));
   el.selectBtn.addEventListener("click", () => showSelect());
+  if (el.ticketBtn) el.ticketBtn.addEventListener("click", () => onTicket());
   // 演出の途中で絵を押したら、演出を終わらせる（待たせない）
   el.picBox.addEventListener("pointerdown", () => { if (render.busy && overlay === null && !hiddenNow && phase === "clear") flush(); });
 
@@ -1671,6 +2012,7 @@
       case "select": if (overlay === null) showSelect(); break;
       case "sound": toggleSound(); break;
       case "help": showHelp(); break;
+      case "ticket": onTicket(); break;
       case "close": closeCard(); break;
       default: break;
     }
@@ -1684,17 +2026,21 @@
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       hiddenNow = true;
+      cancelFirst();   // 1 手目が光る前に裏に回った：ヒントは取りやめ（けんは へらない）
       safeCall(() => render.pause());
       syncPhase();
       staleOnHide();   // 裏へ回る前に、保存がほかで変わっていないか比べ直す（X-20）
       save();
+      if (countDeep !== null && !job) cwPost({ t: "stop" });   // 深く数えるのは裏では止める（countDeep は残し、表に戻ったら頼み直す。§1.14 N15）
     } else {
       if (reloadIfStale()) return;
       hiddenNow = false;
+      ticketNow();   // 表に戻った：けんの見直し（6:30 をまたいだ）
       if (overlay === null) safeCall(() => render.resume());
       syncPhase();
       resumePending();   // 裏にいる間に止まった見回り（ありんこを待ってカードを出す）を始め直す
       resumeJob();
+      if (countDeep !== null && !job && !doomed && state && !state.won && phase !== "clear") startCount(true);   // 裏で止めた深い数えを頼み直す（覚えは Worker に残っている）
       kick();
     }
   });
@@ -1704,8 +2050,9 @@
     if (reloadIfStale()) return;
     hiddenNow = !!document.hidden;
     syncPhase();
+    ticketNow();   // けんの見直し
     resumeJob();   // pagehide の clearLater で止まった調べ（予備軍・戻し先）を始め直す
-    if (overlay === "clear" || overlay === "stuck" || overlay === "rescue") {
+    if (overlay === "clear" || overlay === "stuck" || overlay === "rescue" || overlay === "ticket") {
       const left = CARD_LOCK_MS - (now() - cardShownAt);
       if (left > 0) later(unlockCard, left); else unlockCard();
     } else if (overlay === null && state) {
@@ -1721,7 +2068,7 @@
   function relayout() {
     if (layoutQueued) return;
     layoutQueued = true;
-    requestAnimationFrame(() => { layoutQueued = false; safeCall(() => render.layout()); fitTitle(); });
+    requestAnimationFrame(() => { layoutQueued = false; safeCall(() => render.layout()); fitTitle(); markGuide(); });
   }
   window.addEventListener("resize", relayout);
   window.addEventListener("orientationchange", relayout);
@@ -1763,12 +2110,15 @@
         overlay, busy: !!render.busy, paused: hiddenNow, stale, fast, calm,
         timers: timers.size, runId, ants: st && Number.isFinite(st.ants) ? st.ants : 0,
         canUndo: presses.length > 0, book: bookCountNow(),
-        doomed, rescuing, chalUsed, counter: cw ? "worker" : "main", memoSize: cw ? cwMemoSize : (countMemo ? countMemo.size : null),   // とける みち を どこで数えているか（§1.14 N11。テスト用）
+        doomed, rescuing, chalUsed, counter: cw ? "worker" : "main", deep: countDeep !== null, memoSize: cw ? cwMemoSize : (countMemo ? countMemo.size : null),   // とける みち を どこで数えているか（§1.14 N11。テスト用）
         paths: { state: el.paths.dataset.state || "", n: el.paths.dataset.n === "" || el.paths.dataset.n === undefined ? null : Number(el.paths.dataset.n), text: (el.pathsLab.textContent + " " + el.pathsVal.textContent).trim(), bar: el.paths.dataset.bar === "" || el.paths.dataset.bar === undefined ? null : Number(el.paths.dataset.bar) },   // とける みち（2026-11-26。§1.14）
         challenge: chal, slotCount: state && Array.isArray(state.slots) ? state.slots.length : 0,
         picture: pick.id, mirror: !!pick.mirror, repeat: !!pick.repeat, custom: !!custom,
         pressList: clone(presses), hint: el.hint.textContent, edge: edgeColors(),
-        stats: st ? clone(st) : null   // render.stats()（{ ants, frameMs, redraws }。テスト AW19 用）
+        stats: st ? clone(st) : null,   // render.stats()（{ ants, frameMs, redraws }。テスト AW19 用）
+        // ヒントけん（計画書 §6.1）：ticket＝{ n, day }・guide＝{ left, cols, at, lit, thinking, paid } か null
+        ticket: ticket ? { n: ticket.n, day: ticket.day } : null,
+        guide: guide ? { left: guide.left, cols: guide.cols.slice(), at: guide.at, lit: guide.lit, thinking: !!guide.thinking, paid: !!guide.paid } : null
       };
     },
     press(col) { const k = onPress(col, "tap"); return k; },
@@ -1811,6 +2161,7 @@
       noUndo = null;
       info = null;
       hist = [];
+      endGuide(undefined, "cancel");
       dropJob(); rescuing = false; doomed = false; doomTold = false; doomAsk = false; chalUsed = false;
       countMemo = null; memoGen += 1;   // テストの局面は毎回 覚えを作り直す（Worker の覚えも、印が変わるので作り直す）
       level = Number.isSafeInteger(st.level) && st.level >= 1 ? st.level : level;
@@ -1830,12 +2181,15 @@
       kick();
       return true;
     },
-    logic() { return clone(state); }
+    logic() { return clone(state); },
+    // ［つかう］と同じ（カードは出さない）。答え：{ ok（1 手目が光った）, why: ok|empty|zero|notfound|cancel|guiding|busy|stale|end, ticket（のこり） }
+    hint() { return new Promise((resolve) => { beginHint(resolve); }); }
   });
 
   // ===== 起動 =====
   (function boot() {
     cwStart();   // 数える Worker（使えなければ null のまま＝画面の中で数える）
+    ticketNow();   // けん：面を始める（amai.save を書く）前に。はじめての人 0 枚・今遊んでいる人 1 枚（§2.1）
     fast = !!safeCall(() => L.validateFlag(readKey(KEY_FAST)), false);
     safeCall(() => render.setFast(fast));
     let ok = false;

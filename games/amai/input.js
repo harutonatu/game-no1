@@ -58,7 +58,7 @@
 
     // ---- ダブルタップ拡大の抑止 ----
     const q = (sel) => (doc && doc.querySelector ? doc.querySelector(sel) : null);
-    const areas = [grid, q("#slots"), q("#tools"), q("#picBox")];
+    const areas = [grid, q("#slots"), q("#ticketBtn"), q("#tools"), q("#picBox")];
     let lastTapEnd = 0, tapStart = null;
     const nowMs = () => (root.performance && root.performance.now ? root.performance.now() : Date.now());
     function onTouchStart(e) {

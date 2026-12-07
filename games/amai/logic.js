@@ -1306,7 +1306,10 @@
   // 時計は使わない（開いた局面の数で区切る＝決定的）。
   const COUNT_CAP = 100;
   const COUNT_LIMIT = 1500;   // 開く局面の上限（既定）。遊ぶ人をまねた 603 局面で、とける局面の 99% は 130 局面までに 100 いじょう か ちょうどの数が出た（いちばん多くて 2,089）
-  const COUNT_MEMO_MAX = 30000;   // 覚えの上限（超えたら、遊んだ局面（memo.keep の鍵）の分だけ残して忘れる。iPhone SE の記憶を食わないため）
+  // 深く数える上限（2026-12-07。約束 §1.14 N15）：COUNT_LIMIT で「わからない」のときだけ、Worker が同じ覚えでこの局面数まで数え続ける
+  //   （ちょうど 0 と分かれば予備軍のカード。XS 相当の端末で約 16〜20 秒。局面の数で区切る＝決定的。画面のスレッドの予備の作りでは深く数えない）
+  const COUNT_DEEP_LIMIT = 20000;
+  const COUNT_MEMO_MAX = 100000;   // 覚えの上限（超えたら、遊んだ局面（memo.keep の鍵）の分だけ残して忘れる。深く数える分（COUNT_DEEP_LIMIT）を入れて 30000 から上げた）
   // 先が無いと早く見切る（2026-11-26。計画書 docs/plans/amai-worker.md ④・約束 §1.14 N14）。落ち着いた局面 s で、次が言い切れるとき true：
   //   空いたわくの数を f とする。どの列も、手前から f 個の中に「いま ふちに出ている色」（その色の ふちの角砂糖がある色）の箱が無い。
   // なぜ 0 と言い切れるか（約束 §1.4〜§1.9）：落ち着いているので、わくの箱はどれも運べない（§1.7）。絵が変わるのは、ふちに出ている色の箱が
@@ -1349,7 +1352,8 @@
     const memo = o.memo instanceof Map ? o.memo : new Map();
     const path = Array.isArray(o.path) && o.path.every((c) => isInt(c)) ? o.path.slice() : null;   // 道しるべ（とけると分かっている押す列。面の最初の solution など）
     let nodes = 0, steps = 0, result = s0 ? null : "unknown", out = 0, stack = null;   // nodes＝開いた局面（上限 limit）・steps＝落ち着かせた回数（run(n) の区切り）
-    const CAP = COUNT_CAP;
+    // 頭打ち（既定 COUNT_CAP）。ヒント（makeHintPlan）だけが大きくして候補どうしの大小を付ける。CAP がちがう数えは覚えを分ける（覚えの v は CAP で頭打ちの値なので）
+    const CAP = isInt(o.cap) && o.cap >= 1 ? o.cap : COUNT_CAP;
     const lower = () => { let t = 0; for (const f of stack) t += f.acc; return t; };
     // 打ち切り・頭打ちのとき：積んでいる局面のそれぞれに「そこから先で見つけた数」を下の限りとして覚える
     function keepLower() {
@@ -1456,6 +1460,148 @@
   function countNoWay(state) {
     try { const s = asState(state); return s ? noWay(settleLite(s)) : false; } catch (e) { return false; }
   }
+
+  // ---------------------------------------------------------------- ヒント（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§1.7・約束 §1.15 H1・H2）
+  // ヒントの重さの数（ここ 1 か所にまとめる。測って直すときはここだけ）
+  const HINT_STEPS = 5;               // 1 枚で案内する手の数（ユーザー決定「五手先まで」）
+  const HINT_CHILD_LIMIT = 200;       // 子 1 つを COUNT_CAP（100）まで数えるとき開く局面の上限（REWIND_COUNT_LIMIT と同じ）
+  const HINT_BUDGET = 3000;           // 1 回の計算（最大 5 手）で落ち着かせる回数の目安。深く数える（下）のはこの中だけ。2 手目からはこれを超えたら始めない
+  const HINT_DEEP_CAP = 1000000;      // 100 いじょう で並んだ子を深く数える頭打ち。子の とける みち の上の限り（下の bound）が どれもこれ以下のときだけ深く数える
+  const HINT_DEEP_LIMIT = 3000;       // 深く数えるとき、子 1 つで開く局面の上限（念のため。上の限りが HINT_DEEP_CAP 以下の局面は、測るとずっと少ない）
+  // とける みち の上の限り：押すたびに どれかの列の手前の箱が 1 つへるので、行き着き方（押した列の並び）は 列の長さの多項係数 以下
+  //   （(L1+…+L4)! ÷ (L1!…L4!)）。cap を超えたら cap＋1 を返す（大きな数を作らない）
+  function pathBound(s, cap) {
+    let n = 0, b = 1;
+    for (const c of s.cols) {
+      for (let j = 1; j <= c.length; j++) {
+        n++;
+        b = b * n / j;   // 多項係数を 1 つずつ掛けて割る（途中も整数：二項係数の積）
+        if (b > cap) return cap + 1;
+      }
+    }
+    return Math.round(b);
+  }
+  // 手の決め方（約束 §1.15 H1）：今の局面を落ち着かせた S0 から、押せる列（rescueCands の順）を 1 つずつ押して落ち着かせた子のうち、
+  //   ① 子でクリア → その手（案内はそこで終わり）
+  //   ② とける みち の数（makeCount。上限 childLimit・覚え memo）がいちばん大きい子。値：exact n は n・many は 100・some n は n・unknown は −1
+  //   ③ 同じ値なら ちょうど（exact・many）を「N いじょう」（some）より先に
+  //   ④ 100 いじょう（many）で 2 つ以上 並び、並んだ子の上の限り（pathBound）が どれも HINT_DEEP_CAP 以下なら、その子だけ頭打ちを
+  //      HINT_DEEP_CAP に上げて数え直し（局面の上限 HINT_DEEP_LIMIT。上の限り以下なので ふつうは ちょうどの数が出る）、その値で ②③ と同じに並べる。
+  //      上の限りが大きい子がいれば（面の前半）深く数えない：本当の数が 10 億を超え、頭打ちを上げても全部が頭打ちで並ぶだけで重い（2026-12-07 に Node で測った）。
+  //      深く数えるのは予算（budget）の取り分の中だけ：k 手目は「budget × k ÷ steps」に届くまで（届いたら深く数えた値は使わない）
+  //   ⑤ それでも同じなら rescueCands の順（いま運べる箱 → 1 箱で運び切れる箱 → 持ち玉の少ない箱 → 列の番号。面を作る solveSearch と同じ手がかり）
+  //   選んだ子を次の S として steps 手まで くり返す。クリアに着く・選べる子（値 1 いじょう）が無い・（2 手目から）予算を使い切った で止める。
+  // 返す：run(n) → { done, why, plan, key0, steps }。n は落ち着かせる回数で区切る（時計は使わない＝決定的。同じ局面と同じ覚えなら同じ答え）。
+  //   why：ok（1 手いじょう）・zero（S0 が ちょうど 0：うごかせない・先が無い・どの子も ちょうど 0）・unknown（1 手目の子が どれも わからない か 0）・
+  //        bad（壊れた局面・クリアした局面・steps が 1 より小さい）
+  //   plan：[{ c: 押す列, key: 押して落ち着いた局面の鍵（countKey と同じ）, v: その子の とける みち（100 で頭打ち。①は 1）, x: ちょうどか, d: 深く数えた数か null }]
+  //   key0：S0 の鍵（countKey(state) と同じ。壊れた局面は null）
+  function makeHintPlan(state, opt) {
+    const o = opt && typeof opt === "object" ? opt : {};
+    const s0 = asState(state);
+    const steps = o.steps === undefined ? HINT_STEPS : isInt(o.steps) ? o.steps : -1;
+    const memo = o.memo instanceof Map ? o.memo : makeCountMemo();
+    const childLimit = isInt(o.childLimit) && o.childLimit >= 0 ? o.childLimit : HINT_CHILD_LIMIT;
+    const budget = isInt(o.budget) && o.budget >= 0 ? o.budget : HINT_BUDGET;
+    const deepMemo = makeCountMemo();   // 深く数える覚え（この計算の中だけ。同じ局面なら同じ答えにするため、外の覚えは使わない）
+    let used = 0, quota = 0, out = null, key0 = null;
+    const plan = [];
+    const finish = (why) => { out = why; };
+    // 落ち着かせる回数を 1 使う（区切りの残りが無ければ休む）
+    function* spend() { while (quota <= 0) yield; used++; quota--; }
+    // makeCount を区切って回す。stopAt（使った回数）に届いたら打ち切り（null）
+    function* count(st, op, stopAt) {
+      const mc = makeCount(st, op);
+      let base = 0;
+      for (;;) {
+        if (used >= stopAt) return null;
+        while (quota <= 0) yield;
+        const r = mc.run(Math.min(quota, stopAt - used));
+        const d = r.steps - base;
+        base = r.steps; used += d; quota -= d;
+        if (r.done) return r;
+        if (d <= 0) return { result: "unknown", n: 0 };   // 進まない（起きない）：わからない
+      }
+    }
+    const valOf = (r) => (r.result === "exact" || r.result === "many" ? { v: r.n, x: true } : r.result === "some" ? { v: r.n, x: false } : { v: -1, x: false });
+    // 並べる：値の大きい順 → ちょうどが先 → rescueCands の順（i）
+    const better = (a, z) => (z.v - a.v) || ((z.x ? 1 : 0) - (a.x ? 1 : 0)) || (a.i - z.i);
+    function* body() {
+      yield* spend();
+      let S = settleLite(s0);
+      if (S.won || steps < 1) { finish("bad"); return; }
+      key0 = rescueKey(S);
+      for (let k = 1; k <= steps; k++) {
+        if (k > 1 && used >= budget) break;
+        // 子を作る（同じ局面へ行く列は 1 つ）
+        const kids = [];
+        const seen = new Set();
+        for (const cd of rescueCands(S)) {
+          const r = pressImpl(S, cd.c);
+          if (r.outcome.kind !== "press") continue;
+          yield* spend();
+          const t = settleLite(r.state);
+          const key = rescueKey(t);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          kids.push({ c: cd.c, s: t, key, won: t.won === true, i: kids.length, v: -1, x: false, d: null });
+        }
+        const won = kids.find((kd) => kd.won);
+        if (won) { plan.push({ c: won.c, key: won.key, v: 1, x: true, d: null }); break; }
+        for (const kd of kids) {
+          const vv = valOf(yield* count(kd.s, { limit: childLimit, memo }, Infinity));
+          kd.v = vv.v; kd.x = vv.x;
+        }
+        if (k === 1 && kids.every((kd) => kd.x && kd.v === 0)) { finish("zero"); return; }   // 押せる列が無い・どの子も ちょうど 0
+        const order = kids.slice().sort(better);
+        let pick = order[0];
+        if (!pick || pick.v < 1) break;
+        // ④ 100 いじょう で並んだ子だけ深く数える（上の限りが小さいとき・予算の取り分の中）
+        const group = order.filter((kd) => kd.x && kd.v >= COUNT_CAP);
+        const share = Math.floor(budget * k / steps);
+        if (group.length >= 2 && used < share && group.every((kd) => pathBound(kd.s, HINT_DEEP_CAP) <= HINT_DEEP_CAP)) {
+          const got = [];
+          for (const kd of group) {
+            const r = yield* count(kd.s, { cap: HINT_DEEP_CAP, limit: HINT_DEEP_LIMIT, memo: deepMemo }, share);
+            if (!r) break;   // 取り分に届いた：深く数えた値は使わない
+            const vv = valOf(r);
+            got.push({ kd, v: vv.v, x: vv.x, i: kd.i });
+          }
+          if (got.length === group.length) {
+            for (const g of got) g.kd.d = g.v;
+            pick = got.sort(better)[0].kd;
+          }
+        }
+        plan.push({ c: pick.c, key: pick.key, v: pick.v, x: pick.x, d: pick.d });
+        S = pick.s;
+      }
+      finish(plan.length ? "ok" : "unknown");
+    }
+    const gen = s0 ? body() : null;
+    if (!s0) finish("bad");
+    return {
+      run(n) {
+        if (out === null) {
+          quota = typeof n === "number" && n > 0 ? n : Infinity;
+          try {
+            const r = gen.next();
+            if (r.done && out === null) finish(plan.length ? "ok" : "unknown");
+          } catch (e) { finish("bad"); plan.length = 0; }
+        }
+        const done = out !== null;
+        return { done, why: out, plan: done ? plan.map((p) => Object.assign({}, p)) : [], key0: done ? key0 : null, steps: used };
+      },
+    };
+  }
+  // テスト用（AL31）：手を選ぶ順（落ち着かせた局面の rescueCands の列）と上の限り
+  function hintCands(state) {
+    try { const s = asState(state); return s ? rescueCands(settleLite(s)).map((cd) => cd.c) : []; } catch (e) { return []; }
+  }
+  function hintBound(state) {
+    try { const s = asState(state); return s ? pathBound(s, Number.MAX_SAFE_INTEGER) : 0; } catch (e) { return 0; }
+  }
+  // すぐに最後まで（テスト・デバッグ用）
+  function hintSearch(state, opt) { return makeHintPlan(state, opt).run(Infinity); }
 
   function tryBuild(lv, pic, pk, prm, rng, work, pull, lids, ices, opt, noOver, soften, nslots) {
     // 1・2 面は「どう押してもクリアできる」保証を守るため、①・②を使わない（§2.1）
@@ -1798,6 +1944,90 @@
     return raw === "1";
   }
 
+  // ---- ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §2・§5）----
+  // 毎朝 6 時 30 分（端末のローカル時刻）に 1 枚たまる・3 枚まで。logic は時計にさわらない：今の時刻は main が渡す。
+  // 「けんの日」＝6:30 で切り替わる年月日（6:30 より前は前の日）。前の日・日の差は年月日（暦）の整数の計算だけで出す
+  // （時刻の引き算はしない＝夏時間の日でもずれない。AL2 の決まりで、この中では日時の組み込みの型を作らない）。
+  // 保存 amai.ticket の形：{ "v": 1, "n": 0〜3, "day": "YYYY-MM-DD" }。どの関数も例外を出さない。
+  const TICKET_CAP = 3;
+  const TICKET_HOUR = 6;
+  const TICKET_MIN = 30;
+  const TICKET_V = 1;
+  const SAVE_KEY_TICKET = "amai.ticket";
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function ymdStr(y, mo, d) { return ("000" + y).slice(-4) + "-" + pad2(mo) + "-" + pad2(d); }
+  function isLeap(y) { return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0); }
+  function monthDays(y, mo) { return mo === 2 ? (isLeap(y) ? 29 : 28) : [31, 0, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]; }
+  // 1970-01-01 から数えた日の番号（グレゴリオ暦の年月日 → 整数。H. Hinnant の days_from_civil）
+  function dayIndex(y, mo, d) {
+    const yy = mo <= 2 ? y - 1 : y;
+    const era = Math.floor(yy / 400), yoe = yy - era * 400;
+    const doy = Math.floor((153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5) + d - 1;
+    return era * 146097 + yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy - 719468;
+  }
+  // 実在する "YYYY-MM-DD" か（2026-02-30 などは false）
+  function isDateStr(s) {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const y = +s.slice(0, 4), m = +s.slice(5, 7), d = +s.slice(8, 10);
+    return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= monthDays(y, m);
+  }
+  // b − a の日数。どちらかが日付でなければ 0
+  function dayDiff(a, b) {
+    if (!isDateStr(a) || !isDateStr(b)) return 0;
+    const num = (s) => dayIndex(+s.slice(0, 4), +s.slice(5, 7), +s.slice(8, 10));
+    return num(b) - num(a);
+  }
+  // main が今の時刻で作って渡す日時（new した物）から、ローカルの { y, mo(1〜12), d, h, mi }。日時でない・壊れた物は null（例外なし）
+  function localParts(date) {
+    try {
+      if (!date || typeof date !== "object" || typeof date.getTime !== "function" || typeof date.getFullYear !== "function") return null;
+      if (!Number.isFinite(date.getTime())) return null;
+      const p = { y: date.getFullYear(), mo: date.getMonth() + 1, d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };
+      return Object.values(p).every(Number.isInteger) ? p : null;
+    } catch (e) { return null; }
+  }
+  // ローカルの年月日・時分 → けんの日 "YYYY-MM-DD"。6:30 より前なら前の日（暦のまま 1 日もどす。時刻の引き算はしない）。
+  // 値が変（整数でない・範囲外・実在しない日）なら null
+  function ticketDay(y, mo, d, h, mi) {
+    const ok = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+    if (!ok(y, 1, 9999) || !ok(mo, 1, 12) || !ok(h, 0, 23) || !ok(mi, 0, 59) || !ok(d, 1, monthDays(y, mo))) return null;
+    if (h * 60 + mi >= TICKET_HOUR * 60 + TICKET_MIN) return ymdStr(y, mo, d);
+    if (d > 1) return ymdStr(y, mo, d - 1);
+    if (mo > 1) return ymdStr(y, mo - 1, monthDays(y, mo - 1));
+    return y > 1 ? ymdStr(y - 1, 12, 31) : null;
+  }
+  // 保存（amai.ticket の文字。読み込んだ物でもよい）を確かめる。day＝今のけんの日、played＝今遊んでいる人（あまいものあつめの保存がほかにある）か。
+  // 無い・JSON でない・形ちがい・v が 1 でない・n が 0 以上の整数でない → はじめての人 0 枚／遊んだ人 1 枚、day は今（fixed: true。上限までは入れない）。
+  // n が 3 より大きい整数は 3。day が実在しない日付・文字でない → day は今（足さない）、n はそのまま。
+  // 未来の day（時計が戻った）はここでは残す（refreshTicket が足さずに今にする）
+  function validateTicket(raw, day, played) {
+    const fresh = () => ({ n: played === true ? 1 : 0, day, fixed: true });
+    try {
+      const o = typeof raw === "string" ? JSON.parse(raw) : raw;
+      if (!o || typeof o !== "object" || Array.isArray(o)) return fresh();
+      if (o.v !== TICKET_V || !Number.isInteger(o.n) || o.n < 0) return fresh();
+      let fixed = false, n = o.n, d = o.day;
+      if (n > TICKET_CAP) { n = TICKET_CAP; fixed = true; }
+      if (!isDateStr(d)) { d = day; fixed = true; }
+      return { n, day: d, fixed };
+    } catch (e) { return fresh(); }
+  }
+  // けんの日の差だけ足す（3 枚で止まる）。未来の day（時計が戻った）は足さず減らさず day を今に。上限のときは day だけ進む
+  function refreshTicket(t, day) {
+    const n0 = t && Number.isInteger(t.n) && t.n >= 0 ? Math.min(t.n, TICKET_CAP) : 0;
+    const d0 = t && isDateStr(t.day) ? t.day : null;
+    if (!isDateStr(day)) return { n: n0, day: d0 !== null ? d0 : day, added: 0 };
+    const diff = d0 === null ? 0 : dayDiff(d0, day);
+    const n = diff > 0 ? Math.min(TICKET_CAP, n0 + diff) : n0;
+    return { n, day, added: n - n0 };
+  }
+  // 保存する文字。n は 0〜3 の整数にそろえる
+  function makeTicket(n, day) {
+    const k = Number.isInteger(n) ? Math.max(0, Math.min(TICKET_CAP, n)) : 0;
+    return JSON.stringify({ v: TICKET_V, n: k, day });
+  }
+
   const api = Object.freeze({
     NAME, SLOTS, CHAL_SLOTS, COLS, TICK_MS, FAST_MS, CARRY_N, CARRY_FROM,
     MAX_W, MAX_H, MAX_SUGAR, MAX_COUNT, MAX_PRESSES, MAX_T,
@@ -1810,11 +2040,14 @@
     createLevel, press, step,
     isStable, isStuck, canPress, edgeCells, hud,
     replay, validateState, replayStates, makeRescue, rescueSearch, makeRewind, RESCUE_LIMIT, REWIND_LIMIT, REWIND_BUDGET,
-    makeCount, countSearch, countKnown, makeCountMemo, COUNT_CAP, COUNT_LIMIT, COUNT_MEMO_MAX, countKey, countNoWay,
+    makeCount, countSearch, countKnown, makeCountMemo, COUNT_CAP, COUNT_LIMIT, COUNT_DEEP_LIMIT, COUNT_MEMO_MAX, countKey, countNoWay,
+    makeHintPlan, hintSearch, hintCands, hintBound, HINT_STEPS, HINT_CHILD_LIMIT, HINT_BUDGET, HINT_DEEP_CAP, HINT_DEEP_LIMIT,
     validateSave, makeSave, pictureSig, saveFits, validateChal, makeChal,
     validateBest, recordBest, validateBook, addToBook, bookCount, validateClean, addClean, hasClean, validateGold, addGold, hasGold,
     levelChoices, canSelect,
     validateFlag, colorName,
+    TICKET_CAP, TICKET_HOUR, TICKET_MIN, SAVE_KEY_TICKET,
+    localParts, ticketDay, isDateStr, dayDiff, validateTicket, refreshTicket, makeTicket,
   });
   root.AmaiLogic = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
