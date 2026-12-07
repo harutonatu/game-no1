@@ -10,8 +10,8 @@
 | 269 | XXL | hiyokomorinemuru | もりで ひよこが ねむる | "" | もり | ひよこ | ねむる | x=34 y=46 ぎゃく 背景ぎゃく |
 | 331 | XXL | hiyokosuizokukanoekaki | すいぞくかんで ひよこが おえかきを する | "" | すいぞくかん | ひよこ | おえかきを する | x=30 y=46 |
 | 257 | XXL | hiyokohanabatakeoekaki | はなばたけで ひよこが おえかきを する | haru | はなばたけ | ひよこ | おえかきを する | x=34 y=46 ぎゃく 背景ぎゃく |
-| 304 | XXL | hiyokomomijiodoru | もみじの やまで ひよこが おどる | aki | もみじの やま | ひよこ | おどる | x=30 y=46 |
-| 322 | XXL | hiyokomachiodoru | まちで ひよこが おどる | "" | まち | ひよこ | おどる | x=34 y=46 ぎゃく 背景ぎゃく |
+| 304 | XXL | hiyokomomijiodoru | もみじの やまで ひよこが おどる | aki | もみじの やま | ひよこ | おどる | x=30 y=46 ground=G |
+| 322 | XXL | hiyokomachiodoru | まちで ひよこが おどる | "" | まち | ひよこ | おどる | x=34 y=46 ぎゃく 背景ぎゃく ground=W |
 | 280 | XXL | hiyokosuizokukanhon | すいぞくかんで ひよこが ほんを よむ | "" | すいぞくかん | ひよこ | ほんを よむ | x=30 y=46 |
 | 292 | XXL | hiyokoyukiyamahon | ゆきやまで ひよこが ほんを よむ | fuyu | ゆきやま | ひよこ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |
 | 298 | XXL | hiyokosuizokukanutau | すいぞくかんで ひよこが うたう | "" | すいぞくかん | ひよこ | うたう | x=30 y=46 |
