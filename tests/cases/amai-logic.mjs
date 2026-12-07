@@ -2,8 +2,8 @@
 //   契約は docs/ari-contract.md（§1 決まり・§2 面の作り方・§4 保存・§5.2 色と印・§6.2 API・§7.2 AL の項目）。
 //   局面は契約 §4.1 の形を手で組み（mk）、validateState を通して使う。ロジックの中身には触れず、公開された関数の結果だけを確かめる。
 //   無いときに合格にしない：logic.js が無い・AmaiLogic を公開していなければ例外で不合格にする。
-//   絵：本物の絵（pictures-a.js〜pictures-f.js）の検査は AL2 だけ（無ければ AL2 は不合格）。
-//       生成を確かめる項目（AL6・AL8・AL11・AL12・AL13）は、本物の 250 枚がそろっていればそれを使い、
+//   絵：本物の絵（pictures-a.js〜pictures-h.js）の検査は AL2 だけ（無ければ AL2 は不合格）。
+//       生成を確かめる項目（AL6・AL8・AL11・AL12・AL13）は、本物の 350 枚がそろっていればそれを使い、
 //       そろっていなければテストの中で作った仮の絵（段の決まりを守る自動の絵）を AmaiPictures に入れて使う（終わったら元に戻す）。
 //   単体でも流せる：node tests/cases/amai-logic.mjs [ID...]（最後の「単体で流す」を参照）
 import path from 'node:path';
@@ -82,8 +82,8 @@ function registry(defs) {
   reg.add(defs);
   return reg;
 }
-const hasReal = (L) => L.PICTURE_ORDER.slice(0, 250).every((p) => L.pictureById(p.id, false));
-// 本物の 250 枚がそろっていれば何もしない。そろっていなければ仮の絵を入れて fn を流し、元に戻す
+const hasReal = (L) => L.PICTURE_ORDER.slice(0, 350).every((p) => L.pictureById(p.id, false));
+// 本物の 350 枚がそろっていれば何もしない。そろっていなければ仮の絵を入れて fn を流し、元に戻す
 async function withPictures(L, fn) {
   if (hasReal(L)) return fn('本物');
   const prev = globalThis.AmaiPictures;
@@ -141,7 +141,7 @@ export const tests = [
     run({ check, root }) {
       const L = load(root);
       const K = { NAME: 'あまいものあつめ', SLOTS: 3, COLS: 4, TICK_MS: 120, FAST_MS: 60, MAX_W: 64, MAX_H: 48, MAX_SUGAR: 3072, MAX_COUNT: 99, MAX_PRESSES: 400, MAX_T: 5000,
-        GEN_TRIES: 20, GEN_WORK: 400000, BASE_PICTURES: 250, REPEAT_FROM: 9,
+        GEN_TRIES: 20, GEN_WORK: 400000, BASE_PICTURES: 350, REPEAT_FROM: 9,
         SAVE_KEY_SAVE: 'amai.save', SAVE_KEY_BEST: 'amai.best', SAVE_KEY_BOOK: 'amai.book', SAVE_KEY_HELP: 'amai.help', SAVE_KEY_FAST: 'amai.fast' };
       const kBad = Object.entries(K).filter(([k, v]) => L[k] !== v).map(([k, v]) => ({ k, want: v, got: L[k] }));
       check('定数が契約 §6.2 のとおり', kBad.length === 0, kBad);
@@ -161,7 +161,7 @@ export const tests = [
       check('文字・key・名前・hex・印・5×5 の点がすべてちがう', uniq((c) => c.letter) && uniq((c) => c.key) && uniq((c) => c.name) && uniq((c) => c.hex) && uniq((c) => c.mark) && uniq((c) => c.dots.join('/')), null);
       check('5×5 の点は 5 行 × 5 文字（# と . だけ）', C.every((c) => c.dots.length === 5 && c.dots.every((r) => /^[#.]{5}$/.test(r))), C.map((c) => c.dots));
       check('colorName', L.colorName(0) === 'あか' && L.colorName(9) === 'くろ' && L.colorName(10) === 'こいみどり' && L.colorName(11) === 'むらさき' && L.colorName(12) === '' && L.colorName('x') === '', null);
-      // §2.1 の表（1〜250 面は PICTURE_ORDER の絵で。49〜100 面は 2026-11-03、101〜150 面は 2026-11-04、151〜200 面は 2026-11-09、201〜250 面は 2026-11-10 に足した XXL）
+      // §2.1 の表（1〜350 面は PICTURE_ORDER の絵で。49〜100 面は 2026-11-03、101〜150 面は 2026-11-04、151〜200 面は 2026-11-09、201〜250 面は 2026-11-10、251〜350 面は 2026-12-07 に足した XXL）
       // 箱の数の幅は TIERS の値。ただし段ごとの上書き KSET・くり返しの REPEAT_K があればそれ（logic.js が公開する表を読む。表の持ち主は logic.js）
       const KR = (tier) => (L.KSET && L.KSET[tier]) || [L.TIERS[tier].kmin, L.TIERS[tier].kmax];
       const T = (lv, tier, kmin, kmax, pull, lids, ices) => ({ lv, tier, kmin: KR(tier)[0], kmax: KR(tier)[1], pull: pull + ((L.PULL_ADD && L.PULL_ADD[tier]) || 0), lids, ices });   // pull は段の値＋PULL_ADD（2026-11-03 に L・XL・XXL を 0 にした）
@@ -172,6 +172,8 @@ export const tests = [
         T(25, 'XL', 10, 30, 8, 3, 1), T(30, 'XL', 10, 30, 8, 3, 1), T(31, 'XL', 10, 30, 8, 3, 2), T(36, 'XL', 10, 30, 8, 3, 2),
         T(37, 'XXL', 10, 30, 12, 4, 3), T(48, 'XXL', 10, 30, 12, 4, 3), T(49, 'XXL', 10, 30, 12, 4, 3), T(100, 'XXL', 10, 30, 12, 4, 3), T(101, 'XXL', 10, 30, 12, 4, 3), T(150, 'XXL', 10, 30, 12, 4, 3),
         T(151, 'XXL', 10, 30, 12, 4, 3), T(200, 'XXL', 10, 30, 12, 4, 3), T(201, 'XXL', 10, 30, 12, 4, 3), T(250, 'XXL', 10, 30, 12, 4, 3),
+        // 251〜350 面（2026-12-07。XXL の続き＝ふた 4・こおり 3。約束 §2.1 の表）：ふた・こおりが 250 面から変わらない（今 251 面より先で遊んでいる人の盤が変わらない。計画書 amai-more3.md §3.2）
+        T(251, 'XXL', 10, 30, 12, 4, 3), T(255, 'XXL', 10, 30, 12, 4, 3), T(299, 'XXL', 10, 30, 12, 4, 3), T(300, 'XXL', 10, 30, 12, 4, 3), T(301, 'XXL', 10, 30, 12, 4, 3), T(320, 'XXL', 10, 30, 12, 4, 3), T(349, 'XXL', 10, 30, 12, 4, 3), T(350, 'XXL', 10, 30, 12, 4, 3),
       ];
       const bad = [];
       for (const r of table) {
@@ -180,16 +182,19 @@ export const tests = [
         const ok = p && p.tier === r.tier && p.kmin === r.kmin && p.kmax === r.kmax && p.pull === r.pull && p.lids === r.lids && p.ices === r.ices && p.picture === L.PICTURE_ORDER[r.lv - 1].id && p.mirror === false && p.repeat === false;
         if (!ok) bad.push({ want: r, got: p });
       }
-      check('1〜250 面の境界（1・2・4・5・8・9・12・13・18・19・24・25・30・31・36・37・48・49・100・101・150・151・200・201・250）が表どおり', bad.length === 0, bad);
-      // 251 面から：くり返し（ずかんに 250 枚そろっていれば 9 枚目＝M の段）。段の値 +（k は REPEAT_K・pull +2・多い方 +1）
-      // （ずかんが空なら、3 枚目からの 0 回の絵が反転せずに先に出る。§2.7。2026-11-03 に変えた）
+      check('1〜350 面の境界（1・2・4・5・8・9・12・13・18・19・24・25・30・31・36・37・48・49・100・101・150・151・200・201・250・251・255・299・300・301・320・349・350）が表どおり', bad.length === 0, bad);
+      // 351 面から：くり返し（ずかんに 350 枚そろっていれば 9 枚目＝M の段）。段の値 +（k は REPEAT_K・pull +2・多い方 +1）
+      // （ずかんが空なら、3 枚目からの 0 回の絵が反転せずに先に出る。§2.7。2026-11-03 に変えた。2026-12-07 に 251〜350 面が絵の決まった面になり、くり返しは 351 面から）
       const all48 = L.validateBook(J({ v: 1, got: Object.fromEntries(L.PICTURE_ORDER.map((p) => [p.id, 1])) }));
-      const p49 = L.paramsFor(251, L.pickPicture(251, all48));
-      check('251 面（くり返し・9 枚目 M）：k は REPEAT_K の幅・pull 4・lids 2・ices 1・反転', p49.repeat === true && p49.mirror === true && p49.tier === 'M' && p49.kmin === L.REPEAT_K.kmin && p49.kmax === L.REPEAT_K.kmax && p49.pull === 4 && p49.lids === 2 && p49.ices === 1 && p49.picture === L.PICTURE_ORDER[8].id, p49);
+      const p49 = L.paramsFor(351, L.pickPicture(351, all48));
+      check('351 面（くり返し・9 枚目 M）：k は REPEAT_K の幅・pull 4・lids 2・ices 1・反転', p49.repeat === true && p49.mirror === true && p49.tier === 'M' && p49.kmin === L.REPEAT_K.kmin && p49.kmax === L.REPEAT_K.kmax && p49.pull === 4 && p49.lids === 2 && p49.ices === 1 && p49.picture === L.PICTURE_ORDER[8].id, p49);
       const pX = L.paramsFor(1000, { id: L.PICTURE_ORDER[47].id, mirror: true, repeat: true });
       check('1000 面（くり返し・XXL の絵）：pull 14・lids 5・ices 4', pX.tier === 'XXL' && pX.pull === 14 && pX.lids === 5 && pX.ices === 4 && pX.kmin === L.REPEAT_K.kmin && pX.kmax === L.REPEAT_K.kmax, pX);
-      const pA = L.paramsFor(260, { id: L.PICTURE_ORDER[30].id, mirror: false, repeat: false });
-      check('251 面から（足した絵の扱い・くり返しでない）：その絵の段の行・lids・ices は段の多い方', pA.tier === 'XL' && pA.kmin === KR('XL')[0] && pA.kmax === KR('XL')[1] && pA.pull === 8 + L.PULL_ADD.XL && pA.lids === 3 && pA.ices === 2 && pA.repeat === false, pA);
+      const pA = L.paramsFor(360, { id: L.PICTURE_ORDER[30].id, mirror: false, repeat: false });
+      check('351 面から（足した絵の扱い・くり返しでない）：その絵の段の行・lids・ices は段の多い方', pA.tier === 'XL' && pA.kmin === KR('XL')[0] && pA.kmax === KR('XL')[1] && pA.pull === 8 + L.PULL_ADD.XL && pA.lids === 3 && pA.ices === 2 && pA.repeat === false, pA);
+      // 251〜350 面でも、足した絵（XXL でない絵）は前と同じ：絵の段の行（面の表は絵の段が面の段と同じときだけ。計画書 amai-more3.md §3.2）
+      const pA2 = L.paramsFor(260, { id: L.PICTURE_ORDER[30].id, mirror: false, repeat: false });
+      check('260 面（251〜350 面の中）で保存の絵が XL の絵なら、その絵の段の行（面の表の ふた 4・こおり 3 にしない）', pA2.tier === 'XL' && pA2.lids === 3 && pA2.ices === 2 && pA2.pull === 8 + L.PULL_ADD.XL && pA2.repeat === false, pA2);
       // 壊れた値は 1 面
       const one = J(L.paramsFor(1, null));
       const broken = [0, -3, NaN, Infinity, 'abc', null, undefined, {}, 1.7].map((v) => ({ v: String(v), same: J(L.paramsFor(v, null)) === one }));
@@ -200,16 +205,17 @@ export const tests = [
       const PO = L.PICTURE_ORDER;
       const tiers = PO.slice(0, 250).map((p) => p.tier).join(',');
       const wantT = [...Array(4).fill('S'), ...Array(8).fill('M'), ...Array(12).fill('L'), ...Array(12).fill('XL'), ...Array(214).fill('XXL')].join(',');
-      check('PICTURE_ORDER は 250 枚・段が 4/8/12/12/214・id は英小文字だけで重ならない', PO.length >= 250 && tiers === wantT && PO.every((p) => /^[a-z]+$/.test(p.id)) && new Set(PO.map((p) => p.id)).size === PO.length, PO);
+      check('PICTURE_ORDER の 1〜250 枚目は 段が 4/8/12/12/214（前と同じ）・id は英小文字だけで重ならない', PO.length >= 250 && tiers === wantT && PO.every((p) => /^[a-z]+$/.test(p.id)) && new Set(PO.map((p) => p.id)).size === PO.length, PO);
+      check('PICTURE_ORDER は 350 枚（BASE_PICTURES と同じ）・251〜350 枚目はすべて XXL（段が 4/8/12/12/314）', PO.length === 350 && L.BASE_PICTURES === PO.length && PO.slice(250, 350).every((p) => p.tier === 'XXL'), { n: PO.length, base: L.BASE_PICTURES, notXXL: PO.slice(250, 350).filter((p) => p.tier !== 'XXL').map((p) => p.id) });
       // 2026-11-10 に 50 枚足し、3 面からを段の中だけで並べ替えた（計画書 docs/plans/amai-parts.md §12〜§14。並べ方の決まりは AL25）。
       // 並びは docs/plans/amai-parts/order.js が書き出す order.txt と同じ。絵の集まりは並べ替える前（order-before.txt）と同じで、各段の絵も同じ
       const readOrd = (f) => fs.readFileSync(path.join(root, 'docs/plans/amai-parts', f), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(' '));
       const ordAfter = readOrd('order.txt'), ordBefore = readOrd('order-before.txt');
-      check('1 枚目 ringo・2 枚目 sakuranbo・PICTURE_ORDER が order.txt（並べ替えた 250 枚）と同じ並び',
-        PO[0].id === 'ringo' && PO[1].id === 'sakuranbo' && ordAfter.length === 250 && PO.slice(0, 250).every((p, i) => ordAfter[i][0] === String(i + 1) && ordAfter[i][1] === p.tier && ordAfter[i][2] === p.id), PO.map((p) => p.id));
+      check('1 枚目 ringo・2 枚目 sakuranbo・PICTURE_ORDER が order.txt（並べ替えた 250 枚＋足した 100 枚＝350 行）と同じ並び',
+        PO[0].id === 'ringo' && PO[1].id === 'sakuranbo' && ordAfter.length === 350 && PO.slice(0, 350).every((p, i) => ordAfter[i][0] === String(i + 1) && ordAfter[i][1] === p.tier && ordAfter[i][2] === p.id), PO.map((p) => p.id));
       const setOf = (rows, t) => rows.filter((r) => r[1] === t).map((r) => r[2]).sort().join(',');
       check('並べ替えの前（order-before.txt）と段ごとに同じ絵の集まり（段の中だけで並べ替えた）・1・2 面は動かない',
-        ordBefore.length === 250 && ['S', 'M', 'L', 'XL', 'XXL'].every((t) => setOf(ordBefore, t) === setOf(ordAfter, t)) && ordBefore[0][2] === 'ringo' && ordBefore[1][2] === 'sakuranbo', null);
+        ordBefore.length === 250 && ['S', 'M', 'L', 'XL', 'XXL'].every((t) => setOf(ordBefore, t) === setOf(ordAfter.slice(0, 250), t)) && ordBefore[0][2] === 'ringo' && ordBefore[1][2] === 'sakuranbo', null);
       const OLD = ['sakura', 'ichigo', 'kinoko', 'suika', 'yukidaruma', 'momiji', 'kumatofuusen', 'kanransha'];
       check('描き直す前の古い id（sakura・ichigo …）は PICTURE_ORDER に無い', OLD.every((id) => !PO.some((p) => p.id === id)), OLD.filter((id) => PO.some((p) => p.id === id)));
     },
@@ -245,30 +251,30 @@ export const tests = [
       check('決まりを破った絵は null（' + Object.keys(bads).join('・') + '）', notNull.length === 0, notNull);
       check('おかしな引数で null（null・文字・数）', L.parsePicture(null) === null && L.parsePicture('x') === null && L.parsePicture(3) === null, null);
       // Date を使わない（logic.js・pictures-*.js）
-      const files = ['logic.js', 'pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js'].map((f) => path.join(root, 'games/amai', f));
+      const files = ['logic.js', 'pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js', 'pictures-g.js', 'pictures-h.js'].map((f) => path.join(root, 'games/amai', f));
       const useDate = files.filter((f) => fs.existsSync(f) && /\bDate\b|Math\.random|localStorage/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.basename(f));
       check('logic.js・pictures-*.js に Date・Math.random・localStorage が無い', useDate.length === 0, useDate);
       // 本物の絵
-      const missingFiles = ['pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js'].filter((f) => !fs.existsSync(path.join(root, 'games/amai', f)));
-      check('pictures-a.js・pictures-b.js・pictures-c.js・pictures-d.js・pictures-e.js・pictures-f.js がある', missingFiles.length === 0, missingFiles);
+      const missingFiles = ['pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js', 'pictures-g.js', 'pictures-h.js'].filter((f) => !fs.existsSync(path.join(root, 'games/amai', f)));
+      check('pictures-a.js〜pictures-h.js（8 ファイル）がある', missingFiles.length === 0, missingFiles);
       const P = globalThis.AmaiPictures;
       check('AmaiPictures（add・byId）がある', !!P && typeof P.add === 'function' && !!P.byId, P ? Object.keys(P) : P);
       if (!P || missingFiles.length) return;
       const PO = L.PICTURE_ORDER;
       const defs = PO.map((p) => ({ p, d: typeof P.byId === 'function' ? P.byId(p.id) : P.byId[p.id] }));
       const missing = defs.filter((x) => !x.d).map((x) => x.p.id);
-      check('PICTURE_ORDER の絵がすべてある（250 枚以上）', PO.length >= 250 && missing.length === 0, missing);
-      // 6 つのファイルにちょうど 1 回ずつ（ファイルの文字から id を数える）
-      const src = ['pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js'].map((f) => fs.readFileSync(path.join(root, 'games/amai', f), 'utf8')).join('\n');
+      check('PICTURE_ORDER の絵がすべてある（350 枚）', PO.length >= 350 && missing.length === 0, missing);
+      // 8 つのファイルにちょうど 1 回ずつ（ファイルの文字から id を数える）
+      const src = ['pictures-a.js', 'pictures-b.js', 'pictures-c.js', 'pictures-d.js', 'pictures-e.js', 'pictures-f.js', 'pictures-g.js', 'pictures-h.js'].map((f) => fs.readFileSync(path.join(root, 'games/amai', f), 'utf8')).join('\n');
       const ids = [...src.matchAll(/\bid\s*:\s*["']([^"']+)["']/g)].map((m) => m[1]);
       const cnt = {}; for (const id of ids) cnt[id] = (cnt[id] || 0) + 1;
       const notOnce = PO.filter((p) => cnt[p.id] !== 1).map((p) => ({ id: p.id, n: cnt[p.id] || 0 }));
-      check('PICTURE_ORDER の id が 6 つのファイルにちょうど 1 回ずつ', notOnce.length === 0, notOnce);
+      check('PICTURE_ORDER の id が 8 つのファイルにちょうど 1 回ずつ', notOnce.length === 0, notOnce);
       const extra = Object.keys(cnt).filter((id) => !PO.some((p) => p.id === id));
       check('ファイルに PICTURE_ORDER に無い絵が無い', extra.length === 0, extra);
       const badPic = [];
       const names = new Set();
-      const season = { haru: 0, natsu: 0, aki: 0, fuyu: 0 };
+      const season = { haru: 0, natsu: 0, aki: 0, fuyu: 0 };   // aki は 2026-12-07（251〜350 面）に初めて使う
       for (const { p, d } of defs) {
         if (!d) continue;
         const q = L.parsePicture(d, false);
@@ -293,12 +299,13 @@ export const tests = [
       }
       check('すべての絵が決まりを守る（段の色の数・角砂糖の数・名前が重ならない ほか）', badPic.length === 0, badPic);
       // 季節（計画書 amai-redraw.md §4・amai-more.md §2・amai-more2.md §1・amai-parts.md §8・§13）：ゆきやま＝fuyu・うみべ＝natsu・はなばたけ＝haru・ほか＝""（まち・ゆうえんち・ほしぞらも ""）
-      const wantSeason = (id) => (/yukiyama/.test(id) ? 'fuyu' : /umibe/.test(id) ? 'natsu' : /hanabatake/.test(id) ? 'haru' : '');
+      // 2026-12-07：もみじの やま（id に momiji をふくむ）＝aki（初めての「あき」）。はたけ（hatake）は季節なし（hanabatake とはちがう）
+      const wantSeason = (id) => (/yukiyama/.test(id) ? 'fuyu' : /umibe/.test(id) ? 'natsu' : /hanabatake/.test(id) ? 'haru' : /momiji/.test(id) ? 'aki' : '');
       const badSeason = defs.filter(({ p, d }) => d && d.season !== wantSeason(p.id)).map(({ p, d }) => `${p.id}:${d.season}`);
-      check('季節は ゆきやまの絵＝fuyu・うみべの絵＝natsu・はなばたけの絵＝haru・ほか＝""（はる・なつ・ふゆ それぞれ 3 枚以上）', badSeason.length === 0 && season.haru >= 3 && season.natsu >= 3 && season.fuyu >= 3, { badSeason, season });
+      check('季節は ゆきやまの絵＝fuyu・うみべの絵＝natsu・はなばたけの絵＝haru・もみじの やまの絵＝aki・ほか＝""（はる・なつ・ふゆ・あき それぞれ 3 枚以上）', badSeason.length === 0 && season.haru >= 3 && season.natsu >= 3 && season.fuyu >= 3 && season.aki >= 3, { badSeason, season });
       const need = ['nekokouenbooru', 'usagiumibenemuru', 'kumadaidokorooyatsu'];
       check('見本 3 枚（こうえんの ねこ・うみべの うさぎ・だいどころの くま）がある', need.every((id) => defs.some((x) => x.p.id === id && x.d)), need);
-      // 3〜250 面の絵は 1 マス＝1 粒で描いた場面（2×2 に割った地図でない）：2×2 のかたまりの区切りに合わない色の境目がある
+      // 3〜350 面の絵は 1 マス＝1 粒で描いた場面（2×2 に割った地図でない）：2×2 のかたまりの区切りに合わない色の境目がある
       const notSplit = [];
       for (const { p, d } of defs.slice(2)) {
         const q = d && L.parsePicture(d, false);
@@ -307,7 +314,7 @@ export const tests = [
         for (let y = 0; y < q.H; y++) for (let x = 1; x < q.W; x += 2) if (q.cells[y * q.W + x] !== q.cells[y * q.W + x - 1]) odd++;
         if (odd === 0) notSplit.push(p.id);
       }
-      check('3〜250 面の絵は 2×2 に割った地図でない（1 マス＝1 粒）', notSplit.length === 0, notSplit);
+      check('3〜350 面の絵は 2×2 に割った地図でない（1 マス＝1 粒）', notSplit.length === 0, notSplit);
     },
   },
   {
@@ -439,7 +446,7 @@ export const tests = [
         for (let lv = 1; lv <= 60; lv++) levels.push([lv, L.pickPicture(lv, null)]);
         levels.push([1000, L.pickPicture(1000, L.validateBook(book48))]);
         levels.push([77, L.pickPicture(77, L.validateBook(book48))]);   // 77 面は 49〜100 面に足した絵（ずかんに関係なく同じ）
-        levels.push([100, L.pickPicture(100, null)], [125, L.pickPicture(125, null)], [150, L.pickPicture(150, null)], [175, L.pickPicture(175, null)], [200, L.pickPicture(200, null)], [225, L.pickPicture(225, null)], [250, L.pickPicture(250, null)], [251, L.pickPicture(251, L.validateBook(book48))]);   // 足した絵（101〜150 面は 2026-11-04、201〜250 面は 2026-11-10）・最後の絵・くり返しの最初
+        levels.push([100, L.pickPicture(100, null)], [125, L.pickPicture(125, null)], [150, L.pickPicture(150, null)], [175, L.pickPicture(175, null)], [200, L.pickPicture(200, null)], [225, L.pickPicture(225, null)], [250, L.pickPicture(250, null)], [251, L.pickPicture(251, null)], [275, L.pickPicture(275, null)], [300, L.pickPicture(300, null)], [301, L.pickPicture(301, null)], [325, L.pickPicture(325, null)], [350, L.pickPicture(350, null)], [351, L.pickPicture(351, L.validateBook(book48))]);   // 足した絵（101〜150 面は 2026-11-04、201〜250 面は 2026-11-10、251〜350 面は 2026-12-07）・最後の絵・くり返しの最初（351 面）
         const bad = [];
         let lidSeen = 0, iceSeen = 0;
         const fb = { 0: 0, 1: 0, 2: 0 };
@@ -468,7 +475,7 @@ export const tests = [
           lidSeen += lids; iceSeen += ices;
           if (why.length) bad.push({ lv, pic: pk.id, fallback: info.fallback, why });
         }
-        check('1〜60 面・77 面・100 面・125 面・150 面・175 面・200 面・225 面・250 面・251 面と 1000 面（くり返し）がすべて決まりを守る', bad.length === 0, bad);
+        check('1〜60 面・77 面・100 面・125 面・150 面・175 面・200 面・225 面・250 面・251 面・275 面・300 面・301 面・325 面・350 面・351 面と 1000 面（くり返し）がすべて決まりを守る', bad.length === 0, bad);
         check('ふた・こおりが どこかの面で出る（空振りでない）', lidSeen > 0 && iceSeen > 0, { lidSeen, iceSeen });
         check('予備 2 を使った面が無い（' + J(fb) + '）', fb[2] === 0, fb);
         // 予備 2：絵が読めないとき（絵の表を空にして作る）
@@ -481,9 +488,9 @@ export const tests = [
         const c13 = L.createLevel(13, null);
         check('info の形（level・seed・params・tries・work・fallback・solution）', c13.info.level === 13 && c13.info.seed === L.seedFor(13) && c13.info.params && Number.isInteger(c13.info.tries) && Number.isInteger(c13.info.work) && [0, 1, 2].includes(c13.info.fallback) && Array.isArray(c13.info.solution), c13.info);
         check('最初の局面：t 0・presses 0・わくは空・won false・left＝total', c13.state.t === 0 && c13.state.presses === 0 && c13.state.slots.every((x) => x === null) && c13.state.won === false && c13.state.left === c13.state.total, null);
-        // 251 面・252 面は、ずかんが空なら同じ絵（3 枚目）になる
-        const q101 = L.pickPicture(251, null), q102 = L.pickPicture(252, null);
-        check('面がちがえば箱の配り方がちがう（251 面と 252 面は同じ絵でもちがう）', q101.id === q102.id && J(L.createLevel(251, q101).state.cols) !== J(L.createLevel(252, q102).state.cols), { q101, q102 });
+        // 351 面・352 面は、ずかんが空なら同じ絵（3 枚目）になる
+        const q101 = L.pickPicture(351, null), q102 = L.pickPicture(352, null);
+        check('面がちがえば箱の配り方がちがう（351 面と 352 面は同じ絵でもちがう）', q101.id === q102.id && J(L.createLevel(351, q101).state.cols) !== J(L.createLevel(352, q102).state.cols), { q101, q102 });
       });
     },
   },
@@ -675,7 +682,7 @@ export const tests = [
     },
   },
   {
-    id: 'AL11', tier: 'full', flaky: { why: 'Node で面の生成の時間を測る', checks: /≦ \d+ms/ }, node: true, solo: true, title: 'あまいものあつめ：性能（1〜60 面と 1000 面の生成の合計が Node で 3 秒以内・1〜262 面と 1000 面の 1 面 250ms 以内・一番大きい絵の面で解を最後まで再生して 150ms 以内）',
+    id: 'AL11', tier: 'full', flaky: { why: 'Node で面の生成の時間を測る', checks: /≦ \d+ms/ }, node: true, solo: true, title: 'あまいものあつめ：性能（1〜60 面と 1000 面の生成の合計が Node で 3 秒以内・1〜362 面と 1000 面の 1 面 250ms 以内・一番大きい絵の面で解を最後まで再生して 150ms 以内）',
     async run({ check, root }) {
       const L = load(root);
       await withPictures(L, (kind) => {
@@ -692,8 +699,8 @@ export const tests = [
           per.push({ lv, ms: +cpuMs(cpuOf(a)).toFixed(2) });
         }
         const total = cpuMs(cpuOf(t0));
-        // 49〜250 面に足した絵（2026-11-03・2026-11-04・2026-11-09・2026-11-10）と、くり返しの最初（251〜262 面）も 1 面ずつ測る（合計には入れない＝合計の基準は今までと同じ 61 面）
-        for (let lv = 61; lv <= 262; lv++) {
+        // 49〜350 面に足した絵（2026-11-03・2026-11-04・2026-11-09・2026-11-10・2026-12-07）と、くり返しの最初（351〜362 面）も 1 面ずつ測る（合計には入れない＝合計の基準は今までと同じ 61 面）
+        for (let lv = 61; lv <= 362; lv++) {
           const pk = L.pickPicture(lv, lv > L.BASE_PICTURES ? book48 : null);
           const a = cpuOf();
           L.createLevel(lv, pk);
@@ -708,9 +715,9 @@ export const tests = [
         // （中央 16〜21ms・最大 160〜210ms）。基準を 100 → 250ms にゆるめた（実測の最大 210ms に余裕を足した値）。
         // 実機（iPhone SE 第2世代）で面の始めに止まらないかは試作で確かめる。
         check(`1 面の最大 ${worst.ms}ms（${worst.lv} 面）≦ 250ms`, worst.ms <= 250, per.filter((x) => x.ms > 100));
-        // 一番大きい絵の面（角砂糖が一番多い 37〜250 面。49〜250 面は 2026-11-03・2026-11-04・2026-11-09・2026-11-10 に足した XXL）で解を最後まで再生
+        // 一番大きい絵の面（角砂糖が一番多い 37〜350 面。49〜350 面は 2026-11-03・2026-11-04・2026-11-09・2026-11-10・2026-12-07 に足した XXL）で解を最後まで再生
         let big = null;
-        for (let lv = 37; lv <= 250; lv++) { const c = L.createLevel(lv, null); if (!big || c.state.total > big.state.total) big = c; }
+        for (let lv = 37; lv <= 350; lv++) { const c = L.createLevel(lv, null); if (!big || c.state.total > big.state.total) big = c; }
         const a = cpuOf();
         const pl = playSolution(L, big);
         const ms = cpuMs(cpuOf(a));
@@ -732,7 +739,7 @@ export const tests = [
         const first = [];
         const RUNS = 10;
         for (let lv = 1; lv <= L.BASE_PICTURES; lv++) {
-          // 1〜48 面は全部、49〜250 面は 4 面ごと（49・53 … 249。全部だと長くかかるので）
+          // 1〜48 面は全部、49〜350 面は 4 面ごと（49・53 … 349。全部だと長くかかるので）
           if (lv > 48 && (lv - 49) % 4 !== 0) continue;
           let c;
           try { c = L.createLevel(lv, null); } catch (e) { failedGen++; continue; }
@@ -762,49 +769,52 @@ export const tests = [
     },
   },
   {
-    id: 'AL13', tier: 'smoke', node: true, title: 'あまいものあつめ：絵の選び方 pickPicture（1〜250 面はずかんに関係なく同じ・251 面からくり返し・足した 251 枚目が先・壊れた book でも落ちない・ずかんが変わっても同じ pick なら同じ面）',
+    id: 'AL13', tier: 'smoke', node: true, title: 'あまいものあつめ：絵の選び方 pickPicture（1〜350 面はずかんに関係なく同じ・351 面からくり返し・足した 351 枚目が先・壊れた book でも落ちない・ずかんが変わっても同じ pick なら同じ面）',
     async run({ check, root }) {
       const L = load(root);
       const PO = L.PICTURE_ORDER;
       const all1 = L.validateBook(J({ v: 1, got: Object.fromEntries(PO.map((p) => [p.id, 1])) }));
       const same = [];
-      for (let lv = 1; lv <= 250; lv++) {
+      for (let lv = 1; lv <= 350; lv++) {
         const a = L.pickPicture(lv, null), b = L.pickPicture(lv, all1);
         if (!(a.id === PO[lv - 1].id && b.id === a.id && a.mirror === false && a.repeat === false && b.mirror === false)) same.push(lv);
       }
-      check('1〜250 面は PICTURE_ORDER の順・ずかんに関係なく同じ・反転なし', same.length === 0, same);
-      const p49 = L.pickPicture(251, all1);
-      check('250 枚そろっていれば 251 面は くり返し（9 枚目・反転）', p49.id === PO[8].id && p49.mirror === true && p49.repeat === true, p49);
+      check('1〜250 面は PICTURE_ORDER の順・ずかんに関係なく同じ・反転なし', same.filter((lv) => lv <= 250).length === 0, same.filter((lv) => lv <= 250));
+      check('251〜350 面も PICTURE_ORDER の順・ずかんに関係なく同じ・反転なし（ずかんが全部 1 回でもくり返しにならない）', same.filter((lv) => lv > 250).length === 0, same.filter((lv) => lv > 250));
+      const p251 = L.pickPicture(251, all1), p350 = L.pickPicture(350, all1);
+      check('250 枚そろっていても 251 面は くり返しでない（251 枚目の絵・反転なし）・350 面は 350 枚目', p251.id === PO[250].id && p251.mirror === false && p251.repeat === false && p350.id === PO[349].id && p350.repeat === false, { p251, p350 });
+      const p49 = L.pickPicture(351, all1);
+      check('350 枚そろっていれば 351 面は くり返し（9 枚目・反転）', p49.id === PO[8].id && p49.mirror === true && p49.repeat === true, p49);
       const g = Object.fromEntries(PO.map((p) => [p.id, 2]));
       g[PO[20].id] = 1; g[PO[30].id] = 1;
-      const pm = L.pickPicture(260, L.validateBook(J({ v: 1, got: g })));
+      const pm = L.pickPicture(360, L.validateBook(J({ v: 1, got: g })));
       check('くり返しは回数の一番少ない絵（同じなら並びの前）', pm.id === PO[20].id && pm.repeat === true, pm);
       const g2 = Object.fromEntries(PO.map((p) => [p.id, 3]));
       g2[PO[3].id] = 1;   // 4 枚目（9 枚目より前）は くり返しに入らない
-      // 絵を描き直して id が替わった人（ずかんに新しい絵が 0 回）：3〜250 枚目の 0 回の絵を、反転せずに先に出す（計画書 amai-redraw.md §8.2）
+      // 絵を描き直して id が替わった人（ずかんに新しい絵が 0 回）：3〜350 枚目の 0 回の絵を、反転せずに先に出す（計画書 amai-redraw.md §8.2）
       const g0 = Object.fromEntries(PO.map((p) => [p.id, 2]));
       g0[PO[1].id] = 0; g0[PO[5].id] = 0; g0[PO[30].id] = 0;   // 2 枚目（やさしい面だけの絵）は先に出さない
-      const p0 = L.pickPicture(255, L.validateBook(J({ v: 1, got: g0 })));
+      const p0 = L.pickPicture(355, L.validateBook(J({ v: 1, got: g0 })));
       check('ずかんに 0 回の絵（3 枚目から）があれば、その一番前を反転せずに先に出す（くり返しでない）', p0.id === PO[5].id && p0.mirror === false && p0.repeat === false, p0);
-      check('9 枚目より前の絵は くり返しに入らない', L.pickPicture(270, L.validateBook(J({ v: 1, got: g2 }))).id === PO[8].id, L.pickPicture(270, L.validateBook(J({ v: 1, got: g2 }))));
-      check('壊れた book・文字の book でも例外を出さない', (() => { try { return [null, '{', 5, { got: null }, { got: { ringo: 'x' } }, J({ v: 1, got: g })].every((b) => PO.some((p) => p.id === L.pickPicture(280, b).id)); } catch (e) { return false; } })(), null);
-      check('文字の book（保存の生の値）も読める', L.pickPicture(260, J({ v: 1, got: g })).id === PO[20].id, null);
-      // 251 枚目を足す（テストの中で足して、元に戻す）
+      check('9 枚目より前の絵は くり返しに入らない', L.pickPicture(370, L.validateBook(J({ v: 1, got: g2 }))).id === PO[8].id, L.pickPicture(370, L.validateBook(J({ v: 1, got: g2 }))));
+      check('壊れた book・文字の book でも例外を出さない', (() => { try { return [null, '{', 5, { got: null }, { got: { ringo: 'x' } }, J({ v: 1, got: g })].every((b) => PO.some((p) => p.id === L.pickPicture(380, b).id)); } catch (e) { return false; } })(), null);
+      check('文字の book（保存の生の値）も読める', L.pickPicture(360, J({ v: 1, got: g })).id === PO[20].id, null);
+      // 351 枚目を足す（テストの中で足して、元に戻す）
       const extra = Object.freeze({ id: 'tesutoe', tier: 'M' });
       PO.push(extra);
       try {
-        const p = L.pickPicture(251, all1);
-        check('足した 251 枚目がずかんに無ければ、くり返しより先（反転なし・くり返しでない）', p.id === 'tesutoe' && p.mirror === false && p.repeat === false, p);
+        const p = L.pickPicture(351, all1);
+        check('足した 351 枚目がずかんに無ければ、くり返しより先（反転なし・くり返しでない）', p.id === 'tesutoe' && p.mirror === false && p.repeat === false, p);
         const g3 = { ...Object.fromEntries(PO.map((q) => [q.id, 1])) };
-        const p2 = L.pickPicture(251, L.validateBook(J({ v: 1, got: g3 })));
+        const p2 = L.pickPicture(351, L.validateBook(J({ v: 1, got: g3 })));
         check('足した絵もずかんにあれば くり返し（9 枚目から）', p2.repeat === true && p2.id === PO[8].id, p2);
-        check('1〜250 面は足しても同じ', L.pickPicture(250, null).id === PO[249].id, null);
+        check('1〜250 面・251〜350 面は足しても同じ', L.pickPicture(250, null).id === PO[249].id && L.pickPicture(350, null).id === PO[349].id, null);
       } finally { PO.pop(); }
-      check('足した絵を戻した', PO.length === 250, PO.length);
+      check('足した絵を戻した', PO.length === 350, PO.length);
       await withPictures(L, () => {
         // くり返しの面は左右反転（cells が反転した絵）
-        const pk = L.pickPicture(251, all1);
-        const c = L.createLevel(251, pk);
+        const pk = L.pickPicture(351, all1);
+        const c = L.createLevel(351, pk);
         const pic = L.pictureById(pk.id, false);
         const mirrored = [];
         for (let y = 0; y < pic.H; y++) for (let x = 0; x < pic.W; x++) mirrored.push(pic.cells[y * pic.W + (pic.W - 1 - x)]);
@@ -812,7 +822,7 @@ export const tests = [
         check('くり返しの面は仕掛けが +1（params）', c.info.params.lids === L.TIERS[c.info.params.tier].lids + 1 && c.info.params.ices === L.TIERS[c.info.params.tier].ices + 1, c.info.params);
         // ずかんが変わっても、同じ level と pick なら同じ面
         const fixed = { id: PO[15].id, mirror: true, repeat: true };
-        check('同じ level と pick の createLevel は、ずかんが変わっても同じ面', J(L.createLevel(252, fixed)) === J(L.createLevel(252, fixed)), null);
+        check('同じ level と pick の createLevel は、ずかんが変わっても同じ面', J(L.createLevel(352, fixed)) === J(L.createLevel(352, fixed)), null);
       });
     },
   },
@@ -950,7 +960,7 @@ export const tests = [
       // 並べ替える前の 250 枚の並び（1〜200 面は v77 まで（PICTURE_ORDER は v76 と同じ）の PICTURE_ORDER。2026-11-10 に段の中で並べ替えた。docs/plans/amai-parts/order-before.txt）。
       // 49〜100 面・101〜150 面・151〜200 面を足す前の人の確かめは、そのころの並び（OB）で ずかん を作る
       const OB = fs.readFileSync(path.join(root, 'docs/plans/amai-parts/order-before.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(' ')[2]);
-      // ずかんに 0 回の絵のうち、PICTURE_ORDER の 3 枚目から一番前（251 面から反転せずに先に出る絵。§2.7）
+      // ずかんに 0 回の絵のうち、PICTURE_ORDER の 3 枚目から一番前（351 面から反転せずに先に出る絵。§2.7）
       const firstUnseen = (book) => { const g = JSON.parse(book).got; for (let i = 2; i < PO.length; i++) if (!(g[PO[i].id] > 0)) return PO[i].id; return null; };
       const OLD = ['sakura', 'ichigo', 'kinoko', 'hiyoko', 'nekonokao', 'basu', 'kumatofuusen', 'kanransha'];
       check('古い id は PICTURE_ORDER に無い', OLD.every((id) => !PO.some((p) => p.id === id)), null);
@@ -975,13 +985,13 @@ export const tests = [
         const pk = L.pickPicture(5, L.validateBook(J({ v: 1, got: { kinoko: 3 } })));
         check('pickPicture：古い id がずかんにあっても 5 面は新しい絵', pk.id === PO[4].id && pk.mirror === false && pk.repeat === false, pk);
       });
-      // 251 面から：古い id だけのずかん（描き直す前にくり返しまで進んだ人）なら、新しい絵を 3 枚目から順に、反転せずに出す（古い id は数えない。§2.7・計画書 amai-redraw.md §8.2）
+      // 351 面から：古い id だけのずかん（描き直す前にくり返しまで進んだ人）なら、新しい絵を 3 枚目から順に、反転せずに出す（古い id は数えない。§2.7・計画書 amai-redraw.md §8.2。くり返しは 2026-12-07 から 351 面）
       const oldBook = J({ v: 1, got: Object.fromEntries(OLD.map((id) => [id, 5])) });
-      const p49 = L.pickPicture(251, oldBook);
-      check('251 面から：古い id だけのずかんなら、新しい 3 枚目の絵を反転せずに出す（くり返しでない）', p49.id === PO[2].id && p49.repeat === false && p49.mirror === false, p49);
+      const p49 = L.pickPicture(351, oldBook);
+      check('351 面から：古い id だけのずかんなら、新しい 3 枚目の絵を反転せずに出す（くり返しでない）', p49.id === PO[2].id && p49.repeat === false && p49.mirror === false, p49);
       const ob2 = L.addToBook(L.addToBook(oldBook, PO[2].id), PO[3].id);
-      const p50 = L.pickPicture(252, ob2);
-      check('251 面から：新しい絵を見たら、次の 0 回の新しい絵（5 枚目）', p50.id === PO[4].id && p50.repeat === false && p50.mirror === false, p50);
+      const p50 = L.pickPicture(352, ob2);
+      check('351 面から：新しい絵を見たら、次の 0 回の新しい絵（5 枚目）', p50.id === PO[4].id && p50.repeat === false && p50.mirror === false, p50);
       // ずかん（amai.book）：古い id は消さずに残すが、数えない
       const raw = J({ v: 1, got: { ringo: 2, sakura: 4, kinoko: 9, [PO[2].id]: 1, kanransha: 1 } });
       const vb = L.validateBook(raw);
@@ -1014,8 +1024,8 @@ export const tests = [
       const n56 = L.pickPicture(56, book48);
       check('その人の次の面（56 面）は足した 56 枚目の絵（反転しない・くり返しでない）', n56.id === PO[55].id && n56.mirror === false && n56.repeat === false, n56);
       const b48b = L.addToBook(book48, PO[55].id);
-      const n101 = L.pickPicture(251, b48b);
-      check('251 面からは、飛ばした足した絵（そのころの 49 枚目〜）を反転せずに先に出す', n101.id === firstUnseen(b48b) && OB.indexOf(n101.id) >= 48 && n101.mirror === false && n101.repeat === false, n101);
+      const n101 = L.pickPicture(351, b48b);
+      check('351 面からは、飛ばした足した絵（そのころの 49 枚目〜）を反転せずに先に出す', n101.id === firstUnseen(b48b) && OB.indexOf(n101.id) >= 48 && n101.mirror === false && n101.repeat === false, n101);
       check('bookCount：1〜48 枚目のずかんは 48（足した絵の分は 0 のまま。消えない）', L.bookCount(book48) === 48, L.bookCount(book48));
       check('validateBest：ベスト 60 はそのまま読める', L.validateBest('60') === 60, L.validateBest('60'));
       // 101〜150 面を足す前（くり返しが 101 面からだった頃）に 101 面より先まで進んだ人（計画書 docs/plans/amai-more2.md §3。2026-11-04）
@@ -1036,8 +1046,8 @@ export const tests = [
       const n106 = L.pickPicture(106, book100);
       check('その人の次の面（106 面）は足した 106 枚目の絵（反転しない・くり返しでない）', n106.id === PO[105].id && n106.mirror === false && n106.repeat === false, n106);
       const b100b = L.addToBook(book100, PO[105].id);
-      const n151 = L.pickPicture(251, b100b);
-      check('251 面からは、飛ばした足した絵（そのころの 101 枚目〜）を反転せずに先に出す', n151.id === firstUnseen(b100b) && OB.indexOf(n151.id) >= 100 && n151.mirror === false && n151.repeat === false, n151);
+      const n151 = L.pickPicture(351, b100b);
+      check('351 面からは、飛ばした足した絵（そのころの 101 枚目〜）を反転せずに先に出す', n151.id === firstUnseen(b100b) && OB.indexOf(n151.id) >= 100 && n151.mirror === false && n151.repeat === false, n151);
       check('bookCount：1〜100 枚目のずかんは 100（足した絵の分は 0 のまま。消えない）', L.bookCount(book100) === 100, L.bookCount(book100));
       check('validateBest：ベスト 120 はそのまま読める', L.validateBest('120') === 120, L.validateBest('120'));
       // 151〜200 面を足す前（くり返しが 151 面からだった頃）に 151 面より先まで進んだ人（計画書 docs/plans/amai-parts.md。2026-11-09）
@@ -1090,8 +1100,8 @@ export const tests = [
       const n156 = L.pickPicture(156, book150);
       check('その人の次の面（156 面）は足した 156 枚目の絵（反転しない・くり返しでない）', n156.id === PO[155].id && n156.mirror === false && n156.repeat === false, n156);
       const b150b = L.addToBook(book150, PO[155].id);
-      const n201 = L.pickPicture(251, b150b);
-      check('251 面からは、飛ばした足した絵（そのころの 151 枚目〜）を反転せずに先に出す', n201.id === firstUnseen(b150b) && OB.indexOf(n201.id) >= 150 && n201.mirror === false && n201.repeat === false, n201);
+      const n201 = L.pickPicture(351, b150b);
+      check('351 面からは、飛ばした足した絵（そのころの 151 枚目〜）を反転せずに先に出す', n201.id === firstUnseen(b150b) && OB.indexOf(n201.id) >= 150 && n201.mirror === false && n201.repeat === false, n201);
       check('bookCount：1〜150 枚目のずかんは 150（足した絵の分は 0 のまま。消えない）', L.bookCount(book150) === 150, L.bookCount(book150));
       const clean150 = J({ v: 1, ids: OB.slice(0, 150) });
       check('もどしなしの印（1〜150 枚目）は消えない・足した絵には付かない', L.validateClean(clean150).ids.length === 150 && L.hasClean(clean150, OB[149]) === true && L.hasClean(clean150, OB[150]) === false, null);
@@ -1129,57 +1139,99 @@ export const tests = [
         }
         check('並べ替えと 201〜250 面を足す前の途中の保存（8・14・28・120・180 面の前の面の絵・210・220 面の新しい絵を先に・230 面のくり返し）は、目印が合い、前と同じ盤で押した手 3 つもそのまま再生できる（続きから）', bad.length === 0, bad);
       });
-      // 新しく遊ぶ面：1〜250 面は面の番号どおりの絵で、ふた・こおりは面の表（LEVELS）どおり（paramsFor を「絵の段が面の段と同じなら面の表」に変えても同じ）
+      // 新しく遊ぶ面：1〜350 面は面の番号どおりの絵で、ふた・こおりは面の表（LEVELS）どおり（paramsFor を「絵の段が面の段と同じなら面の表」に変えても同じ）
       const rowOf = (lv) => { let r = L.LEVELS[0]; for (const x of L.LEVELS) if (lv >= x.from) r = x; return r; };
       const notRow = [];
-      for (let lv = 1; lv <= 250; lv++) { const p = L.paramsFor(lv, null), r = rowOf(lv); if (p.picture !== PO[lv - 1].id || p.tier !== r.tier || p.lids !== r.lids || p.ices !== r.ices) notRow.push(lv); }
-      check('1〜250 面（面の番号どおりの絵）のふた・こおりは面の表どおり', notRow.length === 0, notRow);
+      for (let lv = 1; lv <= 350; lv++) { const p = L.paramsFor(lv, null), r = rowOf(lv); if (p.picture !== PO[lv - 1].id || p.tier !== r.tier || p.lids !== r.lids || p.ices !== r.ices) notRow.push(lv); }
+      check('1〜250 面（面の番号どおりの絵）のふた・こおりは面の表どおり', notRow.filter((lv) => lv <= 250).length === 0, notRow.filter((lv) => lv <= 250));
+      check('251〜350 面（面の番号どおりの絵）のふた・こおりは面の表どおり（XXL の続き＝ふた 4・こおり 3）', notRow.filter((lv) => lv > 250).length === 0 && rowOf(300).lids === 4 && rowOf(300).ices === 3 && rowOf(350).lids === 4 && rowOf(350).ices === 3, notRow.filter((lv) => lv > 250));
       // 151〜250 面で、新しい絵を先に見せるで選ばれた XXL でない絵は、その絵の段の値（前と同じ）
       const pL = L.paramsFor(240, { id: 'usagikouenbooru', mirror: false, repeat: false });
       check('240 面で L の絵（新しい絵を先に見せるで選ばれた）：ふた・こおりは L の段の値（2・1）', pL.tier === 'L' && pL.lids === L.TIERS.L.lids && pL.ices === L.TIERS.L.ices, pL);
-      // ずかんは 1〜200 枚目（並べ替える前の並び）。その人の 201 面より先の次の面は、今の面の絵（足した絵か、並べ替えで後ろへ動いた絵）。飛ばした足した絵は 251 面から先に
+      // ずかんは 1〜200 枚目（並べ替える前の並び）。その人の 201 面より先の次の面は、今の面の絵（足した絵か、並べ替えで後ろへ動いた絵）。飛ばした足した絵は 351 面から先に
       const book200 = J({ v: 1, got: Object.fromEntries(OB.slice(0, 200).map((id) => [id, 2])) });
       const n231 = L.pickPicture(231, book200);
       check('その人の次の面（231 面）は今の 231 枚目の絵（反転しない・くり返しでない）', n231.id === PO[230].id && n231.mirror === false && n231.repeat === false, n231);
       const b200b = L.addToBook(book200, PO[230].id);
-      const n251 = L.pickPicture(251, b200b);
-      check('251 面からは、飛ばした足した絵（2026-11-10 に足した 50 枚）を反転せずに先に出す', n251.id === firstUnseen(b200b) && OB.indexOf(n251.id) >= 200 && n251.mirror === false && n251.repeat === false, n251);
+      const n251 = L.pickPicture(351, b200b);
+      check('351 面からは、飛ばした足した絵（2026-11-10 に足した 50 枚）を反転せずに先に出す', n251.id === firstUnseen(b200b) && OB.indexOf(n251.id) >= 200 && n251.mirror === false && n251.repeat === false, n251);
       check('bookCount：1〜200 枚目のずかんは 200（並べ替えても id なので消えない）', L.bookCount(book200) === 200, L.bookCount(book200));
       const clean200 = J({ v: 1, ids: OB.slice(0, 200) });
       check('もどしなしの印（1〜200 枚目）は並べ替えても消えない・足した絵には付かない', L.validateClean(clean200).ids.length === 200 && OB.slice(0, 200).every((id) => L.hasClean(clean200, id)) && L.hasClean(clean200, OB[200]) === false, null);
       check('validateBest：ベスト 230 はそのまま読める', L.validateBest('230') === 230, L.validateBest('230'));
+
+      // ---- 251〜350 面を足す前（v89。くり返しが 251 面からだった頃）に 251 面より先まで進んだ人（計画書 amai-more3.md §3.2。2026-12-07） ----
+      // 見本は tests/ref/amai-1-250-v89.json の samples（255 面くり返し・299 面の まだ見ていない絵・320 面くり返し・349 面くり返し）。
+      // 途中の保存の絵（pick）のまま、前と同じ盤（FNV）で、押した手もそのまま再生できる。ふた・こおりは 251〜350 面の行（XXL＝4・3）か絵の段の値で前と同じ
+      const REF = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../ref/amai-1-250-v89.json'), 'utf8'));
+      const fnvS = (str) => { let h = 0x811c9dc5; const b = Buffer.from(str, 'utf8'); for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; } return (h >>> 0).toString(16).padStart(8, '0'); };
+      const boardOf = (st) => fnvS(J({ W: st.W, H: st.H, cells: st.cells, cols: st.cols, slots: st.slots, total: st.total, left: st.left, level: st.level, picture: st.picture, mirror: st.mirror, repeat: st.repeat }));
+      await withPictures(L, (kind) => {
+        const bad = [];
+        for (const sm of REF.samples) {
+          try {
+            const c = L.createLevel(sm.level, sm.pick);
+            let st = c.state; const presses = [];
+            for (const col of c.info.solution.slice(0, 3)) { st = settle(L, st); presses.push([st.t, col]); st = L.press(st, col).state; }
+            const sv = L.validateSave(L.makeSave(sm.level, sm.pick, presses, st.t));
+            const r = sv && L.replay(sm.level, sv.pick, sv.presses, sv.t);
+            const p = L.paramsFor(sm.level, sm.pick);
+            // 盤の目印は本物の絵のときだけ比べる（仮の絵では比べられない）
+            const same = kind !== '本物' || (boardOf(c.state) === sm.normal.board && J(p) === J(sm.params) && L.pictureSig(sm.pick) === sm.picSig);
+            const ok = !!sv && sv.level === sm.level && sv.pick.id === sm.pick.id && sv.pick.mirror === sm.pick.mirror && sv.pick.repeat === sm.pick.repeat && (kind !== '本物' || L.saveFits(sv) === true) && !!r && r.ok === true && r.applied === presses.length && c.state.level === sm.level && c.state.picture === sm.pick.id && c.info.fallback !== 2 && same;
+            if (!ok) bad.push({ name: sm.name, level: sm.level, fits: sv && L.saveFits(sv), replay: r && r.ok, applied: r && r.applied, board: boardOf(c.state), want: sm.normal.board });
+          } catch (e) { bad.push({ name: sm.name, e: String(e) }); }
+        }
+        check('v89 の 251 面より先の途中の保存（255 面くり返し・299 面の まだ見ていない絵・320 面くり返し・349 面くり返し）は、目印が合い、前と同じ盤（G0 の表の FNV）で押した手 3 つもそのまま再生できる（続きから）', bad.length === 0 && REF.samples.length === 4, bad);
+      });
+      // その人が クリアした次の面（351 面より前）は、新しい絵（その面の番号の絵・反転なし）。ずかんは全部 1 回（v89 の 250 枚そろった人）でも くり返しにならない
+      const v89All = J({ v: 1, got: Object.fromEntries(PO.slice(0, 250).map((q) => [q.id, 3])) });
+      const nx = [256, 300, 321, 350].map((lv) => [lv, L.pickPicture(lv, v89All)]);
+      check('v89 の人（250 枚そろい）が 255・299・320・349 面をクリアした次の面（256・300・321・350 面）は、その面の番号の新しい絵（反転なし・くり返しでない）', nx.every(([lv, pk]) => pk.id === PO[lv - 1].id && pk.mirror === false && pk.repeat === false), nx);
+      // 351 面より先の人（ベスト 360）：次の 361 面から、足した 100 枚が反転せずに 1 枚ずつ先に出て、そのあと くり返しに戻る
+      const pf = L.pickPicture(361, v89All);
+      check('v89 でベスト 360 の人（ずかんは前の 250 枚）の 361 面は、足した絵の一番前（251 枚目）を反転せずに先に出す', pf.id === PO[250].id && pf.mirror === false && pf.repeat === false, pf);
+      const v89Plus = J({ v: 1, got: Object.fromEntries(PO.slice(0, 251).map((q) => [q.id, 1])) });
+      check('その次は 252 枚目の絵・全部 350 枚そろえたら くり返し（9 枚目・反転）', L.pickPicture(362, v89Plus).id === PO[251].id && L.pickPicture(362, v89Plus).repeat === false && L.pickPicture(351, L.validateBook(J({ v: 1, got: Object.fromEntries(PO.map((q) => [q.id, 1])) }))).repeat === true, null);
+      // ベスト 280・320・360（v89 の保存）は読めて、面えらびの一覧は 350 面まで（ベスト 360 でも「つづき」は 361 面）
+      check('validateBest：ベスト 280・320・360 はそのまま読める', L.validateBest('280') === 280 && L.validateBest('320') === 320 && L.validateBest('360') === 360, null);
+      check('ベスト 280・320・360 の面えらび：一覧は 350 面・つづきは 360 のときだけ 361 面', J(L.levelChoices('280')) === J({ top: 281, list: 350, open: 281, more: 0 }) && J(L.levelChoices('320')) === J({ top: 321, list: 350, open: 321, more: 0 }) && J(L.levelChoices('360')) === J({ top: 361, list: 350, open: 350, more: 361 }), [L.levelChoices('280'), L.levelChoices('320'), L.levelChoices('360')]);
     },
   },
   {
-    id: 'AL18', tier: 'smoke', node: true, title: 'あまいものあつめ：面えらびの範囲 levelChoices・canSelect（1〜ベスト＋1 面。一覧は 1〜250 面、ベスト＋1 が 251 面より先なら「つづき」を 1 つ。壊れたベストは 0 として 1 面だけ。16 桁で上限を超えない。例外を出さない）',
+    id: 'AL18', tier: 'smoke', node: true, title: 'あまいものあつめ：面えらびの範囲 levelChoices・canSelect（1〜ベスト＋1 面。一覧は 1〜350 面、ベスト＋1 が 351 面より先なら「つづき」を 1 つ。壊れたベストは 0 として 1 面だけ。16 桁で上限を超えない。例外を出さない）',
     async run({ check, root }) {
       const L = load(root);
       const M = Number.MAX_SAFE_INTEGER;
       const eq = (best, want) => { const r = L.levelChoices(best); return J(r) === J(want) ? true : r; };
-      for (const [best, want] of [[0, { top: 1, list: 250, open: 1, more: 0 }], ['5', { top: 6, list: 250, open: 6, more: 0 }], [5, { top: 6, list: 250, open: 6, more: 0 }], [100, { top: 101, list: 250, open: 101, more: 0 }], [150, { top: 151, list: 250, open: 151, more: 0 }], [200, { top: 201, list: 250, open: 201, more: 0 }], [249, { top: 250, list: 250, open: 250, more: 0 }], ['250', { top: 251, list: 250, open: 250, more: 251 }], [300, { top: 301, list: 250, open: 250, more: 301 }], [M - 1, { top: M, list: 250, open: 250, more: M }], [M, { top: M, list: 250, open: 250, more: M }]]) {
+      for (const [best, want] of [[0, { top: 1, list: 350, open: 1, more: 0 }], ['5', { top: 6, list: 350, open: 6, more: 0 }], [5, { top: 6, list: 350, open: 6, more: 0 }], [100, { top: 101, list: 350, open: 101, more: 0 }], [150, { top: 151, list: 350, open: 151, more: 0 }], [200, { top: 201, list: 350, open: 201, more: 0 }], [249, { top: 250, list: 350, open: 250, more: 0 }],
+        // 250・251〜350 面（2026-12-07。一覧が 350 面まで伸びた。251 面から後ろも絵が 1 枚ずつ決まった面で、一覧に並ぶ）
+        ['250', { top: 251, list: 350, open: 251, more: 0 }], [280, { top: 281, list: 350, open: 281, more: 0 }], [300, { top: 301, list: 350, open: 301, more: 0 }], [320, { top: 321, list: 350, open: 321, more: 0 }], [349, { top: 350, list: 350, open: 350, more: 0 }],
+        ['350', { top: 351, list: 350, open: 350, more: 351 }], [360, { top: 361, list: 350, open: 350, more: 361 }], [M - 1, { top: M, list: 350, open: 350, more: M }], [M, { top: M, list: 350, open: 350, more: M }]]) {
         const r = eq(best, want);
         check(`levelChoices(${J(best)}) → ${J(want)}`, r === true, r);
       }
       const bads = [null, undefined, '', 'abc', '-1', -1, '1.5', 1.5, '{', NaN, Infinity, {}, [], '9'.repeat(30)];
-      check('壊れたベストは 0 として扱う（1 面だけ）・例外を出さない', bads.every((b) => { try { return J(L.levelChoices(b)) === J({ top: 1, list: 250, open: 1, more: 0 }); } catch (e) { return false; } }), bads.map((b) => { try { return L.levelChoices(b); } catch (e) { return String(e); } }));
+      check('壊れたベストは 0 として扱う（1 面だけ）・例外を出さない', bads.every((b) => { try { return J(L.levelChoices(b)) === J({ top: 1, list: 350, open: 1, more: 0 }); } catch (e) { return false; } }), bads.map((b) => { try { return L.levelChoices(b); } catch (e) { return String(e); } }));
       check('canSelect：ベスト 5 なら 1〜6 面だけ', [1, 2, 6].every((n) => L.canSelect(5, n) === true) && [0, 7, 100, -1, 1.5, '3', null, NaN].every((n) => L.canSelect(5, n) === false), null);
       check('canSelect：ベスト 150 なら 151 面まで・152 面は選べない', L.canSelect(150, 151) === true && L.canSelect(150, 100) === true && L.canSelect(150, 152) === false, null);
       check('canSelect：ベスト 200 なら 201 面まで・202 面は選べない', L.canSelect(200, 201) === true && L.canSelect(200, 150) === true && L.canSelect(200, 202) === false, null);
       check('canSelect：ベスト 250 なら 251 面まで・252 面は選べない', L.canSelect(250, 251) === true && L.canSelect(250, 230) === true && L.canSelect(250, 252) === false, null);
+      check('canSelect：ベスト 280 なら 281 面まで・282 面は選べない・ベスト 350 なら 351 面まで・352 面は選べない', L.canSelect(280, 281) === true && L.canSelect(280, 282) === false && L.canSelect(350, 351) === true && L.canSelect(350, 300) === true && L.canSelect(350, 352) === false, null);
       check('canSelect：壊れたベストでも 1 面は選べ、2 面は選べない', L.canSelect('x', 1) === true && L.canSelect('x', 2) === false && L.canSelect(undefined, 1) === true, null);
       check('canSelect：16 桁の上限の面', L.canSelect(M, M) === true && L.canSelect(M - 1, M) === true && L.canSelect(M - 2, M) === false, null);
     },
   },
   // ---------- ちょうせんモード（2026-11-05。計画書 docs/plans/amai-challenge.md §1・契約 §2.9） ----------
   {
-    id: 'AL19', tier: 'smoke', node: true, title: 'あまいものあつめ：ちょうせん（わく 2 つ）の面：CHAL_SLOTS 2・CHAL_UNDO は無い（2026-11-10 に 1手もどすの回数の制限をやめた）・createLevel(n, pick, { challenge: true }) はわく 2 つで、解を画面と同じ press・step で再生すると won（1・2・3・5・13・25・37・48・77・100・150 面）・決定的・ふつうの面は変わらない（わく 3・同じ面）・replay も challenge でわく 2・amai.gold の検査（validateGold・addGold・hasGold）',
+    id: 'AL19', tier: 'smoke', node: true, title: 'あまいものあつめ：ちょうせん（わく 2 つ）の面：CHAL_SLOTS 2・CHAL_UNDO は無い（2026-11-10 に 1手もどすの回数の制限をやめた）・createLevel(n, pick, { challenge: true }) はわく 2 つで、解を画面と同じ press・step で再生すると won（1・2・3・5・13・25・37・48・77・100・150・251・300・301・350 面）・決定的・ふつうの面は変わらない（わく 3・同じ面）・replay も challenge でわく 2・amai.gold の検査（validateGold・addGold・hasGold）',
     async run({ check, root }) {
       const L = load(root);
       check('CHAL_SLOTS は 2・CHAL_UNDO は無い（2026-11-10 から何回でも）・SLOTS は 3・SAVE_KEY_GOLD は amai.gold', L.CHAL_SLOTS === 2 && L.CHAL_UNDO === undefined && L.SLOTS === 3 && L.SAVE_KEY_GOLD === 'amai.gold', { CHAL_SLOTS: L.CHAL_SLOTS, CHAL_UNDO: L.CHAL_UNDO, SLOTS: L.SLOTS, KEY: L.SAVE_KEY_GOLD });
       await withPictures(L, (kind) => {
         check(`絵：${kind}`, true, null);
         const bad = [];
-        for (const lv of [1, 2, 3, 5, 13, 25, 37, 48, 77, 100, 150]) {
+        for (const lv of [1, 2, 3, 5, 13, 25, 37, 48, 77, 100, 150, 251, 300, 301, 350]) {   // 251〜350 面も ちょうせんできる（2026-12-07。計画書 amai-more3.md §2.4）
           const c = L.createLevel(lv, null, { challenge: true });
           const n = L.createLevel(lv, null);
           const pl = playSolution(L, c);
@@ -1224,7 +1276,7 @@ export const tests = [
     },
   },
   {
-    id: 'AL20', tier: 'full', flaky: { why: 'Node で 1 面の生成の時間を測る', checks: /^ちょうせんの 1 面の生成/ }, node: true, solo: true, title: 'あまいものあつめ：ちょうせん（わく 2 つ）の 1〜250 面がすべて ふつうの作り（予備 1・2 に落ちない）で、解を再生して won。1 面の生成は 150ms 以内（iPhone SE で重すぎない目安）。ふつうの 1〜150 面はちょうせんを足しても同じ面',
+    id: 'AL20', tier: 'full', flaky: { why: 'Node で 1 面の生成の時間を測る', checks: /^ちょうせんの 1 面の生成/ }, node: true, solo: true, title: 'あまいものあつめ：ちょうせん（わく 2 つ）の 1〜350 面がすべて ふつうの作り（予備 1・2 に落ちない）で、解を再生して won。1 面の生成は 150ms 以内（iPhone SE で重すぎない目安）。ふつうの 1〜150 面はちょうせんを足しても同じ面',
     async run({ check, root }) {
       const L = load(root);
       await withPictures(L, (kind) => {
@@ -1244,7 +1296,7 @@ export const tests = [
         }
         const ms = per.map((x) => x.ms).sort((a, b) => a - b);
         const worst = per.reduce((m, x) => (x.ms > m.ms ? x : m), per[0]);
-        check(`ちょうせんの 1〜250 面がすべて ふつうの作り（予備に落ちない）でわく 2 つで won（箱の並びが ふつうと同じ面 ${same}）`, bad.length === 0, bad);
+        check(`ちょうせんの 1〜350 面がすべて ふつうの作り（予備に落ちない）でわく 2 つで won（箱の並びが ふつうと同じ面 ${same}）`, bad.length === 0, bad);
         // 実測（2026-11-05・クラウド）：最大 約 40〜60ms・中央 約 16ms。iPhone SE で重すぎない目安 150ms
         check(`ちょうせんの 1 面の生成 最大 ${worst.ms}ms（${worst.lv} 面）・中央 ${ms[Math.floor(ms.length / 2)]}ms ≦ 150ms`, worst.ms <= 150, per.filter((x) => x.ms > 60));
       });
@@ -1556,22 +1608,32 @@ export const tests = [
   },
   // ---------- 面の並べ方の決まり（2026-11-10・11。約束 §2.6・計画書 docs/plans/amai-parts.md §12〜§14） ----------
   {
-    id: 'AL25', tier: 'smoke', node: true, title: 'あまいものあつめ：面の並べ方の決まり（3 面から：となりの面に同じ行動・同じ場所・同じ動物を続けない・最後の面が 37 面以上の どの連続 4 面にも同じ行動は 1 回まで・どの連続 6 面にも同じ動物・同じ場所は 2 回まで〔36→37 面の境目を含む〕・段の並びは 4/8/12/12/214 で前と同じ形・3 面からの id はみな 動物＋場所＋行動 に読める）',
+    id: 'AL25', tier: 'smoke', node: true, title: 'あまいものあつめ：面の並べ方の決まり（3 面から：となりの面に同じ行動・同じ場所・同じ動物を続けない・最後の面が 37 面以上の どの連続 4 面にも同じ行動は 1 回まで・どの連続 6 面にも同じ動物・同じ場所は 2 回まで〔36→37 面の境目を含む〕〔250→251 面・300→301 面の境目を含む〕・段の並びは 4/8/12/12/314・3 面からの id はみな 動物＋場所＋行動 に読める・タバコを すう（tabako）はひよこだけ）',
     run({ check, root }) {
       const L = load(root);
       const PO = L.PICTURE_ORDER;
-      const AN = ['neko', 'kuma', 'usagi', 'inu', 'panda', 'pengin', 'zou', 'buta', 'kaeru'];
-      const PL = ['kouen', 'umibe', 'daidokoro', 'yukiyama', 'mori', 'hanabatake', 'machi', 'yuuenchi', 'hoshizora'];
-      const AC = ['oyatsu', 'booru', 'nemuru', 'oekaki', 'odoru', 'hon', 'utau', 'jitensha'];
+      // 2026-12-07：251〜350 面で 動物 hiyoko・kame・hitsuji／場所 hatake・suizokukan・momiji（もみじの やま）／行動 shabondama・nawatobi・taiko・tabako を足した（約束 §2.6）
+      const AN = ['neko', 'kuma', 'usagi', 'inu', 'panda', 'pengin', 'zou', 'buta', 'kaeru', 'hiyoko', 'kame', 'hitsuji'];
+      const PL = ['kouen', 'umibe', 'daidokoro', 'yukiyama', 'mori', 'hanabatake', 'machi', 'yuuenchi', 'hoshizora', 'hatake', 'suizokukan', 'momiji'];
+      const AC = ['oyatsu', 'booru', 'nemuru', 'oekaki', 'odoru', 'hon', 'utau', 'jitensha', 'shabondama', 'nawatobi', 'taiko', 'tabako'];
       const parse = (id) => { for (const a of AN) for (const p of PL) if (id.startsWith(a + p) && AC.includes(id.slice(a.length + p.length))) return { a, p, c: id.slice(a.length + p.length) }; return null; };
       const N = Math.min(PO.length, L.BASE_PICTURES);
       const q = PO.slice(0, N).map((x) => parse(x.id));
       const unread = PO.slice(2, N).filter((x, i) => !q[i + 2]).map((x) => x.id);
-      check(`3〜${N} 面の id がみな 動物＋場所＋行動 に読める`, N === 250 && unread.length === 0, unread);
+      check(`3〜${N} 面の id がみな 動物＋場所＋行動 に読める`, N === 350 && unread.length === 0, unread);
       if (unread.length) return;
       const tiers = PO.slice(0, N).map((x) => x.tier).join(',');
-      const want = [...Array(4).fill('S'), ...Array(8).fill('M'), ...Array(12).fill('L'), ...Array(12).fill('XL'), ...Array(214).fill('XXL')].join(',');
-      check('段の並びは 1〜4 S・5〜12 M・13〜24 L・25〜36 XL・37〜250 XXL（前と同じ形。並べ替えは段の中だけ）・1・2 面は ringo・sakuranbo', tiers === want && PO[0].id === 'ringo' && PO[1].id === 'sakuranbo', tiers);
+      const want250 = [...Array(4).fill('S'), ...Array(8).fill('M'), ...Array(12).fill('L'), ...Array(12).fill('XL'), ...Array(214).fill('XXL')].join(',');
+      const want = [want250, ...Array(100).fill('XXL')].join(',');
+      check('段の並びは 1〜4 S・5〜12 M・13〜24 L・25〜36 XL・37〜350 XXL（1〜250 面は前と同じ形。並べ替えは段の中だけ）・1・2 面は ringo・sakuranbo', tiers === want && tiers.startsWith(want250) && PO[0].id === 'ringo' && PO[1].id === 'sakuranbo', tiers);
+      // タバコを すう（2026-12-07。ユーザー「ひよこのみタバコを吸ってもよいことにします」）：tabako はひよこだけ・251〜350 面にだけ出る（1〜250 面には無い）
+      const tabako = q.map((x, i) => ({ x, lv: i + 1 })).filter((o) => o.x && o.x.c === 'tabako');
+      check(`タバコを すう（tabako）はひよこだけ（${tabako.length} 面。ひよこ以外 ${tabako.filter((o) => o.x.a !== 'hiyoko').length}）・251〜350 面にだけ出る`, tabako.length >= 1 && tabako.every((o) => o.x.a === 'hiyoko' && o.lv >= 251 && o.lv <= 350), tabako.map((o) => `${o.lv}面 ${PO[o.lv - 1].id}`));
+      check('id に tabako をふくむ絵は PICTURE_ORDER 全体でひよこだけ（hiyoko で始まる）', PO.filter((x) => /tabako/.test(x.id)).every((x) => x.id.startsWith('hiyoko')), PO.filter((x) => /tabako/.test(x.id) && !x.id.startsWith('hiyoko')).map((x) => x.id));
+      check('足した動物（hiyoko・kame・hitsuji）・場所（hatake・suizokukan・momiji）・行動（shabondama・nawatobi・taiko・tabako）は 251〜350 面にだけ出る（1〜250 面には無い）',
+        ['hiyoko', 'kame', 'hitsuji'].every((a) => !q.slice(0, 250).some((x) => x && x.a === a) && q.slice(250).some((x) => x.a === a))
+        && ['hatake', 'suizokukan', 'momiji'].every((p) => !q.slice(0, 250).some((x) => x && x.p === p) && q.slice(250).some((x) => x.p === p))
+        && ['shabondama', 'nawatobi', 'taiko', 'tabako'].every((c) => !q.slice(0, 250).some((x) => x && x.c === c) && q.slice(250).some((x) => x.c === c)), null);
       const act = [], place = [], animal = [];
       for (let i = 2; i + 1 < N; i++) {
         if (q[i].c === q[i + 1].c) act.push(i + 1);
@@ -1603,11 +1665,29 @@ export const tests = [
       }
       check(`37 面から（36→37 面の境目を含む）どの連続 6 面にも同じ動物は 2 回まで（${six.a.length} か所）`, six.a.length === 0, six.a.slice(0, 10));
       check(`37 面から（36→37 面の境目を含む）どの連続 6 面にも同じ場所は 2 回まで（${six.p.length} か所）`, six.p.length === 0, six.p.slice(0, 10));
+      // 250→251 面・300→301 面の境目（2026-12-07。計画書 amai-more3.md §2.4）：境目をまたぐ窓にも、となり・間 3 面・6 面に 2 回の決まりを守る
+      // （250→251 は 1〜250 面の並びと 251 面からの並びの境目。300→301 は pictures-g.js と pictures-h.js の境目だが、並び方には関係しない）
+      for (const [a, b] of [[250, 251], [300, 301]]) {
+        const lo = a - 1, hi = b - 1;   // 0 始まりの a 面・b 面
+        const near = [];
+        for (let i = lo; i <= hi - 1; i++) for (const k of ['a', 'p', 'c']) if (q[i][k] === q[i + 1][k]) near.push(`${i + 1}・${i + 2} 面 ${k} ${q[i][k]}`);
+        const win4 = [], win6 = [];
+        for (let e = hi; e <= hi + 2; e++) {   // 4 面の窓：最後の面が b〜b+2 面の窓はすべて a・b をまたぐか、またぐ手前まで
+          const w = q.slice(e - 3, e + 1).map((x) => x.c);
+          if (new Set(w).size !== w.length) win4.push(`${e - 2}〜${e + 1} 面 ${w.join(' ')}`);
+        }
+        for (let e = hi; e <= hi + 4; e++) for (const k of ['a', 'p']) {
+          const cnt = {};
+          for (const x of q.slice(e - 5, e + 1)) cnt[x[k]] = (cnt[x[k]] || 0) + 1;
+          if (Object.values(cnt).some((n) => n > 2)) win6.push(`${e - 4}〜${e + 1} 面 ${k}`);
+        }
+        check(`${a}→${b} 面の境目：となりに同じ動物・場所・行動なし（${near.length}）・連続 4 面に同じ行動なし（${win4.length}）・連続 6 面に同じ動物・場所は 2 回まで（${win6.length}）`, near.length === 0 && win4.length === 0 && win6.length === 0, { near, win4, win6 });
+      }
     },
   },
   // ---------- ちょうせんの途中の保存（2026-11-22。約束 §0.12・§4.2・計画書 docs/plans/amai-chal-save.md） ----------
   {
-    id: 'AL26', tier: 'smoke', node: true, title: 'あまいものあつめ：ちょうせんの途中の保存（amai.chal）：makeChal は amai.save と同じ形に used（もどした印）を足し、validateChal が読む（往復で同じ）。used が true／false でない・面が 1・2 面や 251 面より先・反転・くり返し・amai.save の検査に通らない値（壊れた JSON・v ちがい・手の逆順など）は null・例外なし。目印（picSig）は saveFits で確かめられ、絵が変わると false。押した手は ちょうせんの面（わく 2 つ）で replay できる',
+    id: 'AL26', tier: 'smoke', node: true, title: 'あまいものあつめ：ちょうせんの途中の保存（amai.chal）：makeChal は amai.save と同じ形に used（もどした印）を足し、validateChal が読む（往復で同じ）。used が true／false でない・面が 1・2 面や 351 面より先・反転・くり返し・amai.save の検査に通らない値（壊れた JSON・v ちがい・手の逆順など）は null・例外なし。目印（picSig）は saveFits で確かめられ、絵が変わると false。押した手は ちょうせんの面（わく 2 つ）で replay できる',
     async run({ check, root }) {
       const L = load(root);
       await withPictures(L, (kind) => {
@@ -1642,7 +1722,7 @@ export const tests = [
         const res = bad.map(([name, raw]) => { try { return [name, L.validateChal(raw)]; } catch (e) { return [name, 'ERR ' + e.message]; } });
         check(`③壊れた amai.chal ${bad.length} 通りは null・例外なし`, res.every(([, r]) => r === null), res.filter(([, r]) => r !== null));
         check('④文字でない（undefined・数・オブジェクト）も null', [undefined, 5, {}, good].every((x) => L.validateChal(x) === null), null);
-        check('⑤3 面と 250 面（端）は読める', !!L.validateChal(JSON.stringify({ ...good, level: 3 })) && !!L.validateChal(JSON.stringify({ ...good, level: L.BASE_PICTURES })), null);
+        check('⑤3 面・250 面・251 面・350 面（端。ちょうせんは 251〜350 面もできる）は読める・351 面は読めない', [3, 250, 251, 350].every((lv) => !!L.validateChal(JSON.stringify({ ...good, level: lv }))) && L.BASE_PICTURES === 350 && L.validateChal(JSON.stringify({ ...good, level: 351 })) === null, null);
         // 壊れた目印は読めるが合わない（ふつうの保存と同じ）
         const v6 = L.validateChal(JSON.stringify({ ...good, picSig: 'zz' }));
         check(`⑥壊れた picSig は sig ""・saveFits false（${v6 && v6.sig}）`, v6 && v6.sig === '' && L.saveFits(v6) === false, v6);
@@ -1763,6 +1843,78 @@ export const tests = [
       const oOne = O.countSearch(JSON.parse(JSON.stringify(one))), nOne = N.countSearch(one);
       check(`④ふちの角砂糖が 1 個だけの色の箱が手前なら見切らない（${N.countNoWay(one)}）・数は v86 と同じ（${oOne.result} ${oOne.n}＝今 ${nOne.result} ${nOne.n}）`, N.countNoWay(one) === false && oOne.result === 'exact' && oOne.n === 1 && nOne.result === 'exact' && nOne.n === 1, { oOne, nOne });
       check(`④手で組んだ局面：空いたわく 2 つ・ふちの色（R）の箱が列の 3 番目は見切る（${N.countNoWay(deep)}・v86 で数えると ${oDeep.result} ${oDeep.n}）、2 番目は見切らない（${N.countNoWay(near)}・v86 ${oNear.result} ${oNear.n}＝今 ${nNear.result} ${nNear.n}）`, N.countNoWay(deep) === true && oDeep.result === 'exact' && oDeep.n === 0 && N.countNoWay(near) === false && oNear.result === nNear.result && oNear.n === nNear.n, { oDeep, oNear, nNear });
+    },
+  },
+  // ---------- 1〜250 面を前の版のまま守る（2026-12-07。計画書 docs/plans/amai-more3.md §3.1。課題 AM-36） ----------
+  {
+    id: 'AL29', tier: 'smoke', node: true, title: 'あまいものあつめ：1〜250 面が v89 の表（tests/ref/amai-1-250-v89.json）と同じ：smoke＝絵の id・段・paramsFor・絵の目印（pictureSig）・絵の地図の FNV／full＝createLevel（ふつう・ちょうせん）の盤と答えの FNV・251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤',
+    run({ check, root, tier }) {
+      const L = load(root);
+      const refF = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ref/amai-1-250-v89.json');
+      const R = JSON.parse(fs.readFileSync(refF, 'utf8'));
+      const P = globalThis.AmaiPictures;
+      if (!P) throw new Error('AmaiPictures が無い（絵のファイルが読めていない）');
+      // FNV の作り方は tests/ref/make-amai-ref.mjs と同じ（あちらは読み込むと表を書き直すので、ここに写した）
+      const fnv = (str) => { let h = 0x811c9dc5; const b = Buffer.from(str, 'utf8'); for (let i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; } return (h >>> 0).toString(16).padStart(8, '0'); };
+      const rawOf = (id) => (typeof P.byId === 'function' ? P.byId(id) : P.byId[id]) || null;
+      const mapFnv = (id) => { const d = rawOf(id); return d ? fnv(J([d.id, d.name, d.season, d.map])) : null; };
+      const boardFnv = (r) => {
+        const s = r.state;
+        const board = { W: s.W, H: s.H, cells: s.cells, cols: s.cols, slots: s.slots, total: s.total, left: s.left, level: s.level, picture: s.picture, mirror: s.mirror, repeat: s.repeat };
+        return { board: fnv(J(board)), solution: fnv(J(r.info.solution)), boxes: s.cols.reduce((a, c) => a + c.length, 0), sugar: s.total, solLen: r.info.solution.length, fallback: !!r.info.fallback };
+      };
+      const make = (level, pick, challenge) => { try { return boardFnv(L.createLevel(level, pick, challenge ? { challenge: true } : undefined)); } catch (e) { return { error: String(e && e.message || e) }; } };
+      const ORDER = L.PICTURE_ORDER;
+      check('表（v89）が 250 面・見本 4 つで読めて、PICTURE_ORDER が 250 枚以上ある', R.version === 'v89' && R.levels.length === 250 && R.samples.length === 4 && ORDER.length >= 250, { v: R.version, n: R.levels.length, s: R.samples.length, po: ORDER.length });
+
+      // ---- smoke：絵の id・段・pick・paramsFor・絵の目印・絵の地図（1〜250 面。速い） ----
+      const bad = [];
+      for (const e of R.levels) {
+        const lv = e.level;
+        const pk = L.pickPicture(lv, null);
+        const got = { id: pk.id, tier: ORDER[lv - 1].tier, pick: { id: pk.id, mirror: pk.mirror, repeat: pk.repeat } };
+        const miss = [];
+        if (got.id !== e.id) miss.push('id');
+        if (got.tier !== e.tier) miss.push('tier');
+        if (J(got.pick) !== J(e.pick)) miss.push('pick');
+        if (J(L.paramsFor(lv, pk)) !== J(e.params)) miss.push('params');
+        if (L.pictureSig(pk) !== e.picSig) miss.push('picSig');
+        if (mapFnv(e.id) !== e.mapFnv) miss.push('map');
+        if (miss.length) bad.push({ lv, id: e.id, miss });
+      }
+      check(`1〜250 面の絵の id・段・pick・paramsFor・pictureSig・絵の地図の FNV が v89 の表と同じ（ちがう ${bad.length} 面）`, bad.length === 0, bad.slice(0, 10));
+      // 251〜350 面の保存の見本：保存の絵（pick）の paramsFor・目印・地図が前と同じ（盤の中身は full で確かめる）
+      const sBad = [];
+      for (const sm of R.samples) {
+        const miss = [];
+        if (J(L.paramsFor(sm.level, sm.pick)) !== J(sm.params)) miss.push('params');
+        if (L.pictureSig(sm.pick) !== sm.picSig) miss.push('picSig');
+        if (mapFnv(sm.pick.id) !== sm.mapFnv) miss.push('map');
+        if (miss.length) sBad.push({ name: sm.name, miss });
+      }
+      check(`251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の paramsFor・pictureSig・絵の地図が v89 のときと同じ（ちがう ${sBad.length}）`, sBad.length === 0, sBad);
+
+      // ---- full：盤と答え（重い。ふつう 250 面＋ちょうせん 248 面＋見本 4 つ） ----
+      if (tier !== 'full') return;
+      const nBad = [], cBad = [];
+      for (const e of R.levels) {
+        const pk = { id: e.pick.id, mirror: e.pick.mirror, repeat: e.pick.repeat };
+        const n = make(e.level, pk, false);
+        if (J(n) !== J(e.normal)) nBad.push({ lv: e.level, id: e.id, want: e.normal, got: n });
+        if (e.challenge) {
+          const c = make(e.level, pk, true);
+          if (J(c) !== J(e.challenge)) cBad.push({ lv: e.level, id: e.id, want: e.challenge, got: c });
+        }
+      }
+      check(`1〜250 面の createLevel（ふつう）の盤・答えの FNV が v89 の表と同じ（ちがう ${nBad.length} 面）`, nBad.length === 0, nBad.slice(0, 5));
+      check(`3〜250 面の createLevel（ちょうせん）の盤・答えの FNV が v89 の表と同じ（ちがう ${cBad.length} 面）`, cBad.length === 0, cBad.slice(0, 5));
+      const vBad = [];
+      for (const sm of R.samples) {
+        const n = make(sm.level, sm.pick, false), c = make(sm.level, sm.pick, true);
+        if (J(n) !== J(sm.normal)) vBad.push({ name: sm.name, kind: 'ふつう', want: sm.normal, got: n });
+        if (J(c) !== J(sm.challenge)) vBad.push({ name: sm.name, kind: 'ちょうせん', want: sm.challenge, got: c });
+      }
+      check(`251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤・答えの FNV が v89 のときと同じ（ちがう ${vBad.length}）`, vBad.length === 0, vBad);
     },
   },
 ];
