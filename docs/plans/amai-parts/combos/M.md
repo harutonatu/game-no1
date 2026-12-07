@@ -11,7 +11,7 @@
 | 277 | XXL | hitsujimomijiutau | もみじの やまで ひつじが うたう | aki | もみじの やま | ひつじ | うたう | x=30 y=46 |
 | 289 | XXL | hitsujimachiutau | まちで ひつじが うたう | "" | まち | ひつじ | うたう | x=34 y=46 ぎゃく 背景ぎゃく |
 | 344 | XXL | hitsujihatakejitensha | はたけで ひつじが じてんしゃに のる | "" | はたけ | ひつじ | じてんしゃに のる | x=30 y=46 |
-| 261 | XXL | hitsujiyuuenchijitensha | ゆうえんちで ひつじが じてんしゃに のる | "" | ゆうえんち | ひつじ | じてんしゃに のる | x=34 y=46 ぎゃく 背景ぎゃく |
+| 261 | XXL | hitsujiyuuenchijitensha | ゆうえんちで ひつじが じてんしゃに のる | "" | ゆうえんち | ひつじ | じてんしゃに のる | x=34 y=46 ぎゃく 背景ぎゃく sky=S |
 | 309 | XXL | nekosuizokukanhon | すいぞくかんで ねこが ほんを よむ | "" | すいぞくかん | ねこ | ほんを よむ | x=27 y=46 背景ぎゃく |
 | 342 | XXL | kumasuizokukanutau | すいぞくかんで くまが うたう | "" | すいぞくかん | くま | うたう | x=35 y=46 背景ぎゃく |
 | 319 | XXL | usagihatakeutau | はたけで うさぎが うたう | "" | はたけ | うさぎ | うたう | x=28 y=46 ぎゃく |
