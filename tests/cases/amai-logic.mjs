@@ -221,7 +221,7 @@ export const tests = [
     },
   },
   {
-    id: 'AL2', tier: 'smoke', node: true, title: 'あまいものあつめ：本物の絵（pictures-a.js〜pictures-f.js、250 枚以上）が §2.6 の決まりを守る・PICTURE_ORDER の id がちょうど 1 回ずつ・季節・parsePicture が決まりを破った絵で null・Date を使わない',
+    id: 'AL2', tier: 'smoke', node: true, title: 'あまいものあつめ：本物の絵（pictures-a.js〜pictures-h.js、350 枚）が §2.6 の決まりを守る・PICTURE_ORDER の id がちょうど 1 回ずつ・季節・parsePicture が決まりを破った絵で null・Date を使わない',
     run({ check, root }) {
       const L = load(root);
       // parsePicture の決まり（手作りの絵で）
