@@ -586,6 +586,26 @@ const M = [
   ['MA119 あまいものあつめ：BASE_PICTURES を 300 にする（301〜350 面がくり返しになる。見つける：AL1・AL13・AL17・AL18・AL25）', 'ルール', 'games/amai/logic.js', 'const BASE_PICTURES = 350;', 'const BASE_PICTURES = 300;'],
   ['MA120 あまいものあつめ：タバコを すう をひよこ以外にも使う（280 面を ひつじ にする。見つける：AL1・AL25）', 'ルール', 'games/amai/logic.js', '["hiyokohataketabako", "XXL"]', '["hitsujihataketabako", "XXL"]'],
   ['MA121 あまいものあつめ：250→251 面の境目で となりに同じ動物（251 面を ねこ にする。見つける：AL1・AL25）', 'ルール', 'games/amai/logic.js', '["hitsujihataketaiko", "XXL"]', '["nekohataketaiko", "XXL"]'],
+  // ---- ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §6.2。日付と仕組みを変えるので、あまいものあつめの分だけ流す）----
+  ['MA122 あまいものあつめ：けんの日を UTC で作る（日本の朝 9 時までが前の日になる。見つける：AL30・AW50）', 'データ', 'games/amai/logic.js', 'const p = { y: date.getFullYear(), mo: date.getMonth() + 1, d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };', 'const p = { y: date.getUTCFullYear(), mo: date.getUTCMonth() + 1, d: date.getUTCDate(), h: date.getUTCHours(), mi: date.getUTCMinutes() };'],
+  ['MA123 あまいものあつめ：けんの切り替わりを 0 時にする（6:30 を見ない。見つける：AL30・AW50）', 'データ', 'games/amai/logic.js', 'if (h * 60 + mi >= TICKET_HOUR * 60 + TICKET_MIN) return ymdStr(y, mo, d);', 'if (true) return ymdStr(y, mo, d);'],
+  ['MA124 あまいものあつめ：未来の day を受け付け、day を古い（未来の）まま残す（時計を戻すと、正しい日に戻しても増えない。見つける：AL30・AW50）', 'データ', 'games/amai/logic.js', 'return { n, day, added: n - n0 };', 'return { n, day: diff < 0 ? d0 : day, added: n - n0 };'],
+  ['MA125 あまいものあつめ：けんの上限を見ない（何枚でもたまる。見つける：AL30・AW50）', 'データ', 'games/amai/logic.js', 'const n = diff > 0 ? Math.min(TICKET_CAP, n0 + diff) : n0;', 'const n = diff > 0 ? n0 + diff : n0;'],
+  ['MA126 あまいものあつめ：日の差を見ず、開くたびに 1 枚足す（見つける：AL30・AW49）', 'データ', 'games/amai/logic.js', 'const n = diff > 0 ? Math.min(TICKET_CAP, n0 + diff) : n0;', 'const n = Math.min(TICKET_CAP, n0 + 1);'],
+  ['MA127 あまいものあつめ：壊れた保存で上限まで入れる（増やしすぎ。見つける：AL30・AW50）', 'データ', 'games/amai/logic.js', 'const fresh = () => ({ n: played === true ? 1 : 0, day, fixed: true });', 'const fresh = () => ({ n: TICKET_CAP, day, fixed: true });'],
+  ['MA128 あまいものあつめ：前の日を時刻の引き算（−24 時間）で作る（夏時間の日にずれる。見つける：AL30）', 'データ', 'games/amai/logic.js', 'if (d > 1) return ymdStr(y, mo, d - 1);\n    if (mo > 1) return ymdStr(y, mo - 1, monthDays(y, mo - 1));\n    return y > 1 ? ymdStr(y - 1, 12, 31) : null;', '{ const t = new Date(y, mo - 1, d, h, mi); t.setTime(t.getTime() - 86400000); return ymdStr(t.getFullYear(), t.getMonth() + 1, t.getDate()); }'],
+  ['MA129 あまいものあつめ：はじめての人に 1 枚あげる・遊んだ人を 0 枚にする（見つける：AL30・AW49）', 'データ', 'games/amai/logic.js', 'const fresh = () => ({ n: played === true ? 1 : 0, day, fixed: true });', 'const fresh = () => ({ n: played === true ? 0 : 1, day, fixed: true });'],
+  ['MA130 あまいものあつめ：表に戻ったとき けんを見直さない（6:30 をまたいで開き直さず戻っても増えない。見つける：AW50）', 'データ', 'games/amai/main.js', '      ticketNow();   // 表に戻った：けんの見直し（6:30 をまたいだ）\n', ''],
+  // MA131〜MA133 は makeHintPlan（logic.js）の中身。makeHintPlan の書き方を変えたら、置換前の文を合わせて直す（!! 置換対象なし が出たら直す）
+  ['MA131 あまいものあつめ：ヒントの手を、子の値の最大でなく いつも最初の候補にする（見つける：AL31）', 'ルール', 'games/amai/logic.js', 'let pick = order[0];', 'let pick = kids[0];'],
+  ['MA132 あまいものあつめ：同じ値のとき rescueCands の順でなく列の番号の大きい順にする（見つける：AL31）', 'ルール', 'games/amai/logic.js', /(function makeHintPlan[\s\S]*?)rescueCands\(([^)]*)\)/, '$1rescueCands($2).slice().reverse()'],
+  ['MA133 あまいものあつめ：ヒントがクリアに着いても手を続ける（見つける：AL31）', 'ルール', 'games/amai/logic.js', 'plan.push({ c: won.c, key: won.key, v: 1, x: true, d: null }); break; }', 'plan.push({ c: won.c, key: won.key, v: 1, x: true, d: null }); }'],
+  ['MA134 あまいものあつめ：ヒントを考える前に けんをへらす（予備軍・見つからないでも へる。見つける：AW51 ⑦・AW49）', 'UX', 'games/amai/main.js', '    renderTicket();\n    hintThink(guide);\n    return true;', '    guide.paid = true; payTicket();\n    renderTicket();\n    hintThink(guide);\n    return true;'],
+  ['MA135 あまいものあつめ：ヒントを使うと noUndo を false にする（花輪が付かない。見つける：AW51 ①）', 'ルール', 'games/amai/main.js', '        g.paid = true;\n      }\n      g.lit = g.cols[g.at];', '        g.paid = true; noUndo = false;\n      }\n      g.lit = g.cols[g.at];'],
+  ['MA136 あまいものあつめ：ちょうせんでヒントを使うと chalUsed を true にする（金の花輪が付かない。見つける：AW51 ⑥）', 'ルール', 'games/amai/main.js', '        g.paid = true;\n      }\n      g.lit = g.cols[g.at];', '        g.paid = true; if (chal) chalUsed = true;\n      }\n      g.lit = g.cols[g.at];'],
+  ['MA137 あまいものあつめ：ちがう箱を押したとき残りの手数をへらさない（見つける：AW51 ③④）', 'ルール', 'games/amai/main.js', '    g.left -= 1;\n    if (hit) g.at += 1;', '    if (hit) { g.left -= 1; g.at += 1; }'],
+  ['MA138 あまいものあつめ：1手もどすで残りの手数をへらす（見つける：AW51 ②）', 'ルール', 'games/amai/main.js', '    markGuide();\n    g.off = true;\n  }\n\n  // ===== 面を始める', '    markGuide();\n    g.left -= 1;\n    g.off = true;\n  }\n\n  // ===== 面を始める'],
+  ['MA139 あまいものあつめ：使うとき保存を読み直さない（タブ B が古い数で書く。見つける：AW53）', 'データ消失', 'games/amai/main.js', 'if (raw === null && ticket) t = {', 'if (ticket) t = {'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）
   ['MC1 ぼくのまち：いりぐちと つながっていなくても 育つ（connected が みちの塊が あるだけで真。見つける：CL3）', 'ルール', 'games/machi/logic.js', 'return z >= 0 && s.net.comps[z] && s.net.comps[z].entry;', 'return z >= 0 && !!s.net.comps[z];'],

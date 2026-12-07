@@ -2072,6 +2072,209 @@ export const tests = [
       check('2 つの TZ が本当にちがい、ロサンゼルスは夏時間がある（空振りしない）', offs.length === 2 && offs[0][0] !== offs[1][0] && offs[0][0] === offs[0][1] && offs[1][0] !== offs[1][1], offs);
     },
   },
+  // ---------- ヒントの手の決め方（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§6.1・約束 §1.15 H1・H2） ----------
+  {
+    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 5 手、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
+    run({ check, root }) {
+      const L = load(root);
+      if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function' || typeof L.hintCands !== 'function' || typeof L.hintBound !== 'function') throw new Error('makeHintPlan・hintSearch・hintCands・hintBound が無い（計画書 §1.2）');
+      check(`定数：HINT_STEPS 5（${L.HINT_STEPS}）・HINT_CHILD_LIMIT 200（${L.HINT_CHILD_LIMIT}）・HINT_BUDGET・HINT_DEEP_CAP・HINT_DEEP_LIMIT が正の整数・HINT_DEEP_CAP は COUNT_CAP より大きい`,
+        L.HINT_STEPS === 5 && L.HINT_CHILD_LIMIT === 200 && [L.HINT_BUDGET, L.HINT_DEEP_CAP, L.HINT_DEEP_LIMIT].every((v) => Number.isSafeInteger(v) && v > 0) && L.HINT_DEEP_CAP > L.COUNT_CAP, null);
+      const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
+      // 総当たり（AL27 と同じ別の作り。上限なし）：落ち着かせ → 押せる列を全部 → 同じ局面へ行く列は 1 つ → クリアで 1
+      const keyOf = (s) => J([s.cells, s.cols, s.slots]);
+      const bfMemo = new Map();
+      const bf = (s) => {
+        s = settle(s); if (s.won) return 1;
+        const k = keyOf(s); if (bfMemo.has(k)) return bfMemo.get(k);
+        const kids = new Set(); let t = 0;
+        for (let c = 0; c < 4; c++) { if (L.canPress(s, c) !== null) continue; const u = settle(L.press(s, c).state); const kk = keyOf(u); if (kids.has(kk)) continue; kids.add(kk); t += bf(u); }
+        bfMemo.set(k, t); return t;
+      };
+      // 子（hintCands の順・同じ局面へ行く列は 1 つ）
+      const kidsOf = (s) => { s = settle(s); const out = [], seen = new Set(); for (const c of L.hintCands(s)) { const u = settle(L.press(s, c).state); const k = L.countKey(u); if (seen.has(k)) continue; seen.add(k); out.push({ c, u, key: k, won: u.won === true }); } return out; };
+      // テストの中の正しい選び方：クリアできる子 → 総当たりの数がいちばん大きい子 → 同じなら hintCands の順
+      const refPick = (s) => {
+        const ks = kidsOf(s);
+        const w = ks.find((k) => k.won); if (w) return { k: w, ties: 0, vals: ks.map((k) => (k.won ? 'won' : bf(k.u))) };
+        const vals = ks.map((k) => bf(k.u));
+        const mx = Math.max(...vals);
+        return { k: mx >= 1 ? ks[vals.indexOf(mx)] : null, ties: vals.filter((v) => v === mx).length, vals };
+      };
+      // 案内をたどって、各手が正しい選び方と同じか
+      const follow = (s0, plan) => {
+        let s = settle(s0); const bad = []; let ties = 0, deep = 0;
+        for (let i = 0; i < plan.length; i++) {
+          const ref = refPick(s);
+          if (ref.ties >= 2) ties++;
+          if (plan[i].d !== null) deep++;
+          if (!ref.k || ref.k.c !== plan[i].c || ref.k.key !== plan[i].key) bad.push({ i, want: ref.k && ref.k.c, got: plan[i].c, vals: ref.vals, d: plan[i].d });
+          s = settle(L.press(s, plan[i].c).state);
+        }
+        return { bad, ties, deep, end: s };
+      };
+      // ① 手で組んだ小さな局面（AL27 と同じ地図）
+      const map = ['RRRRR', 'RBBBR', 'RRRRR'];
+      const sD = mk(L, map, { cols: [[{ c: LET.R, n: 6 }], [{ c: LET.R, n: 6 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }]] });
+      const sF = mk(L, map, { cols: [[{ c: LET.B, n: 1 }, { c: LET.R, n: 6 }], [{ c: LET.R, n: 6 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }], []] });
+      const sA = mk(L, map, { cols: [[{ c: LET.R, n: 4 }], [{ c: LET.R, n: 4 }], [{ c: LET.R, n: 4 }, { c: LET.B, n: 1 }], [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }]] });
+      const sT = mk(L, map, { cols: [[{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }, { c: LET.B, n: 1 }], [{ c: LET.R, n: 3 }]] });
+      let tiesAll = 0, deepAll = 0;
+      for (const [nm, s] of [['sD', sD], ['sF', sF], ['sA', sA], ['sT', sT]]) {
+        const h = L.hintSearch(s);
+        const f = follow(s, h.plan);
+        tiesAll += f.ties; deepAll += f.deep;
+        check(`①${nm}：${h.why}・${h.plan.length} 手（${h.plan.map((p) => p.c + (p.d !== null ? '(' + p.d + ')' : '')).join(' ')}）が どれも「総当たりの数がいちばん大きい子・同じなら hintCands の順・クリアが先」（並んだ手 ${f.ties}）`, h.why === 'ok' && h.plan.length >= 1 && f.bad.length === 0, f.bad);
+      }
+      // ① 面の終わり近く（100 を超えて並ぶ子を深く数える所）：解を再生して、上の限りが HINT_DEEP_CAP 以下で 100 いじょうの子が 2 つ以上の局面
+      let lateN = 0;
+      for (const lv of [13, 40, 300]) {
+        const c = L.createLevel(lv, L.pickPicture(lv, null));
+        let s = settle(c.state), found = null;
+        for (const col of c.info.solution) {
+          if (L.hintBound(s) <= 30000) {
+            const ks = kidsOf(s);
+            if (!ks.some((k) => k.won) && ks.filter((k) => bf(k.u) >= 100).length >= 2) { found = s; break; }
+          }
+          s = settle(L.press(s, col).state);
+        }
+        if (!found) { check(`①${lv} 面：終わり近くに 100 を超えて並ぶ局面がある（テストの前提）`, false, null); continue; }
+        lateN++;
+        const h = L.hintSearch(found, { steps: 1 });
+        const ref = refPick(found);
+        check(`①${lv} 面の終わり近く（上の限り ${L.hintBound(found)}）：子の数 ${J(ref.vals)} のうち いちばん大きい子（列 ${ref.k && ref.k.c}）を選ぶ（${h.plan[0] && h.plan[0].c}・深く数えた数 d ${h.plan[0] && h.plan[0].d}＝総当たり ${ref.k && bf(ref.k.u)}）`,
+          h.why === 'ok' && h.plan.length === 1 && !!ref.k && h.plan[0].c === ref.k.c && h.plan[0].d === bf(ref.k.u) && h.plan[0].v === 100, { h, ref: ref.vals });
+        deepAll++;
+      }
+      check(`①同じ値で並んだ手（${tiesAll}）と深く数えて決めた手（${deepAll}）を確かめた（空振りしない）`, tiesAll >= 1 && deepAll >= 3 && lateN === 3, { tiesAll, deepAll });
+      // ② 1・3・13 面の最初・⑦ちょうせん 10・43 面の最初：5 手・鍵・1 とおり いじょう
+      const playPlan = (s0, h, memo) => {
+        let s = settle(s0); const bad = [];
+        if (h.key0 !== L.countKey(s0)) bad.push({ key0: h.key0 });
+        h.plan.forEach((p, i) => {
+          if (L.canPress(s, p.c) !== null) { bad.push({ i, cant: p.c }); return; }
+          s = settle(L.press(s, p.c).state);
+          const n = s.won ? 1 : L.countSearch(s, { memo }).n;
+          if (L.countKey(s) !== p.key || !(n >= 1) || !(p.v >= 1)) bad.push({ i, key: L.countKey(s) === p.key, n, v: p.v });
+        });
+        return { bad, won: s.won === true };
+      };
+      for (const [lv, chal] of [[1, false], [3, false], [13, false], [10, true], [43, true]]) {
+        const c = chal ? L.createLevel(lv, L.pickPicture(lv, null), { challenge: true }) : L.createLevel(lv, L.pickPicture(lv, null));
+        const memo = L.makeCountMemo();
+        L.countSearch(c.state, { memo, path: c.info.solution });   // 画面は面の最初を道しるべ（解）つきで先に数えている（約束 §1.14 N5。同じ覚えを使う）
+        const h = L.hintSearch(c.state, { memo });
+        const p = playPlan(c.state, h, memo);
+        check(`${chal ? '⑦ちょうせん（わく ' + c.state.slots.length + '）' : '②'}${lv} 面の最初：${h.why}・${h.plan.length} 手（${h.plan.map((x) => x.c).join(' ')}）・案内どおり押して落ち着いた局面の鍵が plan[i].key・どれも 1 とおり いじょう・${h.steps} 歩`,
+          h.why === 'ok' && (h.plan.length === 5 || p.won) && p.bad.length === 0 && (!chal || c.state.slots.length === 2), p.bad);
+      }
+      // ③ steps 3・クリア目前・予算 0
+      const c13 = L.createLevel(13, L.pickPicture(13, null));
+      const h3 = L.hintSearch(c13.state, { steps: 3 });
+      check(`③steps 3 なら 3 手（${h3.plan.length}）で、5 手の頭 3 つと同じ`, h3.why === 'ok' && h3.plan.length === 3 && J(h3.plan) === J(L.hintSearch(c13.state).plan.slice(0, 3)), h3);
+      const c3 = L.createLevel(3, L.pickPicture(3, null));
+      let near = c3.state; for (const col of c3.info.solution.slice(0, -2)) near = settle(L.press(settle(near), col).state);
+      near = settle(near);
+      const oneWin = kidsOf(near).some((k) => k.won);
+      const hN = L.hintSearch(near);
+      const pN = playPlan(near, hN);
+      check(`③あと 2 手でクリアの局面（1 手でクリアできる子 ${oneWin ? 'あり' : 'なし'}）：${hN.plan.length} 手で止まり、案内どおり押すとクリア・最後の手の v は 1`, hN.why === 'ok' && pN.won && pN.bad.length === 0 && hN.plan.length === (oneWin ? 1 : 2) && hN.plan[hN.plan.length - 1].v === 1, { hN, pN });
+      const h0 = L.hintSearch(sA, { budget: 0 });
+      check(`③予算 0 なら 1 手だけ（${h0.plan.length}）で深く数えない（d ${h0.plan[0] && h0.plan[0].d}）`, h0.why === 'ok' && h0.plan.length === 1 && h0.plan[0].d === null, h0);
+      // ④ zero・unknown・bad
+      const stuck = mk(L, map, { slots: [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }, { c: LET.B, n: 1 }], cols: [[{ c: LET.R, n: 12 }], [], [], []] });
+      const nearDead = mk(L, map, { slots: [{ c: LET.B, n: 1 }, { c: LET.B, n: 1 }], cols: [[{ c: LET.B, n: 1 }, { c: LET.R, n: 12 }], [], [], []] });
+      const z1 = L.hintSearch(stuck), z2 = L.hintSearch(nearDead), u0 = L.hintSearch(c13.state, { childLimit: 0 });
+      check(`④うごかせない局面は zero（${z1.why}）・あと 1 手で必ず うごかせない局面も zero（${z2.why}）・どちらも手なし・子の上限 0 は unknown（${u0.why}・${u0.plan.length} 手）`,
+        z1.why === 'zero' && z1.plan.length === 0 && z2.why === 'zero' && z2.plan.length === 0 && u0.why === 'unknown' && u0.plan.length === 0 && z1.key0 === L.countKey(stuck), { z1, z2, u0 });
+      const won = playSolution(L, c3).state;
+      let threw = null; const whys = [];
+      try {
+        for (const x of [null, undefined, {}, 1, 'x', { cols: 1 }, won]) whys.push(L.hintSearch(x).why);
+        const c1 = L.createLevel(1, L.pickPicture(1, null));
+        for (const st of [0, -1, 1.5, '2']) whys.push(L.hintSearch(c1.state, { steps: st }).why);
+        whys.push(L.hintSearch(c1.state, null).why, L.hintSearch(c1.state, { memo: 'x', budget: -1, childLimit: 'a' }).why);
+      } catch (e) { threw = e.message; }
+      check(`④壊れた局面・クリアした局面・steps 0／−1／1.5／"2" は bad、壊れた opt は既定で ok（${J(whys)}）・例外なし（${threw || 'なし'}）`,
+        threw === null && J(whys) === J(['bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'bad', 'ok', 'ok']), whys);
+      // ⑤ 決定的
+      for (const [nm, s5] of [['深く数える手で並ぶ局面 sT', sT], ['3 面の最初', c3.state]]) {
+        const a1 = L.hintSearch(s5), a2 = L.hintSearch(s5, { memo: L.makeCountMemo() });
+        const sliced = (n) => { const m = L.makeHintPlan(s5); let r = null, calls = 0; while (calls < 200000) { r = m.run(n); calls++; if (r.done) break; } return { r, calls }; };
+        const b1 = sliced(1), b7 = sliced(7);
+        check(`⑤${nm}：2 回とも同じ・run(1) を ${b1.calls} 回・run(7) を ${b7.calls} 回の小分けでも同じ手と歩数（${a1.steps} 歩）`,
+          J(a1) === J(a2) && J(b1.r) === J(a1) && J(b7.r) === J(a1) && b1.calls > 1, { a1, b1: b1.r, b7: b7.r });
+      }
+      // ⑥ 元の局面を変えない
+      const c1b = L.createLevel(1, L.pickPicture(1, null));
+      const before = [J(c1b.state), J(sD), J(sA)];
+      L.hintSearch(c1b.state); L.hintSearch(sD); L.hintSearch(sA);
+      check('⑥元の局面（面の最初・手で組んだ局面）を変えない', J([J(c1b.state), J(sD), J(sA)]) === J(before), null);
+    },
+  },
+  {
+    id: 'AL32', tier: 'full', node: true, solo: true, flaky: { why: 'Node でヒントの計算の時間を測る', checks: /^時間/ }, title: 'あまいものあつめ：ヒントの重さと確かさ（計画書 amai-hint-ticket.md §1.7・§6.1）：80 面・ちょうせん 43 面・251〜350 面から 6 面を 遊ぶ人をまねた手（3 割でたらめ）で遊び、落ち着くたびに Worker と同じ覚えで 5 手を作る。予算の中で 1 手目が出る割合 95% いじょう・案内した局面は どれも 1 とおり いじょう（別の覚えで数え直して ちょうど 0 が無い）・歩数と Node の時間（中央・95%・最大。iPhone XS 相当は ×4 の見積もり）',
+    run({ check, root }) {
+      const L = load(root);
+      if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function') throw new Error('makeHintPlan・hintSearch が無い（計画書 §1.2）');
+      const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
+      const q = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b.length ? b[Math.min(b.length - 1, Math.round(p * (b.length - 1)))] : 0; };
+      const plays = [[80, false], [43, true], [251, false], [270, false], [290, false], [310, false], [330, false], [350, false]];
+      const ms = [], firstMs = [], stepsAll = [], whys = {}, deadKeys = [], unknownKeys = [];
+      let tried = 0, firstOk = 0, inBudget = 0, deepUsed = 0, guided = 0;
+      for (const [lv, chal] of plays) {
+        let seed = lv * 7 + (chal ? 3 : 0); const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+        const c = chal ? L.createLevel(lv, L.pickPicture(lv, null), { challenge: true }) : L.createLevel(lv, L.pickPicture(lv, null));
+        const memo = L.makeCountMemo();
+        let s = c.state, prev = null;
+        for (let st = 0; st < 120; st++) {
+          L.countSearch(s, { memo, path: st === 0 ? c.info.solution : null });   // 画面が先に数えている（Worker と同じ覚え）
+          s = settle(s);
+          if (s.won || L.isStuck(s)) break;
+          const can = [0, 1, 2, 3].filter((k) => L.canPress(s, k) === null);
+          if (st % 2 === 1) { s = L.press(s, (prev && prev.length > 1 && can.includes(prev[1].c) && rnd() >= 0.3) ? prev[1].c : can[Math.floor(rnd() * can.length)]).state; continue; }   // 1 つおきに調べる（時間を半分に）：前の案内の 2 手目か でたらめ
+          let t = performance.now();
+          const h1 = L.hintSearch(s, { memo, steps: 1 });
+          firstMs.push(performance.now() - t);
+          t = performance.now();
+          const h = L.hintSearch(s, { memo });
+          ms.push(performance.now() - t);
+          stepsAll.push(h.steps);
+          whys[h.why] = (whys[h.why] || 0) + 1;
+          if (h.why !== 'zero') {
+            tried++;
+            if (h.why === 'ok' && h.plan.length >= 1) firstOk++;
+            if (h1.why === 'ok' && h1.steps <= L.HINT_BUDGET) inBudget++;
+            if (h.plan.some((p) => p.d !== null)) deepUsed++;
+          }
+          // 案内した局面を、覚えなしで数え直す（ちょうど 0 なら まちがい）
+          let g = s;
+          const fresh = L.makeCountMemo();   // この案内の分だけの新しい覚え（ヒントの覚えは使わない）
+          for (const p of h.plan) {
+            g = settle(L.press(g, p.c).state); guided++;
+            if (g.won) break;
+            const r = L.countSearch(g, { limit: 3000, memo: fresh });
+            if (r.result === 'exact' && r.n === 0) deadKeys.push({ lv, st, p });
+            else if (r.result === 'unknown') unknownKeys.push({ lv, st });
+          }
+          // 遊ぶ人をまねる：7 割はヒントの 1 手目、3 割はでたらめ
+          prev = h.plan;
+          let col = h.plan.length ? h.plan[0].c : can[0];
+          if (rnd() < 0.3) col = can[Math.floor(rnd() * can.length)];
+          s = L.press(s, col).state;
+        }
+      }
+      const rate = tried ? firstOk / tried : 0;
+      check(`1 つおきの局面 ${tried + (whys.zero || 0)} で、1 手目が出る割合 ${(rate * 100).toFixed(1)}%（${firstOk}/${tried}。ちょうど 0 の局面を除く）・予算 ${L.HINT_BUDGET} 歩の中で 1 手目 ${inBudget}/${tried}：95% いじょう・why ${J(whys)}・深く数えて決めた案内 ${deepUsed}`,
+        tried >= 120 && rate >= 0.95 && inBudget / tried >= 0.95, { tried, firstOk, inBudget, whys });
+      check(`案内した局面 ${guided} が どれも 1 とおり いじょう（ヒントと別の新しい覚え・上限 3000 で数え直して ちょうど 0 が ${deadKeys.length}・わからない ${unknownKeys.length}）`, guided >= 500 && deadKeys.length === 0, { dead: deadKeys.slice(0, 5), unknown: unknownKeys.slice(0, 5) });
+      const stepMax = Math.max(...stepsAll);
+      check(`歩数（5 手）：中央 ${q(stepsAll, 0.5)}・95% ${q(stepsAll, 0.95)}・最大 ${stepMax}（予算 ${L.HINT_BUDGET} ＋ 1 手ぶんの数え）`, stepMax <= L.HINT_BUDGET * 2, { stepMax });
+      const f = (a) => `中央 ${q(a, 0.5).toFixed(0)}ms・95% ${q(a, 0.95).toFixed(0)}ms・最大 ${Math.max(...a).toFixed(0)}ms`;
+      check(`時間（Node・5 手）：${f(ms)}（1 手だけ：${f(firstMs)}）。iPhone XS 相当（×4）で 中央 0.5 秒・最大 3 秒 以下の見積もり＝Node で 中央 125ms・最大 750ms 以下`,
+        q(ms, 0.5) <= 125 && Math.max(...ms) <= 750, { n: ms.length });
+    },
+  },
 ];
 
 // ---- 単体で流す：node tests/cases/amai-logic.mjs [ID...] ----
