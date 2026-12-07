@@ -606,6 +606,9 @@ const M = [
   ['MA137 あまいものあつめ：ちがう箱を押したとき残りの手数をへらさない（見つける：AW51 ③④）', 'ルール', 'games/amai/main.js', '    g.left -= 1;\n    if (hit) g.at += 1;', '    if (hit) { g.left -= 1; g.at += 1; }'],
   ['MA138 あまいものあつめ：1手もどすで残りの手数をへらす（見つける：AW51 ②）', 'ルール', 'games/amai/main.js', '    markGuide();\n    g.off = true;\n  }\n\n  // ===== 面を始める', '    markGuide();\n    g.left -= 1;\n    g.off = true;\n  }\n\n  // ===== 面を始める'],
   ['MA139 あまいものあつめ：使うとき保存を読み直さない（タブ B が古い数で書く。見つける：AW53）', 'データ消失', 'games/amai/main.js', 'if (raw === null && ticket) t = {', 'if (ticket) t = {'],
+  ['MA140 あまいものあつめ：深く数える上限を COUNT_LIMIT に戻す（わからないのまま予備軍のカードが出ない。見つける：AW54 ①）', 'ルール', 'games/amai/count-worker.js', 'limit: L.COUNT_DEEP_LIMIT })', 'limit: L.COUNT_LIMIT })'],
+  ['MA141 あまいものあつめ：深く数えた答えの番号を見ない（押す前の局面の 0 で予備軍のカード。見つける：AW54 ③）', 'ルール', 'games/amai/main.js', 'if (countDeep === null || m.seq !== countDeep) return;', 'if (countDeep === null) return;'],
+  ['MA142 あまいものあつめ：深く数えた答えで予備軍か調べない（カードが出ない。見つける：AW54 ①④）', 'ルール', 'games/amai/main.js', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();\n    onCounted();', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）
   ['MC1 ぼくのまち：いりぐちと つながっていなくても 育つ（connected が みちの塊が あるだけで真。見つける：CL3）', 'ルール', 'games/machi/logic.js', 'return z >= 0 && s.net.comps[z] && s.net.comps[z].entry;', 'return z >= 0 && !!s.net.comps[z];'],

@@ -1306,7 +1306,10 @@
   // 時計は使わない（開いた局面の数で区切る＝決定的）。
   const COUNT_CAP = 100;
   const COUNT_LIMIT = 1500;   // 開く局面の上限（既定）。遊ぶ人をまねた 603 局面で、とける局面の 99% は 130 局面までに 100 いじょう か ちょうどの数が出た（いちばん多くて 2,089）
-  const COUNT_MEMO_MAX = 30000;   // 覚えの上限（超えたら、遊んだ局面（memo.keep の鍵）の分だけ残して忘れる。iPhone SE の記憶を食わないため）
+  // 深く数える上限（2026-12-07。約束 §1.14 N15）：COUNT_LIMIT で「わからない」のときだけ、Worker が同じ覚えでこの局面数まで数え続ける
+  //   （ちょうど 0 と分かれば予備軍のカード。XS 相当の端末で約 16〜20 秒。局面の数で区切る＝決定的。画面のスレッドの予備の作りでは深く数えない）
+  const COUNT_DEEP_LIMIT = 20000;
+  const COUNT_MEMO_MAX = 100000;   // 覚えの上限（超えたら、遊んだ局面（memo.keep の鍵）の分だけ残して忘れる。深く数える分（COUNT_DEEP_LIMIT）を入れて 30000 から上げた）
   // 先が無いと早く見切る（2026-11-26。計画書 docs/plans/amai-worker.md ④・約束 §1.14 N14）。落ち着いた局面 s で、次が言い切れるとき true：
   //   空いたわくの数を f とする。どの列も、手前から f 個の中に「いま ふちに出ている色」（その色の ふちの角砂糖がある色）の箱が無い。
   // なぜ 0 と言い切れるか（約束 §1.4〜§1.9）：落ち着いているので、わくの箱はどれも運べない（§1.7）。絵が変わるのは、ふちに出ている色の箱が
@@ -2037,7 +2040,7 @@
     createLevel, press, step,
     isStable, isStuck, canPress, edgeCells, hud,
     replay, validateState, replayStates, makeRescue, rescueSearch, makeRewind, RESCUE_LIMIT, REWIND_LIMIT, REWIND_BUDGET,
-    makeCount, countSearch, countKnown, makeCountMemo, COUNT_CAP, COUNT_LIMIT, COUNT_MEMO_MAX, countKey, countNoWay,
+    makeCount, countSearch, countKnown, makeCountMemo, COUNT_CAP, COUNT_LIMIT, COUNT_DEEP_LIMIT, COUNT_MEMO_MAX, countKey, countNoWay,
     makeHintPlan, hintSearch, hintCands, hintBound, HINT_STEPS, HINT_CHILD_LIMIT, HINT_BUDGET, HINT_DEEP_CAP, HINT_DEEP_LIMIT,
     validateSave, makeSave, pictureSig, saveFits, validateChal, makeChal,
     validateBest, recordBest, validateBook, addToBook, bookCount, validateClean, addClean, hasClean, validateGold, addGold, hasGold,

@@ -218,6 +218,7 @@
   let countSeq = 0;             // 局面が変わる（押す・もどす・やりなおし・面を始める）たびに 1 増やす
   let countRes = null;          // { result, n }。数えている間は null
   let countSlow = false;        // 数えるのに COUNT_SHOW_MS より長くかかっている（「かぞえてるよ…」を出す）
+  let countDeep = null;         // Worker が深く数えている頼みの番号（seq。COUNT_LIMIT で「わからない」のあと COUNT_DEEP_LIMIT まで。約束 §1.14 N15）。無ければ null
   let boxBase = 0;              // 面の最初の列の箱の合計（とける みち の棒の長さの元。2026-11-27。計画書 docs/plans/amai-paths-bar.md・§1.14 N7）
   let memoGen = 0;              // setState のたびに 1 増やす（Worker の覚えを作り直す印）
   // Worker（§1.14 N11）。cw＝Worker（使えないときは null）・cwSeq＝頼みの番号（古い答えを捨てる）・cwHeard＝最後に何か来た時刻
@@ -534,6 +535,7 @@
     if (m.t === "fail") { cwFail(w, "fail:" + m.why); return; }
     if (m.t === "ready") { if (window.YubiDebug && typeof window.YubiDebug.log === "function") safeCall(() => window.YubiDebug.log("info", "あまいものあつめ: とける みち は Worker で数えます")); return; }   // ?debug=1 の実機確認用
     if (m.t === "count" && Number.isSafeInteger(m.size)) cwMemoSize = m.size;
+    if (m.t === "count" && m.deep === true) { onDeep(m); return; }   // 深く数えた答え（job とは別。seq が今の数えと同じときだけ使う）
     if (m.t !== "count" && m.t !== "rewind" && m.t !== "hint") return;
     const j = job;
     if (!j || !j.remote || j.seq !== m.seq || j.kind !== m.t) return;   // 古い頼みの答え：捨てる
@@ -631,14 +633,27 @@
     const fill = box.firstChild, w = bar + "%";   // 見た目は CSS の min-width で 4px より細くしない（data-bar は 1〜100 のまま。レビュー UX-5）
     if (fill.style.width !== w) fill.style.width = w;
   }
-  function startCount() {
+  // 深く数えるのをやめる（Worker が今それをしているとき＝ほかの頼みが無いときだけ stop を送る。ほかの頼みがあれば、それが深い数えを取りやめている）
+  function dropDeep() {
+    if (countDeep === null) return;
+    countDeep = null;
+    if (!job) cwPost({ t: "stop" });
+  }
+  // 数えを頼み直すか：答えが無い・深く数えている途中で取りやめられた（ヒント・もどす先の調べ・裏に回った。予備軍のカードを出したあとは要らない）
+  function countWant() { return !countRes || (countDeep !== null && !doomed); }
+  // again：今の答え（わからない）を消さずに頼み直す（深く数えるのを再開する。覚えは Worker に残っている）
+  function startCount(again) {
     countSeq += 1;
     const seq = countSeq;
-    countRes = null;
-    countSlow = false;
-    renderPaths();
+    dropDeep();
+    const keep = again === true && !!countRes && countRes.result === "unknown";
+    if (!keep) {
+      countRes = null;
+      countSlow = false;
+      renderPaths();
+    }
     if (!state || state.won || rescuing) return;
-    later(() => { if (seq === countSeq && !countRes) { countSlow = true; renderPaths(); } }, COUNT_SHOW_MS);
+    if (!keep) later(() => { if (seq === countSeq && !countRes) { countSlow = true; renderPaths(); } }, COUNT_SHOW_MS);
     const st = state, path = solHint();
     const check = () => seq === countSeq && !rescuing;
     const finish = (r) => {
@@ -655,7 +670,23 @@
       startJob({ searcher, check, finish });
     };
     if (!cw) { local(); return; }
-    startJob({ remote: true, kind: "count", msg: (tr) => ({ t: "count", state: packState(st, tr), path }), check, finish, fallback: () => { if (check()) local(); } });
+    // Worker には deep:true（わからないときは続けて深く数える。答えに more:true が付いたら、その seq の deep の答えを待つ）
+    const done = (m) => {
+      finish(m);
+      if (seq === countSeq && m && m.more === true && Number.isSafeInteger(m.seq) && countRes && countRes.result === "unknown" && !doomed) countDeep = m.seq;
+    };
+    startJob({ remote: true, kind: "count", msg: (tr) => ({ t: "count", state: packState(st, tr), path, deep: true }), check, finish: done, fallback: () => { if (check()) local(); } });
+  }
+  // 深く数えた答え：今の数えの頼み（countDeep）と同じ seq のときだけ使う（押した・もどした あとの古い答えは捨てる）
+  function onDeep(m) {
+    if (countDeep === null || m.seq !== countDeep) return;
+    countDeep = null;
+    if (!state || state.won || phase === "clear" || rescuing) return;
+    const ok = m.result === "exact" || m.result === "many" || m.result === "some" || m.result === "unknown";
+    if (!ok) return;
+    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };
+    renderPaths();
+    onCounted();
   }
   // 箱を押したあとに ちょうど 0 と言い切れた：予備軍（カードは落ち着いてから 1 回だけ）
   function onCounted() {
@@ -663,6 +694,7 @@
     if (!doomAsk || custom || !state || state.won || !presses.length || rescuing || doomed) return;
     doomAsk = false;
     doomed = true;
+    dropDeep();
     if (stable) checkDoom();
   }
   function showRescueCard() {
@@ -711,7 +743,7 @@
     let states = null;
     const base0Sure = !custom;
     const check = () => presses.length === np && !!state && !state.won;
-    const abort = () => { rescuing = false; renderTools(); if (run === runId) { dropSearchHint(); if (!countRes) startCount(); } };   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
+    const abort = () => { rescuing = false; renderTools(); if (run === runId) { dropSearchHint(); if (countWant()) startCount(true); } };   // 取りやめ・局面を作れなかった：何も変えずに戻し、カードを出し直す
     const getStates = () => { if (!states) states = histStates(); return states && states.length ? states : null; };
     // 画面のスレッドで区切って回す（Worker が使えないとき・落ちたとき・Worker が局面を読めなかったとき）
     const local = () => {
@@ -750,10 +782,10 @@
   }
   function applyRewind(states, k, sure) {
     const st = Number.isSafeInteger(k) && k >= 0 && k < states.length ? states[k] : null;
-    if (!st || !state || state.won || phase === "clear") { renderTools(); dropSearchHint(); if (!countRes) startCount(); return; }
+    if (!st || !state || state.won || phase === "clear") { renderTools(); dropSearchHint(); if (countWant()) startCount(true); return; }
     cancelPending();
     flush();
-    if (state.won || overlay !== null) { renderTools(); dropSearchHint(); if (!countRes) startCount(); return; }
+    if (state.won || overlay !== null) { renderTools(); dropSearchHint(); if (countWant()) startCount(true); return; }
     presses.length = k;
     if (custom) customHist.length = k;
     else hist = states.slice(0, k);
@@ -867,7 +899,7 @@
     hintTok += 1;
     if (g.thinking && job && job.kind === "hint") {
       dropJob();   // 考えている途中の取りやめ：取りやめた数えを頼み直す（§1.6）
-      later(() => { if (!job && !countRes && state && !state.won && phase !== "clear") startCount(); }, 0);
+      later(() => { if (!job && countWant() && state && !state.won && phase !== "clear") startCount(true); }, 0);
     }
     g.lit = null;
     markGuide();
@@ -939,7 +971,7 @@
     const st = state, steps = Math.max(1, g.left);
     const live = () => guide === g && g.token === token && g.thinking;
     const check = () => live() && (g.paid || (overlay === null && !hiddenNow));
-    const restartCount = () => later(() => { if (!job && !countRes && state && !state.won && phase !== "clear") startCount(); }, 0);
+    const restartCount = () => later(() => { if (!job && countWant() && state && !state.won && phase !== "clear") startCount(true); }, 0);
     // 取りやめ（ほかの調べに替わった・局面が変わった・5 秒たった・カードが開いた）
     const abort = () => {
       if (!live()) return;
@@ -965,13 +997,13 @@
         // ちょうど 0（予備軍）：ヒントは出さず、今の予備軍のカード（けんは へらない／計算し直しなら案内おわり）
         endGuide(undefined, "zero");
         if (state && !state.won) {
-          doomed = true; doomTold = false; doomAsk = false;
+          doomed = true; doomTold = false; doomAsk = false; dropDeep();
           if (stable) checkDoom();
         }
       } else {
         endGuide(g.paid ? HINT_NOT_FOUND2 : HINT_NOT_FOUND, "notfound");
       }
-      if (!countRes && state && !state.won && phase !== "clear") startCount();   // ヒントの間 取りやめた数えを頼み直す（§1.6）
+      if (countWant() && state && !state.won && phase !== "clear") startCount(true);   // ヒントの間 取りやめた数え（深く数えるのも）を頼み直す（§1.6・§1.14 N15）
     };
     later(() => {
       if (!live()) return;
@@ -1252,7 +1284,7 @@
     stable = true;
     cancelPending();
     setPhase("clear");
-    countSeq += 1; countRes = null; renderPaths();   // クリア：とける みち は出さない
+    countSeq += 1; dropDeep(); countRes = null; renderPaths();   // クリア：とける みち は出さない
     endGuide(undefined, guide && guide.paid ? "end" : "cancel");   // クリア：案内おわり（ヒントの言葉は出さない）
     if (job && !rescuing) dropJob();   // クリアしたら要らない数えを回さない（技術レビュー 低）
     const id = state.picture || pick.id;
@@ -1984,6 +2016,7 @@
       syncPhase();
       staleOnHide();   // 裏へ回る前に、保存がほかで変わっていないか比べ直す（X-20）
       save();
+      if (countDeep !== null && !job) cwPost({ t: "stop" });   // 深く数えるのは裏では止める（countDeep は残し、表に戻ったら頼み直す。§1.14 N15）
     } else {
       if (reloadIfStale()) return;
       hiddenNow = false;
@@ -1992,6 +2025,7 @@
       syncPhase();
       resumePending();   // 裏にいる間に止まった見回り（ありんこを待ってカードを出す）を始め直す
       resumeJob();
+      if (countDeep !== null && !job && !doomed && state && !state.won && phase !== "clear") startCount(true);   // 裏で止めた深い数えを頼み直す（覚えは Worker に残っている）
       kick();
     }
   });
@@ -2061,7 +2095,7 @@
         overlay, busy: !!render.busy, paused: hiddenNow, stale, fast, calm,
         timers: timers.size, runId, ants: st && Number.isFinite(st.ants) ? st.ants : 0,
         canUndo: presses.length > 0, book: bookCountNow(),
-        doomed, rescuing, chalUsed, counter: cw ? "worker" : "main", memoSize: cw ? cwMemoSize : (countMemo ? countMemo.size : null),   // とける みち を どこで数えているか（§1.14 N11。テスト用）
+        doomed, rescuing, chalUsed, counter: cw ? "worker" : "main", deep: countDeep !== null, memoSize: cw ? cwMemoSize : (countMemo ? countMemo.size : null),   // とける みち を どこで数えているか（§1.14 N11。テスト用）
         paths: { state: el.paths.dataset.state || "", n: el.paths.dataset.n === "" || el.paths.dataset.n === undefined ? null : Number(el.paths.dataset.n), text: (el.pathsLab.textContent + " " + el.pathsVal.textContent).trim(), bar: el.paths.dataset.bar === "" || el.paths.dataset.bar === undefined ? null : Number(el.paths.dataset.bar) },   // とける みち（2026-11-26。§1.14）
         challenge: chal, slotCount: state && Array.isArray(state.slots) ? state.slots.length : 0,
         picture: pick.id, mirror: !!pick.mirror, repeat: !!pick.repeat, custom: !!custom,

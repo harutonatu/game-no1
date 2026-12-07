@@ -7,6 +7,7 @@
 //   無いときに合格にしない（空振りの合格を作らない。契約 §7.1・§9.2 の 8）：AmaiGame が無ければ例外で不合格にする。探す対象（ふた・こおり・詰み）が見つからないときも不合格にする。
 //   smoke：AW1〜AW4。full：AW5〜AW20（AW15 は CDP のタッチ操作なので Chromium だけ）。
 //   ヒントけん（2026-12-07。計画書 docs/plans/amai-hint-ticket.md）：AW49（smoke。ボタン・光る→押す→次が光る・画面）・AW50（日付）・AW51（使ったときの扱い）・AW52（重さ。Chromium だけ）・AW53（X-20）。
+//   手詰まりを深く数える（2026-12-07。約束 §1.14 N15）：AW54（full。まず わからない → 深く数えて予備軍のカード・Worker なし・古い深い答え・見張り・ヒントが先）。
 //   ゲーム本体ができる前は、ほとんどの項目が不合格になる（正しい）。本体ができたら流して、契約とずれた所を本体かここで直す。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -3507,6 +3508,121 @@ export const tests = [
         const lit = await waitLit(page);
         const g = await gs(page);
         check(`④保存できなくても落ちず（${r}）、1 回使える（けん 3 → ${g.ticket.n}・光る列 ${J(lit.cols)}・left ${g.guide && g.guide.left}）`, r === 'ok' && g.ticket.n === 2 && lit.cols.length === 1 && !!g.guide && g.guide.left === 5, { r, t: g.ticket, lit, guide: g.guide });
+        await ctx.close();
+      }
+    },
+  },
+  {
+    id: 'AW54', tier: 'full', title: 'あまいもの 手詰まりを深く数える（2026-12-07。約束 §1.14 N15）：①300 面で [[0,2],[0,2],[2,1]] と押すと、まず「まだ わからない」（Worker の答えに more）、押さずに待つと Worker が同じ覚えで深く数えて ちょうど 0 → 予備軍のカード（doomed・「この ままだと とけないよ」）②画面のスレッドの予備の作り（Worker なし）では深く数えない（わからないのまま・カードなし）③深く数えている途中に押すと、前の局面の深い答え（0）は使わない（答えを遅らせる偽の Worker）④深く数えている間にページの時計が 8 秒より長く進んでも counter は worker のまま・深い答えで予備軍のカード ⑤深く数えている途中にヒントを頼むと、深い数えを取りやめてヒントが先に答え、そのあと数えを頼み直して深く数え、予備軍のカード',
+    async run({ browser, check, root }) {
+      const L = loadLogic(root);
+      const MV = [[0, 2], [0, 2], [2, 1]];
+      const rp = L.replay(300, L.pickPicture(300, null), MV, 2);
+      const key300 = rp.ok ? L.countKey(rp.state) : null;
+      // Worker に送った頼み・来た答え（beat は除く）を記録する
+      const spy = () => {
+        const W = window.Worker;
+        if (typeof W !== 'function') return;
+        window.__cw = [];
+        window.Worker = function (u, o) {
+          const w = new W(u, o);
+          const post = w.postMessage.bind(w);
+          w.postMessage = (m, tr) => { try { window.__cw.push({ d: 'out', t: m && m.t, seq: m && m.seq, deep: !!(m && m.deep === true) }); } catch (e) { /* 何もしない */ } return tr ? post(m, tr) : post(m); };
+          w.addEventListener('message', (ev) => { const m = ev.data || {}; if (m.t !== 'beat') window.__cw.push({ d: 'in', t: m.t, seq: m.seq, deep: m.deep === true, more: m.more === true, result: m.result, n: m.n, why: m.why }); });
+          return w;
+        };
+      };
+      // #paths の data-state の移り変わり
+      const watchPaths = (p) => p.evaluate(() => { window.__ps = []; const e = document.querySelector('#paths'); new MutationObserver(() => { const v = e.dataset.state; if (window.__ps[window.__ps.length - 1] !== v) window.__ps.push(v); }).observe(e, { attributes: true, attributeFilter: ['data-state'] }); });
+      // 300 面で MV と押す（Node の replay と同じ局面か、鍵で比べる）
+      const press300 = (p) => p.evaluate(() => { const G = window.AmaiGame; const a = G.press(2); const b = G.press(2); G.tick(2); const c = G.press(1); return { ks: [a, b, c], key: window.AmaiLogic.countKey(G.logic()) }; });
+      // 予備軍のカードが出るまで（実時間 maxMs。ページの時計は 1 回 step ずつ進める）
+      const untilCard = async (p, maxMs, step = 100) => {
+        const t0 = Date.now();
+        let g = await gs(p), sawDeep = false;
+        while (Date.now() - t0 < maxMs) { g = await gs(p); if (g.deep) sawDeep = true; if (g.overlay === 'rescue') break; await sleep(100); await wait(p, step); }
+        return { g, sawDeep, ms: Date.now() - t0 };
+      };
+      // ① 本物の Worker：まず わからない → 待つと深く数えて 0 → 予備軍のカード
+      {
+        const { ctx, page } = await openG(browser, 'AW54 ①', { v: SMOKE_V(), opts: { initScript: spy } });
+        await setLevel(page, 300); await waitCount(page);
+        await watchPaths(page);
+        const pr = await press300(page);
+        await settleG(page); await skipG(page);
+        const r = await untilCard(page, 60000);
+        const ps = await page.evaluate(() => window.__ps.slice());
+        const log = await page.evaluate(() => window.__cw.slice());
+        const outC = log.filter((x) => x.d === 'out' && x.t === 'count').pop();
+        const first = outC && log.find((x) => x.d === 'in' && x.t === 'count' && x.seq === outC.seq && !x.deep);
+        const deep = outC && log.find((x) => x.d === 'in' && x.t === 'count' && x.seq === outC.seq && x.deep);
+        check(`①300 面の局面が Node と同じ（${J(pr.ks)}・鍵 ${pr.key === key300}）`, rp.ok && pr.ks.every((k) => k === 'press') && pr.key === key300, { pr, rp: rp.ok });
+        check(`①まず「まだ わからない」（paths の移り変わり ${J(ps)}・頼み deep ${outC && outC.deep}・最初の答え ${J(first)}）`, !!outC && outC.deep && !!first && first.result === 'unknown' && first.more && ps.indexOf('unknown') >= 0 && ps.indexOf('unknown') < ps.indexOf('zero') && r.sawDeep, { ps, outC, first, sawDeep: r.sawDeep });
+        check(`①押さずに待つと 深く数えて ちょうど 0（${J(deep)}）→ 予備軍のカード（overlay ${r.g.overlay}・doomed ${r.g.doomed}・${J(r.g.paths)}・${r.g.counter}・${r.ms}ms）`, !!deep && deep.result === 'exact' && deep.n === 0 && r.g.doomed === true && r.g.overlay === 'rescue' && r.g.paths.state === 'zero' && r.g.counter === 'worker' && r.g.deep === false, { deep, g: { overlay: r.g.overlay, doomed: r.g.doomed, paths: r.g.paths, counter: r.g.counter }, ms: r.ms });
+        await ctx.close();
+      }
+      // ② Worker なし：画面のスレッドでは深く数えない
+      {
+        const noWorker = () => { try { delete window.Worker; } catch (e) { /* 何もしない */ } try { window.Worker = undefined; } catch (e) { /* 何もしない */ } };
+        const { ctx, page } = await openG(browser, 'AW54 ②', { v: SMOKE_V(), opts: { initScript: noWorker } });
+        await setLevel(page, 300); await waitCount(page);
+        const pr = await press300(page);
+        await settleG(page); await skipG(page);
+        const g1 = await waitCount(page, 2000);
+        await wait(page, 5000);
+        const g = await gs(page);
+        check(`②Worker なし（${g.counter}）は深く数えない：${J(g1.paths)} → ${J(g.paths)}・doomed ${g.doomed}・overlay ${g.overlay}`, pr.key === key300 && g.counter === 'main' && g1.paths.state === 'unknown' && g.paths.state === 'unknown' && g.doomed === false && g.overlay === null && g.deep === false, { g1: g1.paths, g: g.paths, doomed: g.doomed, overlay: g.overlay });
+        await ctx.close();
+      }
+      // ③④ 答えを遅らせる偽の Worker：数えの頼みには すぐ「わからない」（deep の頼みなら more）、3 つめの頼み（開き直した面・5 面のあと、1 手目を押した局面）にだけ 2.5 秒（実時間）あとに「深く数えて 0」
+      const FAKE = 'let i = 0; self.postMessage({ t: "ready" }); self.onmessage = (e) => { const m = e.data; if (!m || m.t !== "count") return; i += 1; const k = i; self.postMessage({ t: "count", seq: m.seq, result: "unknown", n: 0, size: 0, more: m.deep === true }); if (k === 3) setTimeout(() => self.postMessage({ t: "count", seq: m.seq, deep: true, result: "exact", n: 0, size: 0 }), 2500); };';
+      for (const tag of ['③', '④']) {
+        const { ctx, page } = await openG(browser, 'AW54 ' + tag, { v: SMOKE_V(), opts: { initScript: spy } });
+        await page.route(/\/games\/amai\/count-worker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: FAKE }));
+        await page.reload(); await wait(page, 300);
+        await setLevel(page, 5); await waitCount(page);
+        const sol = await solutionOf(page);
+        await pressCol(page, sol[0]); await wait(page, 50); await settleG(page); await skipG(page);
+        const g0 = await gs(page);
+        if (tag === '③') {
+          await pressCol(page, sol[1]); await wait(page, 50); await settleG(page); await skipG(page);
+          await sleep(3500); await wait(page, 2000);
+          const g = await gs(page);
+          const old = (await page.evaluate(() => window.__cw)).find((x) => x.d === 'in' && x.deep);   // 前の局面の深い答えは届いている
+          check(`③深く数えている途中（${g0.deep}・${J(g0.paths)}）に押すと、前の局面の深い答え（${J(old)}）は使わない（押した数 ${g.presses}・doomed ${g.doomed}・overlay ${g.overlay}・${J(g.paths)}）`, g0.deep === true && g0.paths.state === 'unknown' && !!old && old.result === 'exact' && g.presses === 2 && g.doomed === false && g.overlay === null && g.paths.state === 'unknown', { g0: { deep: g0.deep, paths: g0.paths }, old, g: { presses: g.presses, doomed: g.doomed, overlay: g.overlay, paths: g.paths } });
+        } else {
+          await wait(page, 9000);
+          const g1 = await gs(page);
+          const r = await untilCard(page, 10000, 300);
+          check(`④深く数えている間にページの時計が 9 秒進んでも Worker のまま（${g1.counter}・deep ${g1.deep}・${J(g1.paths)}）`, g0.deep === true && g1.counter === 'worker' && g1.deep === true && g1.paths.state === 'unknown' && g1.doomed === false, { g0: g0.deep, g1: { counter: g1.counter, deep: g1.deep, paths: g1.paths } });
+          check(`④深い答え（0）で予備軍のカード（overlay ${r.g.overlay}・doomed ${r.g.doomed}・${J(r.g.paths)}・${r.g.counter}）`, r.g.overlay === 'rescue' && r.g.doomed === true && r.g.paths.state === 'zero' && r.g.counter === 'worker', { overlay: r.g.overlay, doomed: r.g.doomed, paths: r.g.paths, counter: r.g.counter, log: await page.evaluate(() => window.__cw) });
+        }
+        await ctx.close();
+      }
+      // ⑤ ヒントが先：深く数えている途中にヒント → ヒントの答え → 数えを頼み直して深く数える → 予備軍のカード
+      {
+        const FUT = J({ v: 1, n: 3, day: '2099-12-31' });
+        const { ctx, page } = await openG(browser, 'AW54 ⑤', { v: SMOKE_V(), opts: { initScript: spy }, extra: { 'amai.best': '10', 'amai.ticket': FUT } });
+        await setLevel(page, 300); await waitCount(page);
+        const pr = await press300(page);
+        await settleG(page); await skipG(page);
+        let g = null;
+        for (let i = 0; i < 400; i++) { g = await gs(page); if (g.deep || g.doomed) break; await sleep(10); await wait(page, 10); }
+        const before = g.deep;
+        await page.evaluate(() => document.querySelector('#ticketBtn').click());
+        await wait(page, 500);
+        const yes = await clickCmd(page, 'ticketYes');
+        const r = await untilCard(page, 60000);
+        const log = await page.evaluate(() => window.__cw.slice());
+        const iH = log.findIndex((x) => x.d === 'out' && x.t === 'hint');
+        const hOut = log[iH];
+        const cA = log.slice(0, iH).filter((x) => x.d === 'out' && x.t === 'count').pop();
+        const iHin = hOut ? log.findIndex((x) => x.d === 'in' && x.t === 'hint' && x.seq === hOut.seq) : -1;
+        const deepA = cA ? log.findIndex((x) => x.d === 'in' && x.deep && x.seq === cA.seq) : -1;
+        const cC = iHin >= 0 ? log.slice(iHin).find((x) => x.d === 'out' && x.t === 'count') : null;
+        const deepC = cC ? log.find((x) => x.d === 'in' && x.deep && x.seq === cC.seq) : null;
+        check(`⑤深く数えている途中（${before}・鍵 ${pr.key === key300}）にヒント（${yes}）：ヒントの答え（${hOut && J(log[iHin])}）が先・前の深い数えは取りやめ（答え ${deepA}）`, pr.key === key300 && before === true && yes && !!cA && cA.deep && iH >= 0 && iHin > iH && deepA === -1, { before, yes, iH, iHin, deepA, cA, log: log.slice(-12) });
+        check(`⑤ヒントのあと 数えを頼み直して深く数え（${J(cC)} → ${J(deepC)}）、予備軍のカード（overlay ${r.g.overlay}・doomed ${r.g.doomed}・けん ${r.g.ticket && r.g.ticket.n}）`, !!cC && cC.deep && !!deepC && deepC.result === 'exact' && deepC.n === 0 && r.g.overlay === 'rescue' && r.g.doomed === true && r.g.counter === 'worker', { cC, deepC, overlay: r.g.overlay, doomed: r.g.doomed, log: log.slice(-12) });
         await ctx.close();
       }
     },
