@@ -1166,12 +1166,13 @@ export const tests = [
         [14, 'kumayukiyamaoyatsu', '{"v":1,"level":14,"pic":"kumayukiyamaoyatsu","mirror":false,"rep":false,"presses":[[0,2],[95,0],[141,0]],"t":141,"picSig":"64f9fae1"}', 'b912197eb4d7d835', 'd91fd76259c99bc1', 1, 0],
         [28, 'nekoumibenemuru', '{"v":1,"level":28,"pic":"nekoumibenemuru","mirror":false,"rep":false,"presses":[[0,3],[1,2],[66,2]],"t":66,"picSig":"9820fd10"}', '3c540b7d0dda4577', '61843697984853ef', 3, 1],
         [120, 'inuhanabatakenemuru', '{"v":1,"level":120,"pic":"inuhanabatakenemuru","mirror":false,"rep":false,"presses":[[0,1],[34,0],[84,2]],"t":84,"picSig":"f075ece9"}', 'edbf0a0e88775d93', 'ce686dfe62d7f504', 4, 3],
-        [180, 'nekohoshizorahon', '{"v":1,"level":180,"pic":"nekohoshizorahon","mirror":false,"rep":false,"presses":[[0,2],[11,3],[27,2]],"t":27,"picSig":"0d0a590f"}', '7879498c56a8bf4f', 'ee45e673d3090dfc', 4, 3],
         [210, 'usagikouenbooru', '{"v":1,"level":210,"pic":"usagikouenbooru","mirror":false,"rep":false,"presses":[[0,3],[22,2],[112,1]],"t":112,"picSig":"1b70d3a0"}', 'f40492fd91ece5a3', '42d7999e03d425a5', 2, 1],
         [220, 'kumamoriodoru', '{"v":1,"level":220,"pic":"kumamoriodoru","mirror":false,"rep":false,"presses":[[0,2],[4,2],[89,2]],"t":89,"picSig":"c025e67e"}', '8c4ec9b1aa5ec3cb', 'a2e3d41e48e78ccd', 4, 3],
         [230, 'usagiyukiyamabooru', '{"v":1,"level":230,"pic":"usagiyukiyamabooru","mirror":true,"rep":true,"presses":[[0,3],[30,0],[50,2]],"t":50,"picSig":"4ca8bb98"}', '6f0276293927a448', 'cc00bb684d88e40f', 2, 1],
       ];
-      check('並べ替えで 8・14・28・120・180 面の絵が変わった（確かめの前提）', OLDSAVES.slice(0, 5).every(([lv, id]) => OB[lv - 1] === id && PO[lv - 1].id !== id), OLDSAVES.slice(0, 5).map(([lv]) => [lv, OB[lv - 1], PO[lv - 1].id]));
+      // 180 面の nekohoshizorahon は 2026-12-07（v93）にぽつんを直して絵が変わったので、目印が合わない（下の別の確かめ）。見本の表には入れない
+      const OLD180 = '{"v":1,"level":180,"pic":"nekohoshizorahon","mirror":false,"rep":false,"presses":[[0,2],[11,3],[27,2]],"t":27,"picSig":"0d0a590f"}';
+      check('並べ替えで 8・14・28・120・180 面の絵が変わった（確かめの前提）', [...OLDSAVES.slice(0, 4).map(([lv, id]) => [lv, id]), [180, 'nekohoshizorahon']].every(([lv, id]) => OB[lv - 1] === id && PO[lv - 1].id !== id), [8, 14, 28, 120, 180].map((lv) => [lv, OB[lv - 1], PO[lv - 1].id]));
       await withPictures(L, (kind) => {
         const bad = [];
         for (const [lv, id, raw, start, end, lids, ices] of OLDSAVES) {
@@ -1187,7 +1188,13 @@ export const tests = [
             if (!ok) bad.push({ lv, id, lids: p.lids, ices: p.ices, fits: L.saveFits(sv), replay: r.ok, applied: r.applied, start: h(c.state), end: h(r.state) });
           } catch (e) { bad.push({ lv, id, e: String(e) }); }
         }
-        check('並べ替えと 201〜250 面を足す前の途中の保存（8・14・28・120・180 面の前の面の絵・210・220 面の新しい絵を先に・230 面のくり返し）は、目印が合い、前と同じ盤で押した手 3 つもそのまま再生できる（続きから）', bad.length === 0, bad);
+        // 180 面の nekohoshizorahon（ぽつんを直した 6 枚の 1 つ）：絵が変わったので古い保存は読めるが目印が合わず（saveFits false）、その面の最初から。createLevel は落ちない（課題 AM-18）
+        try {
+          const sv = L.validateSave(OLD180);
+          const c = L.createLevel(180, sv.pick);
+          check('180 面 nekohoshizorahon の古い保存（ぽつんを直す前）は、validateSave で読めて、saveFits が false（その面の最初から）、createLevel はそのまま作れる（落ちない）', !!sv && sv.pick.id === 'nekohoshizorahon' && (kind !== '本物' || L.saveFits(sv) === false) && c.state.level === 180 && c.state.picture === 'nekohoshizorahon', { fits: sv && L.saveFits(sv), kind });
+        } catch (e) { check('180 面 nekohoshizorahon の古い保存は読めて落ちない', false, String(e)); }
+        check('並べ替えと 201〜250 面を足す前の途中の保存（8・14・28・120 面の前の面の絵・210・220 面の新しい絵を先に・230 面のくり返し）は、目印が合い、前と同じ盤で押した手 3 つもそのまま再生できる（続きから）', bad.length === 0, bad);
       });
       // 新しく遊ぶ面：1〜350 面は面の番号どおりの絵で、ふた・こおりは面の表（LEVELS）どおり（paramsFor を「絵の段が面の段と同じなら面の表」に変えても同じ）
       const rowOf = (lv) => { let r = L.LEVELS[0]; for (const x of L.LEVELS) if (lv >= x.from) r = x; return r; };
@@ -1897,11 +1904,16 @@ export const tests = [
   },
   // ---------- 1〜250 面を前の版のまま守る（2026-12-07。計画書 docs/plans/amai-more3.md §3.1。課題 AM-36） ----------
   {
-    id: 'AL29', tier: 'smoke', node: true, title: 'あまいものあつめ：1〜250 面が v89 の表（tests/ref/amai-1-250-v89.json）と同じ：smoke＝絵の id・段・paramsFor・絵の目印（pictureSig）・絵の地図の FNV／full＝createLevel（ふつう・ちょうせん）の盤と答えの FNV・251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤',
+    id: 'AL29', tier: 'smoke', node: true, title: 'あまいものあつめ：1〜250 面が v89 の表（tests/ref/amai-1-250-v89.json）と同じ（ぽつんを直した 6 面〔58・102・117・126・176・188〕は v93 の表 tests/ref/amai-calm6-v93.json）：smoke＝絵の id・段・paramsFor・絵の目印（pictureSig）・絵の地図の FNV／full＝createLevel（ふつう・ちょうせん）の盤と答えの FNV・251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤',
     run({ check, root, tier }) {
       const L = load(root);
       const refF = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ref/amai-1-250-v89.json');
       const R = JSON.parse(fs.readFileSync(refF, 'utf8'));
+      // ぽつんを直した 6 面は v93 の表と比べる（2026-12-07。計画書 docs/plans/amai-calm.md）。ほかの 244 面は v89 の表のまま
+      const SIX = [58, 102, 117, 126, 176, 188];
+      const R6 = JSON.parse(fs.readFileSync(path.join(path.dirname(refF), 'amai-calm6-v93.json'), 'utf8'));
+      const six = R6.levels.map((e) => e.level);
+      R.levels = R.levels.map((e) => (SIX.includes(e.level) ? R6.levels.find((x) => x.level === e.level) || e : e));
       const P = globalThis.AmaiPictures;
       if (!P) throw new Error('AmaiPictures が無い（絵のファイルが読めていない）');
       // FNV の作り方は tests/ref/make-amai-ref.mjs と同じ（あちらは読み込むと表を書き直すので、ここに写した）
@@ -1915,6 +1927,7 @@ export const tests = [
       };
       const make = (level, pick, challenge) => { try { return boardFnv(L.createLevel(level, pick, challenge ? { challenge: true } : undefined)); } catch (e) { return { error: String(e && e.message || e) }; } };
       const ORDER = L.PICTURE_ORDER;
+      check('表（v93）が 6 面（58・102・117・126・176・188）だけで読める', R6.version === 'v93' && six.length === 6 && SIX.every((n) => six.includes(n)), six);
       check('表（v89）が 250 面・見本 4 つで読めて、PICTURE_ORDER が 250 枚以上ある', R.version === 'v89' && R.levels.length === 250 && R.samples.length === 4 && ORDER.length >= 250, { v: R.version, n: R.levels.length, s: R.samples.length, po: ORDER.length });
 
       // ---- smoke：絵の id・段・pick・paramsFor・絵の目印・絵の地図（1〜250 面。速い） ----
@@ -1932,7 +1945,7 @@ export const tests = [
         if (mapFnv(e.id) !== e.mapFnv) miss.push('map');
         if (miss.length) bad.push({ lv, id: e.id, miss });
       }
-      check(`1〜250 面の絵の id・段・pick・paramsFor・pictureSig・絵の地図の FNV が v89 の表と同じ（ちがう ${bad.length} 面）`, bad.length === 0, bad.slice(0, 10));
+      check(`1〜250 面の絵の id・段・pick・paramsFor・pictureSig・絵の地図の FNV が v89 の表（6 面は v93 の表）と同じ（ちがう ${bad.length} 面）`, bad.length === 0, bad.slice(0, 10));
       // 251〜350 面の保存の見本：保存の絵（pick）の paramsFor・目印・地図が前と同じ（盤の中身は full で確かめる）
       const sBad = [];
       for (const sm of R.samples) {
@@ -1956,8 +1969,8 @@ export const tests = [
           if (J(c) !== J(e.challenge)) cBad.push({ lv: e.level, id: e.id, want: e.challenge, got: c });
         }
       }
-      check(`1〜250 面の createLevel（ふつう）の盤・答えの FNV が v89 の表と同じ（ちがう ${nBad.length} 面）`, nBad.length === 0, nBad.slice(0, 5));
-      check(`3〜250 面の createLevel（ちょうせん）の盤・答えの FNV が v89 の表と同じ（ちがう ${cBad.length} 面）`, cBad.length === 0, cBad.slice(0, 5));
+      check(`1〜250 面の createLevel（ふつう）の盤・答えの FNV が v89 の表（6 面は v93 の表）と同じ（ちがう ${nBad.length} 面）`, nBad.length === 0, nBad.slice(0, 5));
+      check(`3〜250 面の createLevel（ちょうせん）の盤・答えの FNV が v89 の表（6 面は v93 の表）と同じ（ちがう ${cBad.length} 面）`, cBad.length === 0, cBad.slice(0, 5));
       const vBad = [];
       for (const sm of R.samples) {
         const n = make(sm.level, sm.pick, false), c = make(sm.level, sm.pick, true);
@@ -1965,6 +1978,37 @@ export const tests = [
         if (J(c) !== J(sm.challenge)) vBad.push({ name: sm.name, kind: 'ちょうせん', want: sm.challenge, got: c });
       }
       check(`251〜350 面にいる人の保存の見本 4 つ（255・299・320・349 面）の盤・答えの FNV が v89 のときと同じ（ちがう ${vBad.length}）`, vBad.length === 0, vBad);
+    },
+  },
+  {
+    id: 'AL34', tier: 'smoke', node: true, title: 'あまいものあつめ：ぽつんを直した 6 枚（pandahanabatakebooru・pandahanabatakenemuru・nekohoshizorahon・nekohanabatakebooru・usagihanabatakebooru・kumahanabatakebooru）は、ぽつんとしたドット（上下左右に同じ色の角砂糖が無い角砂糖）が 200 以下・6 枚の id が PICTURE_ORDER の 58・102・117・126・176・188 面にある（2026-12-07。計画書 docs/plans/amai-calm.md。左右反転でも同じ数）',
+    run({ check, root }) {
+      const L = load(root);
+      const P = globalThis.AmaiPictures;
+      if (!P) throw new Error('AmaiPictures が無い（絵のファイルが読めていない）');
+      const SIX = [[58, 'pandahanabatakebooru'], [102, 'pandahanabatakenemuru'], [117, 'nekohoshizorahon'], [126, 'nekohanabatakebooru'], [176, 'usagihanabatakebooru'], [188, 'kumahanabatakebooru']];
+      const PO = L.PICTURE_ORDER;
+      // 数え方は docs/plans/amai-calm/iso.js と同じ：地図の文字で、上下左右のどれとも同じ色でない角砂糖（空き . は角砂糖でない）
+      const iso = (map) => {
+        let n = 0;
+        for (let y = 0; y < map.length; y++) for (let x = 0; x < map[y].length; x++) {
+          const c = map[y][x];
+          if (c === '.') continue;
+          if (map[y - 1] && map[y - 1][x] === c) continue;
+          if (map[y + 1] && map[y + 1][x] === c) continue;
+          if (map[y][x - 1] === c || map[y][x + 1] === c) continue;
+          n++;
+        }
+        return n;
+      };
+      const mirrorMap = (map) => map.map((r) => r.split('').reverse().join(''));
+      const rows = SIX.map(([lv, id]) => {
+        const d = (typeof P.byId === 'function' ? P.byId(id) : P.byId[id]) || null;
+        return { lv, id, at: PO[lv - 1] && PO[lv - 1].id, n: d ? iso(d.map) : null, m: d ? iso(mirrorMap(d.map)) : null };
+      });
+      check('6 枚の id が PICTURE_ORDER の 58・102・117・126・176・188 面にある（並びが変わったら気づく）', rows.every((r) => r.at === r.id), rows.map((r) => [r.lv, r.id, r.at]));
+      check('6 枚とも、ぽつんとしたドットが 200 以下', rows.every((r) => r.n !== null && r.n <= 200), rows.map((r) => [r.id, r.n]));
+      check('左右反転でも同じ数（数え方が左右に偏らない）', rows.every((r) => r.n === r.m), rows.map((r) => [r.id, r.n, r.m]));
     },
   },
   {
