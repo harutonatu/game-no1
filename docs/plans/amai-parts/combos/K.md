@@ -12,6 +12,6 @@
 | 332 | XXL | kamehanabatakejitensha | はなばたけで かめが じてんしゃに のる | haru | はなばたけ | かめ | じてんしゃに のる | x=34 y=46 ぎゃく 背景ぎゃく |
 | 285 | XXL | hitsujiumibenawatobi | うみべで ひつじが なわとびを する | natsu | うみべ | ひつじ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |
 | 295 | XXL | hitsujisuizokukanshabondama | すいぞくかんで ひつじが しゃぼんだまを ふく | "" | すいぞくかん | ひつじ | しゃぼんだまを ふく | x=30 y=46 |
-| 291 | XXL | hitsujihanabatakeshabondama | はなばたけで ひつじが しゃぼんだまを ふく | haru | はなばたけ | ひつじ | しゃぼんだまを ふく | x=34 y=46 ぎゃく 背景ぎゃく |
+| 291 | XXL | hitsujihanabatakeshabondama | はなばたけで ひつじが しゃぼんだまを ふく | haru | はなばたけ | ひつじ | しゃぼんだまを ふく | x=34 y=46 ぎゃく |
 | 335 | XXL | hitsujihataketaiko | はたけで ひつじが たいこを たたく | "" | はたけ | ひつじ | たいこを たたく | x=30 y=46 |
-| 279 | XXL | hitsujimoritaiko | もりで ひつじが たいこを たたく | "" | もり | ひつじ | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく |
+| 279 | XXL | hitsujimoritaiko | もりで ひつじが たいこを たたく | "" | もり | ひつじ | たいこを たたく | x=34 y=46 ぎゃく |
