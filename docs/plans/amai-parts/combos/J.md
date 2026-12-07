@@ -14,5 +14,5 @@
 | 308 | XXL | kamehanabatakeoekaki | はなばたけで かめが おえかきを する | haru | はなばたけ | かめ | おえかきを する | x=34 y=46 ぎゃく 背景ぎゃく |
 | 264 | XXL | kamemomijiodoru | もみじの やまで かめが おどる | aki | もみじの やま | かめ | おどる | x=27 y=46 |
 | 300 | XXL | kameyuuenchiodoru | ゆうえんちで かめが おどる | "" | ゆうえんち | かめ | おどる | x=40 y=46 ぎゃく ground=C |
-| 288 | XXL | kamesuizokukanhon | すいぞくかんで かめが ほんを よむ | "" | すいぞくかん | かめ | ほんを よむ | x=30 y=46 |
+| 288 | XXL | kamesuizokukanhon | すいぞくかんで かめが ほんを よむ | "" | すいぞくかん | かめ | ほんを よむ | x=29 y=46 |
 | 254 | XXL | kamemorihon | もりで かめが ほんを よむ | "" | もり | かめ | ほんを よむ | x=34 y=46 ぎゃく 背景ぎゃく |
