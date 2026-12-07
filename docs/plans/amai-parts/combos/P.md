@@ -14,5 +14,5 @@
 | 259 | XXL | kaeruhatakebooru | はたけで かえるが ボールで あそぶ | "" | はたけ | かえる | ボールで あそぶ | x=29 y=46 ぎゃく 背景ぎゃく |
 | 270 | XXL | penginhatakenemuru | はたけで ぺんぎんが ねむる | "" | はたけ | ぺんぎん | ねむる | x=28 y=46 ぎゃく |
 | 293 | XXL | pandamomijiutau | もみじの やまで ぱんだが うたう | aki | もみじの やま | ぱんだ | うたう | x=30 y=46 |
-| 264 | XXL | kumamomijihon | もみじの やまで くまが ほんを よむ | aki | もみじの やま | くま | ほんを よむ | x=30 y=46 |
+| 264 | XXL | kumamomijihon | もみじの やまで くまが ほんを よむ | aki | もみじの やま | くま | ほんを よむ | x=29 y=46 |
 | 315 | XXL | nekomomijiutau | もみじの やまで ねこが うたう | aki | もみじの やま | ねこ | うたう | x=27 y=46 ground=Y |
