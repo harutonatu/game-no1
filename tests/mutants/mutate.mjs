@@ -577,6 +577,15 @@ const M = [
   ['MA111 あまいものあつめ：押しても とける みち の棒の長さを書き直さない（見つける：AW48）', 'UX', 'games/amai/main.js', 'if (fill.style.width !== w) fill.style.width = w;', 'if (!fill.style.width) fill.style.width = w;'],
   ['MA112 あまいものあつめ：setState の局面で、面の最初の箱の数を覚え直さない（棒の長さがずれる。見つける：AW48）', 'UX', 'games/amai/main.js', '      boxBase = boxesNow(st);', '      void 0;'],
   ['MA113 あまいものあつめ：途中から再開した面で、面の最初でなく再開した局面の箱の数を棒の元にする（開き直すと棒が 100 に戻る。見つける：AW48）', 'UX', 'games/amai/main.js', 'boxBase = boxesNow(created.state);', 'boxBase = boxesNow(st);'],
+  // 251〜350 面を足した（2026-12-07。計画書 docs/plans/amai-more3.md §3・§4 段 5。ユーザー「100面たします」）：AL29（1〜250 面を v89 の表と比べる）・AL1・AL13・AL17・AL18・AL25・AW14・AW28
+  ['MA114 あまいものあつめ：BASE_PICTURES を 250 に戻す（251〜350 面がくり返しになる。見つける：AL1・AL13・AL17・AL18・AL25）', 'ルール', 'games/amai/logic.js', 'const BASE_PICTURES = 350;', 'const BASE_PICTURES = 250;'],
+  ['MA115 あまいものあつめ：251〜350 面の ふた を 5 にする（XXL の 4 でなく。いま 251 面より先で遊んでいる人の盤が変わる。見つける：AL1・AL17・AL29）', 'ルール', 'games/amai/logic.js', '{ from: 251, to: 350, tier: "XXL", lids: 4, ices: 3 }', '{ from: 251, to: 350, tier: "XXL", lids: 5, ices: 3 }'],
+  ['MA116 あまいものあつめ：1〜250 面の 2 枚（5・6 面）を入れかえる（盤が前とちがう。見つける：AL1・AL25・AL29）', 'ルール', 'games/amai/logic.js', '["inuumibeoyatsu", "M"], ["usagikouennemuru", "M"]', '["usagikouennemuru", "M"], ["inuumibeoyatsu", "M"]'],
+  ['MA117 あまいものあつめ：251〜350 面で となりの面に同じ行動が続く（299 面を なわとび にする。見つける：AL1・AL2・AL25）', 'ルール', 'games/amai/logic.js', '["kamehatakebooru", "XXL"]', '["kamehatakenawatobi", "XXL"]'],
+  ['MA118 あまいものあつめ：pictures-h.js を sw.js の APP_FILES から消す（オフラインで 301〜350 面の絵が読めない。見つける：AW14＝full だけ）', 'オフライン', 'sw.js', '  "./games/amai/pictures-h.js",\n', ''],
+  ['MA119 あまいものあつめ：BASE_PICTURES を 300 にする（301〜350 面がくり返しになる。見つける：AL1・AL13・AL17・AL18・AL25）', 'ルール', 'games/amai/logic.js', 'const BASE_PICTURES = 350;', 'const BASE_PICTURES = 300;'],
+  ['MA120 あまいものあつめ：タバコを すう をひよこ以外にも使う（280 面を ひつじ にする。見つける：AL1・AL25）', 'ルール', 'games/amai/logic.js', '["hiyokohataketabako", "XXL"]', '["hitsujihataketabako", "XXL"]'],
+  ['MA121 あまいものあつめ：250→251 面の境目で となりに同じ動物（251 面を ねこ にする。見つける：AL1・AL25）', 'ルール', 'games/amai/logic.js', '["hitsujihataketaiko", "XXL"]', '["nekohataketaiko", "XXL"]'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）
   ['MC1 ぼくのまち：いりぐちと つながっていなくても 育つ（connected が みちの塊が あるだけで真。見つける：CL3）', 'ルール', 'games/machi/logic.js', 'return z >= 0 && s.net.comps[z] && s.net.comps[z].entry;', 'return z >= 0 && !!s.net.comps[z];'],

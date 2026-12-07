@@ -11,10 +11,13 @@ import lib
 # 計画書 docs/plans/amai-parts.md §8 の 9 場所・9 動物・8 ふるまい（部品のファイル名）
 PLACE = {"こうえん": "bg_kouen", "うみべ": "bg_umibe", "だいどころ": "bg_daidokoro", "ゆきやま": "bg_yukiyama",
          "もり": "bg_mori", "はなばたけ": "bg_hanabatake",
+         "はたけ": "bg_hatake", "すいぞくかん": "bg_suizokukan", "もみじの やま": "bg_momiji",
          "まち": "bg_machi", "ゆうえんち": "bg_yuuenchi", "ほしぞら": "bg_hoshizora"}
 ANIMAL = {"ねこ": "neko", "くま": "kuma", "うさぎ": "usagi", "いぬ": "inu", "ぱんだ": "panda",
+          "ひよこ": "hiyoko", "かめ": "kame", "ひつじ": "hitsuji",
           "ぺんぎん": "pengin", "ぞう": "zou", "ぶた": "buta", "かえる": "kaeru"}
 ACT = {"おやつを たべる": "oyatsu", "ボールで あそぶ": "booru", "ねむる": "nemuru", "おえかきを する": "oekaki",
+       "しゃぼんだまを ふく": "shabondama", "たいこを たたく": "taiko", "なわとびを する": "nawatobi", "タバコを すう": "tabako",
        "おどる": "odoru", "ほんを よむ": "hon", "うたう": "utau", "じてんしゃに のる": "jitensha"}
 SEASONS = ("", "haru", "natsu", "aki", "fuyu")
 TIERS = ("S", "M", "L", "XL", "XXL")

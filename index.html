@@ -934,7 +934,7 @@
   // あまいものあつめ：amai.best（クリアした一番大きい面）が安全な整数で 1 以上のときだけ「N めん クリア」。
   // amai.book（{"v":1,"got":{絵の id:回数}}）の回数が 1〜9999 の整数の絵が 1 枚以上あれば「・ずかん M」を足す。壊れた book は 0 枚。
   // M は AMAI_IDS（games/amai/logic.js の PICTURE_ORDER の id と同じ並び。テスト AW16 が一致を確かめる）にある絵だけ数える。
-  // 3〜48 面を描き直す前の古い id（sakura・ichigo …）は amai.book に残っていても数えない（ずかんの「M / 250」と同じ数にする。49〜100 面の 52 枚は 2026-11-03、101〜150 面の 50 枚は 2026-11-04、151〜200 面の 50 枚は 2026-11-09、50 枚は 2026-11-10 に足し、3 面からを並べ替えた）
+  // 3〜48 面を描き直す前の古い id（sakura・ichigo …）は amai.book に残っていても数えない（ずかんの「M / 350」と同じ数にする。49〜100 面の 52 枚は 2026-11-03、101〜150 面の 50 枚は 2026-11-04、151〜200 面の 50 枚は 2026-11-09、50 枚は 2026-11-10 に足し、3 面からを並べ替えた。251〜350 面の 100 枚は 2026-12-07）
   const AMAI_IDS = [
     "ringo", "sakuranbo", "nekoyukiyamaoyatsu", "usagidaidokoronemuru", "inuumibeoyatsu", "usagikouennemuru", "kumaumibebooru",
     "inuyukiyamanemuru", "nekodaidokorooyatsu", "usagiyukiyamabooru", "inukouennemuru", "nekoyukiyamabooru", "usagikouenoyatsu", "inuumibebooru",
@@ -971,7 +971,22 @@
     "inumorioyatsu", "kaerukouenodoru", "pandayukiyamaoekaki", "nekomoribooru", "penginhoshizoraoyatsu", "zoudaidokorohon", "penginhanabatakeodoru",
     "usagimorinemuru", "kaeruumibejitensha", "butahanabatakeutau", "kumakouenodoru", "usagiyukiyamaoekaki", "pandaumibebooru", "inuyuuenchihon",
     "kumahanabatakeoyatsu", "usagidaidokorooekaki", "nekomachiutau", "pandakouennemuru", "butadaidokoroodoru", "inumorioekaki", "penginhoshizorajitensha",
-    "kaeruyuuenchibooru", "pandayukiyamanemuru", "zouumibeoekaki", "kumamorioyatsu", "nekohanabatakeodoru"
+    "kaeruyuuenchibooru", "pandayukiyamanemuru", "zouumibeoekaki", "kumamorioyatsu", "nekohanabatakeodoru",
+    "hitsujihataketaiko", "hiyokomomijinawatobi", "kamesuizokukanhon", "butayuuenchishabondama", "hitsujimachiutau", "hiyokohanabatakeoekaki", "kameumibenemuru",
+    "zousuizokukanoyatsu", "kaeruhatakebooru", "hiyokomomijiodoru", "kamekouenjitensha", "hitsujimoritaiko", "inuhatakenawatobi", "kumamomijihon",
+    "nekosuizokukanshabondama", "hiyokohoshizorautau", "hitsujidaidokorooyatsu", "kamemomijioekaki", "pandayukiyamataiko", "penginhatakenemuru", "hitsujisuizokukanshabondama",
+    "hiyokoumibebooru", "kameyuuenchiodoru", "usagimomijinawatobi", "hitsujihatakejitensha", "hiyokosuizokukanhon", "kamehoshizorautau", "kaerumorinawatobi",
+    "kamemachitaiko", "hiyokohataketabako", "hitsujisuizokukanoekaki", "zoumomijiodoru", "nekokouenshabondama", "hiyokodaidokorooyatsu", "kamehanabatakejitensha",
+    "hitsujimomijihon", "kumasuizokukanutau", "hitsujihatakenemuru", "penginyukiyamataiko", "kameyuuenchibooru", "hiyokokouennawatobi", "butahatakeoyatsu",
+    "pandamomijiutau", "hiyokosuizokukanoekaki", "hitsujiumibehon", "kamesuizokukanshabondama", "hiyokomorinemuru", "hitsujimomijinawatobi", "kamehatakebooru",
+    "hiyokomachijitensha", "pandamomijitaiko", "hitsujihatakeodoru", "usagihanabatakenawatobi", "kamesuizokukanutau", "hitsujihoshizoraoyatsu", "hiyokoyuuenchitaiko",
+    "inumomijihon", "kameumibeshabondama", "kaerusuizokukanoekaki", "hiyokohatakejitensha", "kumamoritaiko", "hitsujidaidokoroodoru", "kamehatakenawatobi",
+    "butasuizokukanhon", "nekomomijiutau", "hitsujiyukiyamabooru", "hiyokohatakenemuru", "kamehanabatakeoekaki", "zoumomijishabondama", "penginsuizokukantaiko",
+    "kamekouennawatobi", "hiyokohoshizoratabako", "hitsujiyuuenchijitensha", "hiyokohatakeoyatsu", "hitsujimomijiutau", "kamemorihon", "inumachinawatobi",
+    "zouumibeshabondama", "kamesuizokukantaiko", "hitsujimomijibooru", "hiyokomachiodoru", "penginsuizokukanoekaki", "usagihatakeutau", "hitsujihoshizoranemuru",
+    "kamedaidokorooyatsu", "hiyokoyukiyamahon", "butahatakeshabondama", "hiyokomomijitaiko", "kamesuizokukanoyatsu", "hitsujiumibenawatobi", "pandahatakejitensha",
+    "nekosuizokukanhon", "kamemomijinemuru", "hiyokokouenbooru", "hitsujimorioekaki", "kumayuuenchitaiko", "kaeruhatakenawatobi", "hitsujihanabatakeshabondama",
+    "kamemomijiodoru", "hiyokosuizokukanutau"
   ];
   function amaiBest() {
     try {
