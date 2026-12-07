@@ -6,12 +6,12 @@
 
 | 面 | 段 | id | 名前 | 季節 | 場所 | 動物 | ふるまい | 置き方 |
 |---|---|---|---|---|---|---|---|---|
-| 268 | XXL | hiyokohoshizoratabako | ほしぞらで ひよこが タバコを すう | "" | ほしぞら | ひよこ | タバコを すう | x=34 y=46 ぎゃく 背景ぎゃく |
-| 275 | XXL | hiyokokouennawatobi | こうえんで ひよこが なわとびを する | "" | こうえん | ひよこ | なわとびを する | x=30 y=46 |
-| 281 | XXL | hiyokomomijinawatobi | もみじの やまで ひよこが なわとびを する | aki | もみじの やま | ひよこ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく |
-| 256 | XXL | hiyokomomijitaiko | もみじの やまで ひよこが たいこを たたく | aki | もみじの やま | ひよこ | たいこを たたく | x=30 y=46 |
-| 299 | XXL | hiyokoyuuenchitaiko | ゆうえんちで ひよこが たいこを たたく | "" | ゆうえんち | ひよこ | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
-| 341 | XXL | hiyokohatakeoyatsu | はたけで ひよこが おやつを たべる | "" | はたけ | ひよこ | おやつを たべる | x=30 y=46 |
+| 268 | XXL | hiyokohoshizoratabako | ほしぞらで ひよこが タバコを すう | "" | ほしぞら | ひよこ | タバコを すう | x=38 y=46 ぎゃく 背景ぎゃく ground=G |
+| 275 | XXL | hiyokokouennawatobi | こうえんで ひよこが なわとびを する | "" | こうえん | ひよこ | なわとびを する | x=35 y=46 |
+| 281 | XXL | hiyokomomijinawatobi | もみじの やまで ひよこが なわとびを する | aki | もみじの やま | ひよこ | なわとびを する | x=34 y=46 ぎゃく 背景ぎゃく ground=G |
+| 256 | XXL | hiyokomomijitaiko | もみじの やまで ひよこが たいこを たたく | aki | もみじの やま | ひよこ | たいこを たたく | x=30 y=46 ground=G |
+| 299 | XXL | hiyokoyuuenchitaiko | ゆうえんちで ひよこが たいこを たたく | "" | ゆうえんち | ひよこ | たいこを たたく | x=34 y=46 ぎゃく 背景ぎゃく ground=G |
+| 341 | XXL | hiyokohatakeoyatsu | はたけで ひよこが おやつを たべる | "" | はたけ | ひよこ | おやつを たべる | x=28 y=46 |
 | 287 | XXL | hiyokodaidokorooyatsu | だいどころで ひよこが おやつを たべる | "" | だいどころ | ひよこ | おやつを たべる | x=34 y=46 ぎゃく 背景ぎゃく ground=C |
-| 263 | XXL | hiyokoumibebooru | うみべで ひよこが ボールで あそぶ | natsu | うみべ | ひよこ | ボールで あそぶ | x=30 y=46 ground=C |
-| 306 | XXL | hiyokokouenbooru | こうえんで ひよこが ボールで あそぶ | "" | こうえん | ひよこ | ボールで あそぶ | x=34 y=46 ぎゃく 背景ぎゃく |
+| 263 | XXL | hiyokoumibebooru | うみべで ひよこが ボールで あそぶ | natsu | うみべ | ひよこ | ボールで あそぶ | x=28 y=46 ground=W |
+| 306 | XXL | hiyokokouenbooru | こうえんで ひよこが ボールで あそぶ | "" | こうえん | ひよこ | ボールで あそぶ | x=30 y=46 ぎゃく 背景ぎゃく |
