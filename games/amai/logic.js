@@ -630,10 +630,15 @@
   // ---------------------------------------------------------------- 局面
 
   const trusted = new WeakSet();
+  // lite：数える・ヒント・生成の中だけで使って捨てる局面（外へ返さない・書きかえない）。凍らせない（v95。凍らせるのがヒントの時間の約 4 割だった。
+  //   計画書 docs/plans/amai-hint-10.md「v95：案 D」）。外へ返す局面は今までどおり全部凍らせる。凍った列はもう凍らせ直さない（中の箱も凍っている）
   function freezeState(o, lite) {
-    if (!lite) Object.freeze(o.cells);
-    for (const c of o.cols) { for (const bx of c) Object.freeze(bx); Object.freeze(c); }
-    Object.freeze(o.cols);
+    if (lite) { trusted.add(o); return o; }
+    Object.freeze(o.cells);
+    if (!Object.isFrozen(o.cols)) {
+      for (const c of o.cols) { if (Object.isFrozen(c)) continue; for (const bx of c) Object.freeze(bx); Object.freeze(c); }
+      Object.freeze(o.cols);
+    }
     for (const bx of o.slots) if (bx) Object.freeze(bx);
     Object.freeze(o.slots);
     Object.freeze(o);
@@ -718,7 +723,8 @@
     return null;
   }
 
-  function pressImpl(s, col) {
+  // lite：数える・ヒントの中だけで使う局面（凍らせない。freezeState）
+  function pressImpl(s, col, lite) {
     const reason = reasonFor(s, col);
     if (reason) return { state: s, outcome: Object.freeze({ kind: "invalid", reason, col }) };
     const slot = s.slots.indexOf(null);
@@ -740,7 +746,7 @@
     const f = s.cols[col][0];
     const slots = s.slots.slice();
     slots[slot] = { id: f.id, color: f.color, count: f.count };
-    const state = mkState(s, { cols, slots, presses: np });
+    const state = mkState(s, { cols, slots, presses: np }, lite);
     return { state, outcome: Object.freeze({ kind: "press", col, slot, id: f.id, color: f.color, count: f.count, opened: Object.freeze(opened), thawed: Object.freeze(thawed) }) };
   }
 
@@ -1150,13 +1156,39 @@
     const h = cellsHash(s.cells);   // 2026-11-26 から Zobrist（運ぶたびに直した指紋を使う。§1.14 N12）
     return k + (h[0] >>> 0).toString(36) + "." + (h[1] >>> 0).toString(36);
   }
-  // 押せる列を、解けそうな順に（solveSearch と同じ手がかり：いま運べる箱 → 1 箱で運び切れる箱 → 持ち玉の少ない箱 → 列の番号）
+  // 色 c の「ふちから同じ色をたどって届く数」（reachByColor(b)[c] と同じ値。v95）。ふちの角砂糖＝道のりの山 rt.heap[c] の中身なので、
+  //   そこから同じ色をたどるだけ（絵全体を見ない）。たどった印は終わりに消す（作業用の表は大きさごとに使い回す）
+  const seen2Cache = new Map();
+  function reachOf(b, c) {
+    const rt = b.rt, hn = rt.hn[c];
+    if (!hn) return 0;
+    const n = b.W * b.H, W = b.W, H = b.H, cells = b.cells;
+    let seen = seen2Cache.get(n);
+    if (!seen) { seen = new Uint8Array(n); seen2Cache.set(n, seen); }
+    const st = [], vis = [];
+    const h = rt.heap[c];
+    for (let j = 0; j < hn; j++) { const i = h[j]; if (!seen[i]) { seen[i] = 1; st.push(i); vis.push(i); } }
+    let R = 0;
+    while (st.length) {
+      const k = st.pop(); R++;
+      const x = k % W, y = (k - x) / W;
+      if (x > 0 && !seen[k - 1] && cells[k - 1] === c) { seen[k - 1] = 1; st.push(k - 1); vis.push(k - 1); }
+      if (x < W - 1 && !seen[k + 1] && cells[k + 1] === c) { seen[k + 1] = 1; st.push(k + 1); vis.push(k + 1); }
+      if (y > 0 && !seen[k - W] && cells[k - W] === c) { seen[k - W] = 1; st.push(k - W); vis.push(k - W); }
+      if (y < H - 1 && !seen[k + W] && cells[k + W] === c) { seen[k + W] = 1; st.push(k + W); vis.push(k + W); }
+    }
+    for (const i of vis) seen[i] = 0;
+    return R;
+  }
+  // 押せる列を、解けそうな順に（solveSearch と同じ手がかり：いま運べる箱 → 1 箱で運び切れる箱 → 持ち玉の少ない箱 → 列の番号）。
+  //   数えるのは押せる列の手前の箱の色だけ（v95。前は全部の色を reachByColor で数えていた。並びは同じ）
   function rescueCands(s) {
-    const R = reachByColor(boardOf(s), { n: 0 });
+    const b = boardOf(s), R = new Array(COLORS.length).fill(-1);
     const cands = [];
     for (let c = 0; c < COLS; c++) {
       if (reasonFor(s, c) !== null) continue;
       const f = s.cols[c][0];
+      if (R[f.color] < 0) R[f.color] = reachOf(b, f.color);
       cands.push({ c, wait: R[f.color] > 0 ? 0 : 1, stay: f.count > R[f.color] ? 1 : 0, count: f.count });
     }
     cands.sort((a, z) => (a.wait - z.wait) || (a.stay - z.stay) || (a.count - z.count) || (a.c - z.c));
@@ -1386,7 +1418,7 @@
     function start() {
       stack = [];
       const lk = look(s0);
-      if (memo.keep instanceof Set) memo.keep.add(lk.key);   // 遊んだ局面の鍵（覚えが満ちて消すとき、これだけ残す）
+      if (o.keep !== false && memo.keep instanceof Set) memo.keep.add(lk.key);   // 遊んだ局面の鍵（覚えが満ちて消すとき、これだけ残す）。ヒントの中の数え（keep: false）は足さない（v95）
       if (lk.won) { finish("exact", 1); return; }
       const m = memo.get(lk.key);
       if (m && m.x) { finish(m.v >= CAP ? "many" : "exact", m.v); return; }
@@ -1426,7 +1458,7 @@
             }
             if (steps - at >= max) break;
             const cd = fr.cands[fr.i++];
-            const r = pressImpl(fr.s, cd.c);
+            const r = pressImpl(fr.s, cd.c, true);
             if (r.outcome.kind !== "press") continue;
             const lk = look(r.state);
             if (fr.kids.has(lk.key)) continue;   // 同じ局面へ行く別の列は 1 つと数える
@@ -1471,7 +1503,8 @@
   const HINT_DEEP_CAP = 1000000;      // 100 いじょう で並んだ子を深く数える頭打ち。子の とける みち の上の限り（下の bound）が どれもこれ以下のときだけ深く数える
   const HINT_DEEP_LIMIT = 3000;       // 深く数えるとき、子 1 つで開く局面の上限（念のため。上の限りが HINT_DEEP_CAP 以下の局面は、測るとずっと少ない）
   const HINT_LOOK_DEPTH = 4;          // 上の限りが大きくて 100 いじょう で並んだ子を、何手先までの「詰まない手順の数」で比べるか（2026-12-13。計画書 amai-hint-10.md §2.3・§2.4）
-  const HINT_LOOK_LIMIT = 1;          // 詰まない手順を数えるとき、局面 1 つが詰んでいるかを見る makeCount の局面の上限（覚え → noWay → これ）
+  const HINT_LOOK_LIMIT = 1;          // 詰まない手順を数えるとき、局面 1 つが詰んでいるかを見る makeCount の局面の上限（覚え → noWay → これ）。
+                                      //   v95 から alive は makeCount を作らず、1 局面の答え（押せる列が無ければ ちょうど 0・あれば わからない）を直接出す（この値は 1 のまま）
   // とける みち の上の限り：押すたびに どれかの列の手前の箱が 1 つへるので、行き着き方（押した列の並び）は 列の長さの多項係数 以下
   //   （(L1+…+L4)! ÷ (L1!…L4!)）。cap を超えたら cap＋1 を返す（大きな数を作らない）
   function pathBound(s, cap) {
@@ -1524,7 +1557,7 @@
     function* spend() { while (quota <= 0) yield; used++; quota--; }
     // makeCount を区切って回す。stopAt（使った回数）に届いたら打ち切り（null）
     function* count(st, op, stopAt) {
-      const mc = makeCount(st, op);
+      const mc = makeCount(st, Object.assign({ keep: false }, op));   // ヒントの中で数えた局面は「遊んだ局面」（memo.keep）に足さない（v95。§1.14 N4）
       let base = 0;
       for (;;) {
         if (used >= stopAt) return null;
@@ -1545,9 +1578,14 @@
       else if (m && m.v > 0) a = 1;
       else if (noWay(st)) a = 0;
       else {
-        const r = yield* count(st, { limit: HINT_LOOK_LIMIT, memo }, stopAt);
-        if (!r) return -1;
-        a = r.result === "exact" && r.n === 0 ? 0 : 1;   // わからない（unknown）は詰んでいない
+        // makeCount を HINT_LOOK_LIMIT（1）局面だけ回したのと同じ答え・同じ歩（v95。前は makeCount を作って回していた）：
+        //   覚え・noWay は上で見た。1 局面目を開くと上限に届くので、押せる列が無ければ ちょうど 0（覚える）、あれば わからない（＝詰んでいない）。歩は落ち着かせる 1 回
+        if (used >= stopAt) return -1;
+        yield* spend();
+        let any = false;
+        for (let c = 0; c < COLS && !any; c++) if (reasonFor(st, c) === null) any = true;
+        if (any) a = 1;
+        else { memoPut(memo, key, 0, true, -1); a = 0; }
       }
       aliveCache.set(key, a);
       return a;
@@ -1564,8 +1602,9 @@
       if (a && d === 0) n = 1;
       else if (a) {
         const seen = new Set();
+        keepCells.add(st.cells);   // ここから押す列を次々に試す：表を引き取らせない（v95。§1.14 N13 と同じ。表の作り直しを止める）
         for (const cd of rescueCands(st)) {
-          const r = pressImpl(st, cd.c);
+          const r = pressImpl(st, cd.c, true);
           if (r.outcome.kind !== "press") continue;
           yield* spend();
           const t = settleLite(r.state);
@@ -1594,8 +1633,9 @@
         const kids = [];
         const seen = new Map();   // 鍵 → 子（同じ局面へ行く列は最初の 1 つ）
         const byCol = new Map();  // 列 → 子（④" で覚えの手から引く）
+        keepCells.add(S.cells);   // 同じ（v95）
         for (const cd of rescueCands(S)) {
-          const r = pressImpl(S, cd.c);
+          const r = pressImpl(S, cd.c, true);
           if (r.outcome.kind !== "press") continue;
           yield* spend();
           const t = settleLite(r.state);
