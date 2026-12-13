@@ -2802,7 +2802,7 @@ export const tests = [
     },
   },
   {
-    id: 'AW46', tier: 'full', title: 'あまいもの とける みち と もどす先（2026-11-26。約束 §1.14）：①80 面（前の絵）で解の 1 手目を押してから まちがえて うごかせなくなると、［だいじょうぶな ところまで もどす］は覚えている「とける」いちばん新しい局面へ（面の最初まで戻らない。Node で同じ手を数えた戻し先と同じ）・戻ったら数が 1 とおり いじょう ②ちょうせん（43 面）でも同じ ③1手もどす・やりなおし・開き直し（途中から再開）のあとも、その局面の数（Node で数え直した数と同じ） ④実時間で数えるのに長くかかる局面（80 面の 1 手目の まちがい）では「かぞえてるよ…」を出してから「わからない」か数 ⑤SE 縦・Safari 縦・SE 横・Safari 横で、どの言葉と 100 いじょう の棒も巣をはさんで はみ出さない',
+    id: 'AW46', tier: 'full', title: 'あまいもの とける みち と もどす先（2026-11-26。約束 §1.14）：①80 面（前の絵）で解の 1 手目を押してから まちがえて うごかせなくなると、［だいじょうぶな ところまで もどす］は覚えている「とける」いちばん新しい局面へ（面の最初まで戻らない。Node で同じ手を数えた戻し先と同じ）・戻ったら数が 1 とおり いじょう ②ちょうせん（43 面）でも同じ ③1手もどす・やりなおし・開き直し（途中から再開）のあとも、その局面の数（Node で数え直した数と同じ） ④実時間で数えるのに長くかかる局面（80 面の 1 手目の まちがい。Worker の答えを 0.6 秒 おくらせて長くする。課題 AM-41）では「かぞえてるよ…」を出してから「わからない」か数 ⑤SE 縦・Safari 縦・SE 横・Safari 横で、どの言葉と 100 いじょう の棒も巣をはさんで はみ出さない',
     async run({ browser, check, root }) {
       const L = loadLogic(root);
       const { ctx, page } = await openG(browser, 'AW46', { v: SMOKE_V() });
@@ -2836,8 +2836,19 @@ export const tests = [
       check(`③1手もどす（${J(u)}）・やりなおし（${J(rs)}）・開き直し（前 ${J(before.shown)} → ${J(re)}）のあとも その局面の数`, u.ok && rs.ok && re.ok && before.ok && re.presses === 4 && re.shown.state === before.shown.state && re.shown.n === before.shown.n, { u, rs, before, re });
       await ctx.close();
       // ④ 実時間（早送りなし）で「かぞえてるよ…」
+      //   Worker の答えを 0.6 秒 おくらせて「数えるのに長くかかる」を作る（v95。課題 AM-41：80 面の 1 手目の まちがいの数えは、
+      //   このクラウドでは 1 回目の答え（わからない）まで約 0.2 秒で、出すまでの待ち COUNT_SHOW_MS 0.25 秒より短い。単独では毎回、
+      //   full では重さしだいで「かぞえてるよ…」が出なかった。局面の速さに頼らない。見張りの 8 秒よりずっと短い）
       {
-        const { ctx: c2, page: p2 } = await newPage(browser, SMOKE_V(), 'AW46-実時間', {});
+        const SLOW_WORKER = () => {
+          const W = window.Worker;
+          if (typeof W !== 'function') return;
+          window.Worker = class extends W {
+            get onmessage() { return super.onmessage; }
+            set onmessage(f) { super.onmessage = typeof f === 'function' ? (ev) => setTimeout(() => f.call(this, ev), 600) : f; }
+          };
+        };
+        const { ctx: c2, page: p2 } = await newPage(browser, SMOKE_V(), 'AW46-実時間', { initScript: SLOW_WORKER });
         await gotoG(p2);
         await setOldLevel(p2, 80);
         await sleep(300);
@@ -2855,7 +2866,7 @@ export const tests = [
           ob.disconnect();
           return { wrong, texts, end: G.getState().paths, ms: Math.round(performance.now() - t0) };
         }, sol80[0]);
-        check(`④実時間で長くかかる局面（列 ${seen.wrong}・${seen.ms}ms）は「かぞえてるよ…」を出してから（${J([...new Set(seen.texts)].slice(0, 6))}）→ ${J(seen.end)}`, seen.texts.includes('counting:かぞえてるよ…') && ['unknown', 'some', 'many', 'exact'].includes(seen.end.state) && (seen.end.state !== 'unknown' || seen.end.text === 'とける みち まだ わからない'), seen);
+        check(`④実時間で長くかかる局面（Worker の答えを 0.6 秒 おくらせる・列 ${seen.wrong}・${seen.ms}ms）は「かぞえてるよ…」を出してから（${J([...new Set(seen.texts)].slice(0, 6))}）→ ${J(seen.end)}`, seen.texts.includes('counting:かぞえてるよ…') && ['unknown', 'some', 'many', 'exact'].includes(seen.end.state) && (seen.end.state !== 'unknown' || seen.end.text === 'とける みち まだ わからない'), seen);
         await c2.close();
       }
       // ⑤ 画面の大きさ：どの言葉も はみ出さない
