@@ -10,6 +10,7 @@
  *                                                   COUNT_DEEP_LIMIT 局面まで数え続ける（2026-12-07。約束 §1.14 N15。新しい頼み・stop で取りやめ）
  *   { t: "rewind", seq, mk, states, base0Sure }   … 戻し先を探す（覚えを使う）
  *   { t: "hint", seq, mk, state, steps }          … ヒントの手を決める（logic の makeHintPlan。覚えを使う。2026-12-07・計画書 amai-hint-ticket.md §1.6）
+ *                                                   part：true なら、手が 1 つ増えるたびに途中の答え（part: true）も送る（2026-12-13。計画書 amai-hint-10.md §3.3）
  *   { t: "stop" }                                 … 今の調べをやめる
  *   （state・states の cells は Int8Array で来る。写さずに渡すため。ここで普通の配列に戻してから validateState に通す）
  * 答え（ここ → 画面）：
@@ -18,7 +19,8 @@
  *   { t: "count", seq, result, n, size, more }    … 数え終えた（size＝覚えの件数。テスト用。more＝true なら続けて深く数える）
  *   { t: "count", seq, deep: true, result, n, size } … 深く数え終えた（seq は もとの頼みと同じ）
  *   { t: "rewind", seq, k, sure } / { t: "rewind", seq, bad: true }   … 戻し先（bad＝局面が壊れていた：画面のスレッドで探し直す）
- *   { t: "hint", seq, why, plan, key0 }           … ヒントの手（why＝ok・zero・unknown・bad。plan＝[{ c, key, v, x, d }]。key0＝計算を始めた局面の鍵）
+ *   { t: "hint", seq, why, plan, key0 }           … ヒントの手（why＝ok・zero・unknown・bad。plan＝[{ c, key, v, x, d, look }]。key0＝計算を始めた局面の鍵）
+ *   { t: "hint", seq, part: true, plan, key0 }    … 途中の答え（頼みに part: true のときだけ。plan＝出来た手まで。前に送った手は変わらず、後ろに足されるだけ。終わりの答えは上の形で part なし）
  *   { t: "fail", why }                            … logic.js が読めない・落ちた（画面は今までの区切って回す作りに戻る）
  */
 "use strict";
@@ -66,8 +68,8 @@
     } else if (m.t === "hint") {
       const st = L.validateState(unpack(m.state));
       if (!st) { job = null; post({ t: "hint", seq, why: "bad", plan: [], key0: null }); return; }
-      const steps = Number.isSafeInteger(m.steps) ? m.steps : undefined;   // 無ければ HINT_STEPS（5）
-      job = { t: "hint", seq, r: L.makeHintPlan(st, { steps, memo: memoFor(m.mk) }) };
+      const steps = Number.isSafeInteger(m.steps) ? m.steps : undefined;   // 無ければ HINT_STEPS（10）
+      job = { t: "hint", seq, r: L.makeHintPlan(st, { steps, memo: memoFor(m.mk) }), part: m.part === true, sent: 0 };
     }
     lastBeat = now();
     if (!looping) { looping = true; setTimeout(loop, 0); }
@@ -78,7 +80,14 @@
     const t0 = now();
     let r = null;
     try {
-      do { r = j.r.run(SLICE_STEPS); } while (!r.done && now() - t0 < SLICE_MS);
+      do {
+        r = j.r.run(SLICE_STEPS);
+        // 途中の答え（hint の part）：手が増えたら送る（終わったときは下の終わりの答えだけ）
+        if (j.part && !r.done && Array.isArray(r.plan) && r.plan.length > j.sent) {
+          j.sent = r.plan.length;
+          post({ t: "hint", seq: j.seq, part: true, plan: r.plan, key0: r.key0 });
+        }
+      } while (!r.done && now() - t0 < SLICE_MS);
     } catch (e) { job = null; looping = false; post({ t: "fail", why: "run" }); return; }
     if (job !== j) { setTimeout(loop, 0); return; }
     if (r.done) {

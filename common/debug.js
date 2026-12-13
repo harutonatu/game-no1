@@ -197,9 +197,50 @@
       try { delete window.YubiDebug; } catch (e) { window.YubiDebug = undefined; }
     }
 
+    // 計測の道具（ゲームが登録する。ふだんは何も呼ばれない）
+    // fields：入力欄 [{ id, label, type: "number"|"checkbox", value, min }]。run(progress, values) に { 欄の id: 値 } を渡す
+    var toolMap = {};
+    function normFields(fs) {
+      if (!Array.isArray(fs)) return [];
+      var out = [], seen = {};
+      fs.forEach(function (f) {
+        if (!f || typeof f.id !== "string" || !/^[a-z][a-z0-9]*$/.test(f.id) || seen[f.id]) return;
+        var type = f.type === "checkbox" ? "checkbox" : "number";
+        seen[f.id] = true;
+        out.push({ id: f.id, label: String(f.label || f.id), type: type,
+          value: type === "checkbox" ? !!f.value : (f.value === undefined || f.value === null ? "" : String(f.value)),
+          min: typeof f.min === "number" && isFinite(f.min) ? f.min : null });
+      });
+      return out;
+    }
+    // 欄の値を直す：checkbox は true/false、number は数字に読めれば数、読めなければ文字のまま（判定は道具がする）
+    function fieldValue(f, v) {
+      if (f.type === "checkbox") return v === true || v === "true" || v === 1 || v === "1" || v === "on";
+      var t = v === undefined || v === null ? "" : String(v).trim();
+      return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : t;
+    }
+    function tool(id, def) {
+      if (typeof id !== "string" || !/^[a-z][a-z0-9]*$/.test(id) || !def || typeof def.run !== "function") return false;
+      toolMap[id] = { label: String(def.label || id), run: def.run, fields: normFields(def.fields) };
+      emit({ type: "tools" });
+      return true;
+    }
+    function tools() {
+      return Object.keys(toolMap).sort().map(function (k) {
+        return { id: k, label: toolMap[k].label, fields: toolMap[k].fields.map(function (f) { return { id: f.id, label: f.label, type: f.type, value: f.value, min: f.min }; }) };
+      });
+    }
+    function runTool(id, progress, values) {
+      if (!Object.prototype.hasOwnProperty.call(toolMap, id)) return Promise.reject(new Error("道具がない: " + id));
+      var t = toolMap[id], vals = {}, given = values && typeof values === "object" ? values : {};
+      t.fields.forEach(function (f) { vals[f.id] = fieldValue(f, Object.prototype.hasOwnProperty.call(given, f.id) ? given[f.id] : f.value); });
+      try { return Promise.resolve(t.run(typeof progress === "function" ? progress : function () {}, vals)).then(String); }
+      catch (e) { return Promise.reject(e); }
+    }
+
     var api = {
       enabled: true,
-      version: 1,                      // この窓口（命令と戻り値の形）の版。形を変えたら上げる
+      version: 2,                      // この窓口（命令と戻り値の形）の版。形を変えたら上げる
       startedAt: new Date(t0).toISOString(),
       scriptURL: me,
       log: function (level, msg) { return add(["error", "warn", "log", "info"].indexOf(level) >= 0 ? level : "log", "app", Array.prototype.slice.call(arguments, 1)); },
@@ -209,9 +250,12 @@
       clear: clear,
       subscribe: subscribe,
       command: command,
+      tool: tool,
+      tools: tools,
       commands: list,
       run: run,
       stop: stop,
+      runTool: runTool,
       describe: describe,
     };
     return { api: api };
@@ -253,6 +297,9 @@
 
     D.command("tap", function (a) { return tap(a || {}); },
       { desc: "座標か要素に合成のポインタイベントを送る（人の操作扱いにはならない）", args: "{ x, y } または { selector, index? }" });
+
+    D.command("tool", function (a) { return D.runTool(a && a.id, a && a.progress, a && a.values); },
+      { desc: "計測の道具を走らせて結果の文字を返す（道具はページが D.tool で登録したもの）", args: "{ id: 道具の id, values?: { 欄の id: 値 } }（一覧と欄は D.tools()。values を省いた欄は既定の値）" });
 
     D.command("report", function () { return report(); }, { desc: "コピー用の文字（環境とログをまとめたもの）", args: "なし" });
 
@@ -481,6 +528,7 @@
   // ================================================================
   function startOverlay(D) {
     var host, root, btn, panel, countEl, bodyEl, statusEl, timer = 0, open = false, placed = null;
+    var toolText = "", toolBusy = false, toolVals = {};   // toolVals：道具ごとの入力欄の値（入力のたびに覚える。パネルを開き直しても残す）
     var mo = null;                        // カードの出入りを見張る（T-33）
     var MO_PRESS = "button, a[href], input, select, textarea, [role=button], [data-cmd], [data-action], label";
     var CSS =
@@ -504,6 +552,13 @@
       ".row{font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;padding:3px 0;border-bottom:1px solid #222842}" +
       ".row.error{color:#ff9a9a}.row.warn{color:#ffd27a}" +
       "pre{font-family:ui-monospace,Menlo,monospace;font-size:12px;white-space:pre-wrap;word-break:break-all;margin:0}" +
+      ".tool-out{margin:6px 0}" +
+      ".tools button{min-height:44px;min-width:44px;padding:0 12px;margin:2px 6px 2px 0;border-radius:10px;border:1px solid #59618a;background:#262c42;font-size:14px}" +
+      ".tools button[aria-disabled=true]{opacity:.5}" +
+      ".tool{margin:4px 0 8px;padding:4px 0;border-bottom:1px solid #222842}" +
+      ".tool label{display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:2px 12px 2px 0;font-size:14px}" +
+      ".tool input[type=number]{width:88px;min-height:44px;font-size:16px;padding:0 8px;border-radius:8px;border:1px solid #59618a;background:#0e1220;color:#e9ecf5}" +
+      ".tool input[type=checkbox]{width:28px;height:28px;margin:0}" +
       "textarea{width:100%;height:160px;font-size:12px;font-family:ui-monospace,Menlo,monospace}";
 
     function mount() {
@@ -539,6 +594,8 @@
         if (k === "close") setOpen(false);
         else if (k === "stop") D.stop();
         else if (k === "copy") copy();
+        else if (k === "tool") runToolBtn(b.getAttribute("data-id"));
+        else if (k === "toolcopy") { if (toolText) copyText(toolText); }
       });
       document.documentElement.appendChild(host);
       update();
@@ -606,12 +663,68 @@
 
     function render() {
       bodyEl.textContent = "";
+      renderTools();
       var h = document.createElement("h3"); h.className = "logs-h"; bodyEl.appendChild(h);
       var box = document.createElement("div"); box.className = "logs"; bodyEl.appendChild(box);
       var h2 = document.createElement("h3"); h2.textContent = "環境"; bodyEl.appendChild(h2);
       var pre = document.createElement("pre"); pre.className = "info"; pre.textContent = "読み込み中…"; bodyEl.appendChild(pre);
       renderLogs();
       D.run("info").then(function (r) { pre.textContent = r.ok ? JSON.stringify(r.result, null, 1) : "取れなかった: " + r.error; });
+    }
+    function renderTools() {
+      var ts = D.tools();
+      if (!ts.length) return;
+      var sec = document.createElement("div"); sec.className = "tools";
+      var th = document.createElement("h3"); th.textContent = "計測"; sec.appendChild(th);
+      ts.forEach(function (t) {
+        var box = document.createElement("div"); box.className = "tool"; box.setAttribute("data-tool", t.id);
+        var vals = toolVals[t.id] || (toolVals[t.id] = {});
+        (t.fields || []).forEach(function (f) {
+          var lab = document.createElement("label");
+          var inp = document.createElement("input");
+          inp.setAttribute("data-field", f.id);
+          if (f.type === "checkbox") {
+            inp.type = "checkbox";
+            inp.checked = Object.prototype.hasOwnProperty.call(vals, f.id) ? !!vals[f.id] : !!f.value;
+            inp.addEventListener("change", function () { vals[f.id] = inp.checked; });
+            lab.appendChild(inp); lab.appendChild(document.createTextNode(f.label));
+          } else {
+            inp.type = "number"; inp.setAttribute("inputmode", "numeric"); inp.setAttribute("enterkeyhint", "done");
+            if (f.min !== null && f.min !== undefined) inp.min = String(f.min);
+            inp.value = Object.prototype.hasOwnProperty.call(vals, f.id) ? String(vals[f.id]) : String(f.value);
+            inp.addEventListener("input", function () { vals[f.id] = inp.value; });
+            lab.appendChild(document.createTextNode(f.label)); lab.appendChild(inp);
+          }
+          box.appendChild(lab);
+        });
+        var b = document.createElement("button"); b.type = "button"; b.setAttribute("data-debug", "tool"); b.setAttribute("data-id", t.id);
+        b.textContent = t.label; if (toolBusy) b.setAttribute("aria-disabled", "true");
+        box.appendChild(b);
+        sec.appendChild(box);
+      });
+      var out = document.createElement("pre"); out.className = "tool-out"; out.textContent = toolText; out.hidden = !toolText; sec.appendChild(out);
+      var cb = document.createElement("button"); cb.type = "button"; cb.setAttribute("data-debug", "toolcopy"); cb.textContent = "けっかを コピー"; cb.hidden = !toolText;
+      sec.appendChild(cb);
+      bodyEl.appendChild(sec);
+    }
+    function setToolBusy(v) {
+      toolBusy = v;
+      var bs = bodyEl.querySelectorAll('[data-debug="tool"]');
+      for (var i = 0; i < bs.length; i++) { if (v) bs[i].setAttribute("aria-disabled", "true"); else bs[i].removeAttribute("aria-disabled"); }
+    }
+    function runToolBtn(id) {
+      if (toolBusy || !id) return;
+      setToolBusy(true);
+      statusEl.textContent = "けいそくちゅう…";
+      D.run("tool", { id: id, values: toolVals[id] || {}, progress: function (m) { if (statusEl) statusEl.textContent = "けいそくちゅう " + m; } }).then(function (r) {
+        toolText = r.ok ? r.result : "計測できなかった: " + r.error;
+        if (!host) return;
+        setToolBusy(false);
+        statusEl.textContent = r.ok ? "計測が終わりました。［けっかを コピー］で送れます。" : "計測に失敗しました。";
+        var out = bodyEl.querySelector(".tool-out"), cb = bodyEl.querySelector('[data-debug="toolcopy"]');
+        if (out) { out.textContent = toolText; out.hidden = false; }
+        if (cb) cb.hidden = false;
+      });
     }
     function renderLogs() {
       var h = bodyEl.querySelector(".logs-h"), box = bodyEl.querySelector(".logs");
@@ -631,7 +744,11 @@
     function copy() {
       statusEl.textContent = "まとめています…";
       D.run("report").then(function (r) {
-        var text = r.ok ? r.result : "報告を作れなかった: " + r.error;
+        copyText(r.ok ? r.result : "報告を作れなかった: " + r.error);
+      });
+    }
+    function copyText(text) {
+      {
         var done = function () { statusEl.textContent = "コピーしました。Claude へのメッセージに貼り付けて送ってください。"; };
         var manual = function () {
           statusEl.textContent = "自動でコピーできませんでした。下の枠を長押しして「すべてを選択」→「コピー」してください。";
@@ -651,7 +768,7 @@
         };
         if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, legacy);
         else legacy();
-      });
+      }
     }
 
     // ---- 置き場所：押せる要素（44px のボタンなど）と重ならない所を探す ----

@@ -37,7 +37,7 @@ iPhone の Safari で不具合が出たとき、PC なしで原因の手がか�
 | 名前 | 中身 |
 |---|---|
 | `enabled` | 常に `true`（無効のときは窓口ごとない） |
-| `version` | 窓口の形の版（いまは 1）。命令や戻り値の形を変えたら上げる |
+| `version` | 窓口の形の版（いまは 2）。命令や戻り値の形を変えたら上げる |
 | `run(名前, 引数)` | 命令を実行。**必ず** `Promise<{ ok: true, result, command, ms } \| { ok: false, error, command, ms }>` を返し、例外を投げない。ない命令は `{ ok: false, error, commands: [一覧] }`。`result` は JSON にできる形に直してある（循環・関数・DOM 要素は文字に置き換え） |
 | `command(名前, 関数, { desc, args })` | 命令を足す。名前は英小文字で始まる英数字 |
 | `commands()` | 命令の一覧 `[{ name, desc, args }]` |
@@ -46,6 +46,8 @@ iPhone の Safari で不具合が出たとき、PC なしで原因の手がか�
 | `errorCount()` / `dropped()` | エラーの件数 / 上限で捨てた件数 |
 | `log(level, ...値)` | ページから任意のログを足す（source は `app`） |
 | `clear()` | ログと件数を消す |
+| `tool(id, { label, run, fields? })` | 計測の道具を足す。`id` は `/^[a-z][a-z0-9]*$/`、`run(progress, values)` は Promise<文字>（か文字）を返す（`progress(文字)` で進みを知らせる）。`fields`（2026-12-13）は入力欄 `[{ id, label, type: "number"\|"checkbox", value, min? }]`：パネルのボタンの前に欄を出す（数字は `type=number`・`inputmode=numeric`・文字 16px・高さ 44px 以上、checkbox はラベルごと 44px 以上。欄は `.tool[data-tool=道具の id]` の中の `input[data-field=欄の id]`）。値は入力のたびに覚え（パネルを閉じて開き直しても残る。ページを開き直すと既定に戻る）、`values`＝`{ 欄の id: 値 }` で渡す（checkbox は true/false、数字は数字に読めれば数・読めなければ入れた文字のまま。範囲の判定は道具がする）。同じ id は上書き。パネルに道具ごとのボタン（`data-debug="tool"`・`data-id`）・結果 `<pre class="tool-out">`・［けっかを コピー］（`data-debug="toolcopy"`）が出る。デバッグでないとき窓口ごとないので、呼ぶ前に `window.YubiDebug && typeof window.YubiDebug.tool === "function"` を確かめる |
+| `tools()` | 道具の一覧 `[{ id, label, fields }]` |
 | `stop()` | デバッグを終わる（console を元に戻す・イベントを外す・印を消す・URL の `debug=1` を外す・窓口を消す） |
 
 ログ1件の形：`{ id, t（読み込みからの ms）, time（ISO）, level: "error"|"warn"|"log"|"info", source: "onerror"|"load"|"rejection"|"console"|"app", msg }`。
@@ -62,6 +64,7 @@ iPhone の Safari で不具合が出たとき、PC なしで原因の手がか�
 | `state` | なし | `{ games: [{ name: "IrobinGame" など, via: "getState"|"snapshot", methods, state }] }`。ゲームがテスト用に公開している `window.〇〇Game` を読むだけ（ブロック・2048 は窓口がないので空） |
 | `storage` | `{ op: "keys"|"get"|"set"|"remove", key?, value? }` | localStorage の読み書き。ゲームの多くは開き直したときに読み直す |
 | `tap` | `{ x, y }` または `{ selector, index? }` | 要素の中心（または座標）の一番上の要素に `pointerdown → mousedown → pointerup → mouseup → click` を送る。`{ x, y, target, sent, trusted: false }` |
+| `tool` | `{ id, values? }` | 登録された道具を走らせ、結果の文字を返す（中継からも走らせられる）。`values` を省いた欄は既定の値。ない id は `{ ok: false }` |
 | `report` | なし | コピー用の文字（ページ・版・エラー件数・ログ・info・state） |
 
 ### tap の制限（合成のイベント）

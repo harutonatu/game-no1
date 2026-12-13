@@ -557,7 +557,7 @@ const M = [
   ['MA93 あまいものあつめ：ちょうせんの途中の面えらびで ふつうの とちゅうが消えることを知らせない（見つける：AW42・AW44）', 'UX', 'games/amai/main.js', 'const normalMid = !!(sv && Array.isArray(sv.presses) && sv.presses.length > 0);', 'const normalMid = false;'],
   ['MA94 あまいものあつめ：とける みち を数えるのを上限で打ち切ったのに「ちょうど」と言う（わからない・N いじょう が ちょうどの数になる。見つける：AL27）', 'ルール', 'games/amai/logic.js', 'finish(t >= CAP ? "many" : t >= 1 ? "some" : "unknown", Math.min(CAP, t));', 'finish("exact", Math.min(CAP, t));'],
   ['MA95 あまいものあつめ：打ち切ったときの「N いじょう」を ちょうどの数として覚える（次に数えると少ない数のまま。見つける：AL27）', 'ルール', 'games/amai/logic.js', 'else if (t >= 1) memoPut(memo, stack[j].key, t, false, stack[j].win);', 'else if (t >= 1) memoPut(memo, stack[j].key, t, true, stack[j].win);'],
-  ['MA96 あまいものあつめ：だいじょうぶな ところまで もどす が とける みち の覚えを使わない（覚えている「とける」局面より前、面の最初まで戻る。見つける：AW46）', 'お助け', 'games/amai/main.js', 'L.makeRewind(states, { base0Sure: !custom, memo: memoNow() })', 'L.makeRewind(states, { base0Sure: !custom })'],
+  ['MA96 あまいものあつめ：だいじょうぶな ところまで もどす（Worker の戻し先の調べ）が とける みち の覚えを使わない（覚えている「とける」局面より前、面の最初まで戻る。見つける：AW46 ①②）', 'お助け', 'games/amai/count-worker.js', 'L.makeRewind(list, { base0Sure: m.base0Sure === true, memo: memoFor(m.mk) })', 'L.makeRewind(list, { base0Sure: m.base0Sure === true })'],
   ['MA97 あまいものあつめ：覚えの無い局面の戻し先を、数える処理でなく今までの makeRescue（60）で調べる（見つける：AL27）', 'お助け', 'games/amai/logic.js', 'cur = memo ? { k, base: 0, cnt: true,', 'cur = false ? { k, base: 0, cnt: true,'],
   ['MA98 あまいものあつめ：とける みち の覚えが満ちたとき、遊んだ局面の分も残さず全部忘れる（見つける：AL27）', 'お助け', 'games/amai/logic.js', 'for (const kk of memo.keep) { const e = memo.get(kk); if (e) saved.push([kk, e]); }', 'void 0;'],
   // 速くする（2026-11-26。計画書 docs/plans/amai-worker.md・約束 §1.14 N11〜N14）
@@ -611,6 +611,9 @@ const M = [
   ['MA142 あまいものあつめ：深く数えた答えで予備軍か調べない（カードが出ない。見つける：AW54 ①④）', 'ルール', 'games/amai/main.js', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();\n    onCounted();', '    countRes = { result: m.result, n: Number.isSafeInteger(m.n) ? m.n : 0 };\n    renderPaths();'],
   ['MA143 あまいものあつめ：ヒントの手で同じ値のとき「ちょうど」の子を先にしない（見つける：AL31 ①。2 面・子の上限 3）', 'ルール', 'games/amai/logic.js', 'const better = (a, z) => (z.v - a.v) || ((z.x ? 1 : 0) - (a.x ? 1 : 0)) || (a.i - z.i);', 'const better = (a, z) => (z.v - a.v) || (a.i - z.i);'],
   ['MA144 あまいものあつめ：102 面（pandahanabatakenemuru）の絵の 1 行を、ぽつんを直す前の行に戻す（ぽつんが 200 を超え地図 FNV が変わる。見つける：AL34・AL29）', 'ルール', 'games/amai/pictures-d.js', '"SSOYYYYYOSSSSSSSSSSSSSSWWVVWSSSSSSSSKSSSSSSSWWWWWWWWSKOOKCKCKYKS"', '"SSOYYYYYOSSSSSSSSSSSSSSWWVWWSSSSSSSSKSSSSSSSWWWWWWWWSKOOKCKCKYKS"'],
+  ['MA145 あまいものあつめ：上の限りが大きい同点で 詰まない手順の数（look）を見ず並び順で選ぶ（見つける：AL31 ①）', 'ルール', 'games/amai/logic.js', 'pick = got.sort((a, z) => (z.n - a.n) || (a.kd.i - z.kd.i))[0].kd;', 'pick = got.sort((a, z) => (a.kd.i - z.kd.i))[0].kd;'],
+  ['MA146 あまいものあつめ：5 秒の打ち切りで出来た手を捨てる（今までの取りやめのまま。見つける：AW52）', 'ルール', 'games/amai/main.js', 'if (p && p.plan.length >= 1 && check()) {', 'if (false && p && p.plan.length >= 1 && check()) {'],
+  ['MA147 あまいものあつめ：ヒントが覚えの道しるべ（とける 1 つめの手 c）を見ない（子が全部わからないとき 0 手。見つける：AL35 ①）', 'ルール', 'games/amai/logic.js', 'const kd = m && isInt(m.c) && m.c >= 0 && isInt(m.v) && m.v >= 1 ? byCol.get(m.c) : null;', 'const kd = null;'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）
   ['MC1 ぼくのまち：いりぐちと つながっていなくても 育つ（connected が みちの塊が あるだけで真。見つける：CL3）', 'ルール', 'games/machi/logic.js', 'return z >= 0 && s.net.comps[z] && s.net.comps[z].entry;', 'return z >= 0 && !!s.net.comps[z];'],

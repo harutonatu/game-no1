@@ -2118,12 +2118,12 @@ export const tests = [
   },
   // ---------- ヒントの手の決め方（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§6.1・約束 §1.15 H1・H2） ----------
   {
-    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・同じ値なら ちょうどの子が先（2 面・子の上限 3）・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 5 手、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
+    id: 'AL31', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの手の決め方 makeHintPlan（計画書 amai-hint-ticket.md §1.2・§1.3）：①手で組んだ小さな局面と面の終わり近くの局面で、各手＝押して落ち着いた子のうち とける みち（テストの中の総当たり・上限なし）がいちばん大きい子・同じなら hintCands（rescueCands）の順・同じ値なら ちょうどの子が先（2 面・子の上限 3）・クリアできる子が先・100 を超えて並んだ子は深く数えた数（d）で決まる・上の限りが大きくて 100 いじょう で並んだ子は 詰まない手順の数（look。深さ HINT_LOOK_DEPTH）の大きい子（2026-12-13。計画書 amai-hint-10.md §2.4） ②1・3・13 面の最初（道しるべつきで数えた覚えを使う）で 10 手（予算の中で出た手。クリアで止まってよい）、案内どおり押して落ち着いた局面の鍵が plan[i].key・どの局面も 1 とおり いじょう ③steps 3 なら 3 手・あと 2 手でクリアの局面は 2 手で止まる・予算 0 なら 1 手で深く数えない ④ちょうど 0 の局面は zero・上限 0 は unknown・壊れた局面／クリアした局面／steps 0 は bad・例外なし ⑤決定的（2 回同じ・run(1)・run(7) の小分けでも同じ・小分けの途中の plan は前に返した手が変わらず だんだん長くなるだけ）⑥元の局面を変えない ⑦ちょうせん（わく 2）でも ②',
     run({ check, root }) {
       const L = load(root);
       if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function' || typeof L.hintCands !== 'function' || typeof L.hintBound !== 'function') throw new Error('makeHintPlan・hintSearch・hintCands・hintBound が無い（計画書 §1.2）');
-      check(`定数：HINT_STEPS 5（${L.HINT_STEPS}）・HINT_CHILD_LIMIT 200（${L.HINT_CHILD_LIMIT}）・HINT_BUDGET・HINT_DEEP_CAP・HINT_DEEP_LIMIT が正の整数・HINT_DEEP_CAP は COUNT_CAP より大きい`,
-        L.HINT_STEPS === 5 && L.HINT_CHILD_LIMIT === 200 && [L.HINT_BUDGET, L.HINT_DEEP_CAP, L.HINT_DEEP_LIMIT].every((v) => Number.isSafeInteger(v) && v > 0) && L.HINT_DEEP_CAP > L.COUNT_CAP, null);
+      check(`定数：HINT_STEPS 10（${L.HINT_STEPS}）・HINT_CHILD_LIMIT 200（${L.HINT_CHILD_LIMIT}）・HINT_LOOK_DEPTH 4（${L.HINT_LOOK_DEPTH}）・HINT_LOOK_LIMIT 1（${L.HINT_LOOK_LIMIT}）・HINT_BUDGET・HINT_DEEP_CAP・HINT_DEEP_LIMIT が正の整数・HINT_DEEP_CAP は COUNT_CAP より大きい`,
+        L.HINT_STEPS === 10 && L.HINT_CHILD_LIMIT === 200 && L.HINT_LOOK_DEPTH === 4 && L.HINT_LOOK_LIMIT === 1 && [L.HINT_BUDGET, L.HINT_DEEP_CAP, L.HINT_DEEP_LIMIT].every((v) => Number.isSafeInteger(v) && v > 0) && L.HINT_DEEP_CAP > L.COUNT_CAP, null);
       const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
       // 総当たり（AL27 と同じ別の作り。上限なし）：落ち着かせ → 押せる列を全部 → 同じ局面へ行く列は 1 つ → クリアで 1
       const keyOf = (s) => J([s.cells, s.cols, s.slots]);
@@ -2190,6 +2190,44 @@ export const tests = [
           h.why === 'ok' && h.plan.length === 1 && !!ref.k && h.plan[0].c === ref.k.c && h.plan[0].d === bf(ref.k.u) && h.plan[0].v === 100, { h, ref: ref.vals });
         deepAll++;
       }
+      // ① 上の限りが大きくて 100 いじょう で並んだ子は、詰まない手順の数（look）の大きい子（2026-12-13。変異 MA145）
+      //   117 ちょうせんの解の 20 手目〜60 手目で、上の限りが HINT_DEEP_CAP より大きく 100 いじょう の子が 2 つ以上あり、
+      //   詰まない手順の数がいちばん大きい子が並び順の先頭ではない（look を見ないと選ぶ列が変わる）最初の局面（変異 MA145 の見逃しを直す）。
+      //   テストの中の数え方：子から HINT_LOOK_DEPTH 手先まで（同じ局面へ行く列は 1 つ）押して落ち着かせ、クリアは 1・詰んだ局面（countNoWay か覚えの ちょうど 0）は 0・深さ 0 で詰んでいなければ 1 を足す
+      {
+        const cL = L.createLevel(117, L.pickPicture(117, null), { challenge: true });
+        const memoL = L.makeCountMemo();
+        L.countSearch(cL.state, { memo: memoL, path: cL.info.solution });
+        const leavesOf = (u, d) => {
+          if (u.won) return 1;
+          const kn = L.countKnown(u, memoL);
+          if (L.countNoWay(u) || (kn && kn.x && kn.v === 0)) return 0;
+          if (d === 0) return 1;
+          let n = 0; for (const k of kidsOf(u)) n += leavesOf(k.u, d - 1);
+          return n;
+        };
+        let s = settle(cL.state), foundL = null, tied = [], vals = [];
+        for (let i = 0; i < cL.info.solution.length && i < 60; i++) {
+          if (i >= 20 && L.hintBound(s) > L.HINT_DEEP_CAP) {
+            const ks = kidsOf(s);
+            if (!ks.some((k) => k.won)) {
+              const many = ks.filter((k) => L.countSearch(k.u, { limit: L.HINT_CHILD_LIMIT, memo: memoL }).result === 'many');
+              if (many.length >= 2) {
+                const vs = many.map((k) => leavesOf(k.u, L.HINT_LOOK_DEPTH));
+                if (vs.indexOf(Math.max(...vs)) > 0) { foundL = s; tied = many; vals = vs; break; }   // 並び順の先頭とは別の子がいちばん大きい
+              }
+            }
+          }
+          s = settle(L.press(s, cL.info.solution[i]).state);
+        }
+        if (!foundL) check('①look：117 ちょうせんの解 20〜60 手目に、上の限りが大きくて 100 いじょう の子が 2 つ以上あり、詰まない手順の数のいちばん大きい子が並び順の先頭ではない局面がある（テストの前提）', false, null);
+        else {
+          const hL = L.hintSearch(foundL, { steps: 1, memo: memoL });
+          const mx = Math.max(...vals), want = tied[vals.indexOf(mx)];   // 同じなら hintCands の順（tied は hintCands の順）
+          check(`①上の限りが大きくて 100 いじょう で並んだ子（列 ${tied.map((k) => k.c).join('・')}）は 詰まない手順の数 ${J(vals)} のいちばん大きい子（列 ${want.c}・${mx}。並び順の先頭 列 ${tied[0].c} ではない）を選ぶ（${hL.plan[0] && hL.plan[0].c}・look ${hL.plan[0] && hL.plan[0].look}）`,
+            hL.why === 'ok' && hL.plan.length === 1 && hL.plan[0].c === want.c && want.c !== tied[0].c && hL.plan[0].look === mx && mx >= 1, { hL, vals, want: want.c });
+        }
+      }
       // ① 同じ値なら「ちょうど」の子が先（v91 技術レビュー 5・変異 MA143）：2 面の解の 1 手目のあと、子の上限 3 で数えると
       //   列 2 は「1 いじょう」（some）・列 3 は「ちょうど 1」（exact）。hintCands の順では列 2 が先だが、ちょうどの列 3 を選ぶ
       {
@@ -2204,7 +2242,7 @@ export const tests = [
           pre && hX.why === 'ok' && hX.plan.length === 1 && hX.plan[0].c === ex.c && hX.plan[0].x === true, { kx, hX });
       }
       check(`①同じ値で並んだ手（${tiesAll}）と深く数えて決めた手（${deepAll}）を確かめた（空振りしない）`, tiesAll >= 1 && deepAll >= 3 && lateN === 3, { tiesAll, deepAll });
-      // ② 1・3・13 面の最初・⑦ちょうせん 10・43 面の最初：5 手・鍵・1 とおり いじょう
+      // ② 1・3・13 面の最初・⑦ちょうせん 10・43 面の最初：10 手（予算の中で出た手。クリアで止まってよい）・鍵・1 とおり いじょう
       const playPlan = (s0, h, memo) => {
         let s = settle(s0); const bad = [];
         if (h.key0 !== L.countKey(s0)) bad.push({ key0: h.key0 });
@@ -2223,12 +2261,12 @@ export const tests = [
         const h = L.hintSearch(c.state, { memo });
         const p = playPlan(c.state, h, memo);
         check(`${chal ? '⑦ちょうせん（わく ' + c.state.slots.length + '）' : '②'}${lv} 面の最初：${h.why}・${h.plan.length} 手（${h.plan.map((x) => x.c).join(' ')}）・案内どおり押して落ち着いた局面の鍵が plan[i].key・どれも 1 とおり いじょう・${h.steps} 歩`,
-          h.why === 'ok' && (h.plan.length === 5 || p.won) && p.bad.length === 0 && (!chal || c.state.slots.length === 2), p.bad);
+          h.why === 'ok' && h.plan.length >= 1 && (h.plan.length === L.HINT_STEPS || p.won || h.steps >= L.HINT_BUDGET) && p.bad.length === 0 && (!chal || c.state.slots.length === 2), p.bad);
       }
       // ③ steps 3・クリア目前・予算 0
       const c13 = L.createLevel(13, L.pickPicture(13, null));
       const h3 = L.hintSearch(c13.state, { steps: 3 });
-      check(`③steps 3 なら 3 手（${h3.plan.length}）で、5 手の頭 3 つと同じ`, h3.why === 'ok' && h3.plan.length === 3 && J(h3.plan) === J(L.hintSearch(c13.state).plan.slice(0, 3)), h3);
+      check(`③steps 3 なら 3 手（${h3.plan.length}）で、${L.HINT_STEPS} 手の頭 3 つと押す列が同じ`, h3.why === 'ok' && h3.plan.length === 3 && J(h3.plan.map((p) => p.c)) === J(L.hintSearch(c13.state).plan.slice(0, 3).map((p) => p.c)), h3);   // 取り分（予算×k÷手数）が手数で変わり look は変わりうる：押す列だけ比べる
       const c3 = L.createLevel(3, L.pickPicture(3, null));
       let near = c3.state; for (const col of c3.info.solution.slice(0, -2)) near = settle(L.press(settle(near), col).state);
       near = settle(near);
@@ -2257,10 +2295,20 @@ export const tests = [
       // ⑤ 決定的
       for (const [nm, s5] of [['深く数える手で並ぶ局面 sT', sT], ['3 面の最初', c3.state]]) {
         const a1 = L.hintSearch(s5), a2 = L.hintSearch(s5, { memo: L.makeCountMemo() });
-        const sliced = (n) => { const m = L.makeHintPlan(s5); let r = null, calls = 0; while (calls < 200000) { r = m.run(n); calls++; if (r.done) break; } return { r, calls }; };
+        const sliced = (n) => {
+          const m = L.makeHintPlan(s5); let r = null, calls = 0, prev = [], mono = true;
+          while (calls < 200000) {
+            r = m.run(n); calls++;
+            const pl = Array.isArray(r.plan) ? r.plan : [];   // 途中の plan（計画書 amai-hint-10.md §3.3）：前に返した手が変わらず、だんだん長くなるだけ
+            if (pl.length < prev.length || prev.some((x, i) => J(x) !== J(pl[i]))) mono = false;
+            prev = pl;
+            if (r.done) break;
+          }
+          return { r, calls, mono };
+        };
         const b1 = sliced(1), b7 = sliced(7);
-        check(`⑤${nm}：2 回とも同じ・run(1) を ${b1.calls} 回・run(7) を ${b7.calls} 回の小分けでも同じ手と歩数（${a1.steps} 歩）`,
-          J(a1) === J(a2) && J(b1.r) === J(a1) && J(b7.r) === J(a1) && b1.calls > 1, { a1, b1: b1.r, b7: b7.r });
+        check(`⑤${nm}：2 回とも同じ・run(1) を ${b1.calls} 回・run(7) を ${b7.calls} 回の小分けでも同じ手と歩数（${a1.steps} 歩）・途中の plan は前の手が変わらず長くなるだけ（${b1.mono && b7.mono}）`,
+          J(a1) === J(a2) && J(b1.r) === J(a1) && J(b7.r) === J(a1) && b1.calls > 1 && b1.mono && b7.mono, { a1, b1: b1.r, b7: b7.r });
       }
       // ⑥ 元の局面を変えない
       const c1b = L.createLevel(1, L.pickPicture(1, null));
@@ -2270,7 +2318,7 @@ export const tests = [
     },
   },
   {
-    id: 'AL32', tier: 'full', node: true, solo: true, flaky: { why: 'Node でヒントの計算の時間を測る', checks: /^時間/ }, title: 'あまいものあつめ：ヒントの重さと確かさ（計画書 amai-hint-ticket.md §1.7・§6.1）：80 面・ちょうせん 43 面・251〜350 面から 6 面を 遊ぶ人をまねた手（3 割でたらめ）で遊び、落ち着くたびに Worker と同じ覚えで 5 手を作る。予算の中で 1 手目が出る割合 95% いじょう・案内した局面は どれも 1 とおり いじょう（別の覚えで数え直して ちょうど 0 が無い）・歩数と Node の時間（中央・95%・最大。iPhone XS 相当は ×4 の見積もり）',
+    id: 'AL32', tier: 'full', node: true, solo: true, flaky: { why: 'Node でヒントの計算の時間を測る', checks: /^時間/ }, title: 'あまいものあつめ：ヒントの重さと確かさ（計画書 amai-hint-ticket.md §1.7・§6.1）：80 面・ちょうせん 43 面・251〜350 面から 6 面を 遊ぶ人をまねた手（3 割でたらめ）で遊び、落ち着くたびに Worker と同じ覚えで 10 手を作る。予算の中で 1 手目が出る割合 95% いじょう・案内した局面は どれも 1 とおり いじょう（別の覚えで数え直して ちょうど 0 が無い）・歩数と Node の時間（中央・95%・最大。iPhone XS 相当は ×4 の見積もり。Node で 中央 1.5 秒・最大 2.5 秒 以下＝XS 相当 6 秒・10 秒。2026-12-13）',
     run({ check, root }) {
       const L = load(root);
       if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function') throw new Error('makeHintPlan・hintSearch が無い（計画書 §1.2）');
@@ -2326,10 +2374,10 @@ export const tests = [
         tried >= 120 && rate >= 0.95 && inBudget / tried >= 0.95, { tried, firstOk, inBudget, whys });
       check(`案内した局面 ${guided} が どれも 1 とおり いじょう（ヒントと別の新しい覚え・上限 3000 で数え直して ちょうど 0 が ${deadKeys.length}・わからない ${unknownKeys.length}）`, guided >= 500 && deadKeys.length === 0, { dead: deadKeys.slice(0, 5), unknown: unknownKeys.slice(0, 5) });
       const stepMax = Math.max(...stepsAll);
-      check(`歩数（5 手）：中央 ${q(stepsAll, 0.5)}・95% ${q(stepsAll, 0.95)}・最大 ${stepMax}（予算 ${L.HINT_BUDGET} ＋ 1 手ぶんの数え）`, stepMax <= L.HINT_BUDGET * 2, { stepMax });
+      check(`歩数（10 手）：中央 ${q(stepsAll, 0.5)}・95% ${q(stepsAll, 0.95)}・最大 ${stepMax}（予算 ${L.HINT_BUDGET} ＋ 1 手ぶんの数え）`, stepMax <= L.HINT_BUDGET * 2, { stepMax });
       const f = (a) => `中央 ${q(a, 0.5).toFixed(0)}ms・95% ${q(a, 0.95).toFixed(0)}ms・最大 ${Math.max(...a).toFixed(0)}ms`;
-      check(`時間（Node・5 手）：${f(ms)}（1 手だけ：${f(firstMs)}）。iPhone XS 相当（×4）で 中央 0.5 秒・最大 3 秒 以下の見積もり＝Node で 中央 125ms・最大 750ms 以下`,
-        q(ms, 0.5) <= 125 && Math.max(...ms) <= 750, { n: ms.length });
+      check(`時間（Node・10 手）：${f(ms)}（1 手だけ：${f(firstMs)}）。iPhone XS 相当（×4）で 中央 6 秒・最大 10 秒 以下の見積もり＝Node で 中央 1.5 秒・最大 2.5 秒 以下（2026-12-13。ユーザー「XS相当で10秒以内に答えが出るならそれでもイイけど…XSではほとんど遊ばないからなー」）`,
+        q(ms, 0.5) <= 1500 && Math.max(...ms) <= 2500, { n: ms.length });
     },
   },
   {
@@ -2356,6 +2404,45 @@ export const tests = [
           r1.ok && r1.a[0] === 'unknown' && r1.b[0] === 'exact' && r1.b[1] === 0 && r1.f[0] === 'exact' && r1.f[1] === 0 && r1.f[2] === want && r1.f[2] <= L.COUNT_DEEP_LIMIT && r1.g[0] === 'unknown', r1);
         check(`④${tag}：2 回数えて同じ`, r1.ok && r2.ok && J([r1.a, r1.b, r1.size]) === J([r2.a, r2.b, r2.size]), { r1, r2 });
       }
+    },
+  },
+  // ---------- ヒント 10 手：覚えの道しるべ・途中の plan（2026-12-13。計画書 docs/plans/amai-hint-10.md §3.3・§4.3。変異 MA147） ----------
+  {
+    id: 'AL35', tier: 'smoke', node: true, title: 'あまいものあつめ：ヒントの覚えの道しるべと途中の plan（2026-12-13。計画書 amai-hint-10.md §3.3・§4.3）：①102 ちょうせんの最初の局面で、覚えに S0 の とける 1 つめの手 c だけを入れた（子は数えていない）とき 子の上限 0 でも 1 手目が c になる・覚えが空なら unknown（今までどおり）②run(1) の小分けで、done になる前の plan は 前に返した手が変わらず だんだん長くなるだけ・done 前に 1 手以上見える・why は null・終わりの plan と頭が同じ',
+    run({ check, root }) {
+      const L = load(root);
+      if (typeof L.makeHintPlan !== 'function' || typeof L.hintSearch !== 'function') throw new Error('makeHintPlan・hintSearch が無い');
+      const settle = (s) => { for (let i = 0; i < 20000; i++) { const r = L.step(s); if (!r.moved) return s; s = r.state; } return s; };
+      // ① 覚えの道しるべ
+      const c = L.createLevel(102, L.pickPicture(102, null), { challenge: true });
+      const s0 = settle(c.state), c0 = c.info.solution[0];
+      const empty = L.hintSearch(c.state, { memo: L.makeCountMemo(), childLimit: 0, steps: 1 });
+      const memo = L.makeCountMemo();
+      memo.set(L.countKey(s0), { v: 100, x: true, c: c0 });   // S0 の道しるべだけ（子は数えていない）
+      const g = L.hintSearch(c.state, { memo, childLimit: 0, steps: 1 });
+      const uc = settle(L.press(s0, c0).state);
+      check(`①102 ちょうせん：覚えが空・子の上限 0 は unknown（${empty.why}・${empty.plan.length} 手）`, empty.why === 'unknown' && empty.plan.length === 0, empty);
+      check(`①覚えに S0 の c（列 ${c0}）だけ入れると、子の上限 0 でも 1 手目は c（${g.why}・${g.plan[0] && g.plan[0].c}）・鍵は押して落ち着いた局面の鍵`,
+        g.why === 'ok' && g.plan.length === 1 && g.plan[0].c === c0 && g.plan[0].key === L.countKey(uc), g);
+      // ② 途中の plan（80 面の最初。道しるべつきで数えた覚え）
+      const c80 = L.createLevel(80, L.pickPicture(80, null));
+      const memo80 = L.makeCountMemo();
+      L.countSearch(c80.state, { memo: memo80, path: c80.info.solution });
+      const fin = L.hintSearch(c80.state, { memo: memo80 });
+      const memo80b = L.makeCountMemo();
+      L.countSearch(c80.state, { memo: memo80b, path: c80.info.solution });   // 同じ覚え（hintSearch が覚えを増やすので別に作る）
+      const m = L.makeHintPlan(c80.state, { memo: memo80b });
+      let prev = [], mono = true, seenPartial = false, whyBad = false, calls = 0, r = null;
+      while (calls < 200000) {
+        r = m.run(1); calls++;
+        const pl = Array.isArray(r.plan) ? r.plan : [];
+        if (pl.length < prev.length || prev.some((x, i) => J(x) !== J(pl[i]))) mono = false;
+        if (!r.done) { if (pl.length >= 1) seenPartial = true; if (r.why !== null) whyBad = true; }
+        prev = pl;
+        if (r.done) break;
+      }
+      check(`②80 面の最初：run(1) を ${calls} 回・途中の plan は前の手が変わらず長くなるだけ（${mono}）・done 前に 1 手以上見える（${seenPartial}）・done 前の why は null（${!whyBad}）・終わりの plan（${r.plan.length} 手）は hintSearch と同じ（${J(r.plan) === J(fin.plan)}）`,
+        calls > 1 && mono && seenPartial && !whyBad && fin.why === 'ok' && J(r.plan) === J(fin.plan), { calls, mono, seenPartial, whyBad });
     },
   },
 ];
