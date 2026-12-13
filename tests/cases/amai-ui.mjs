@@ -301,7 +301,10 @@ async function waitLit(p, max = 500) {
     if (cols.length) break;
     const h = (await hintText(p)) || '';
     if (/みつからなかった|ここまで/.test(h)) break;
-    await wait(p, 50);
+    // 計算中（guide.thinking）は時計を早送りしない（実時間で待つ。page.clock は止めていないので実時間どおりに進む）。
+    // 早送りすると Worker の計算（実時間）より先に 5 秒の打ち切りが来て、遅いブラウザ（WebKit）で 10 手に届かず「ここまで ひかったよ」になる（2026-12-13 WebKit の AW49 ③）
+    const th = await p.evaluate(() => !!window.AmaiGame.getState().guide?.thinking);
+    if (th) await sleep(50); else await wait(p, 50);
   }
   return { cols, hint: await hintText(p) };
 }
@@ -3145,12 +3148,13 @@ export const tests = [
       }
       // ① 今遊んでいる人（amai.best）：1 枚。ボタンの中身・大きさ
       const { ctx, page } = await openG(browser, 'AW49', { v: SMOKE_V(), opts: { ...NOW, initScript: SFX_SPY }, extra: { 'amai.best': '10' } });
+      const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);   // 10 手（計画書 amai-hint-10.md。定数を読む）
       const b1 = await btn(page), t1 = (await gs(page)).ticket;
       check(`①amai.best がある人は 1 枚（ticket ${J(t1)}）・ボタン「ヒント」「のこり 1」・aria-label に「ヒント」と 1・data-cmd=ticket・44px 以上（${J(b1)}）`, !!b1 && !!t1 && t1.n === 1 && /ヒント/.test(b1.text) && /のこり1/.test(b1.text) && /ヒント/.test(b1.label) && /1/.test(b1.label) && b1.cmd === 'ticket' && b1.w >= 44 && b1.h >= 44 && b1.empty !== '1', { b1, t1 });
       // ③ 押す → カード
       await page.evaluate(() => document.querySelector('#ticketBtn').click()); await wait(page, 100);
       const ov1 = await overlayInfo(page);
-      check(`③押すとカード［つかう］［やめる］（${J(ov1.cmds)}）・本文に「5て」と「のこり 1」（${ov1.text}）`, ov1.shown && ov1.cmds.includes('ticketYes') && ov1.cmds.includes('close') && /5て/.test(ov1.text) && /のこり ?1/.test(ov1.text), ov1);
+      check(`③押すとカード［つかう］［やめる］（${J(ov1.cmds)}）・本文に「${HS}かい はこぶ ところまで ひかるよ」と「のこり 1」（${ov1.text}）`, ov1.shown && ov1.cmds.includes('ticketYes') && ov1.cmds.includes('close') && new RegExp(HS + 'かい はこぶ ところまで ひかるよ').test(ov1.text) && /のこり ?1/.test(ov1.text), ov1);
       await clickCmd(page, 'ticketYes'); await wait(page, 50);   // 出て 400ms は押せない
       const early = await gs(page), ovE = await overlayInfo(page);
       check(`出て 100ms で［つかう］は押せない（けんは へらない：${J(early.ticket)}・カード ${ovE.shown}）`, early.ticket.n === 1 && ovE.shown && !early.guide, { early: early.ticket, ovE });
@@ -3160,7 +3164,7 @@ export const tests = [
       const g0 = await gs(page), raw0 = await stored(page, 'amai.ticket');
       const tk0 = (() => { try { return JSON.parse(raw0); } catch { return null; } })();
       const lab = await page.evaluate(() => document.querySelector('.box.front[data-guide="1"]')?.getAttribute('aria-label') || '');
-      check(`③［つかう］で手前の箱 1 つが光る（列 ${J(lit0.cols)}）・guide.left 5（${J(g0.guide)}）・けん 1 → 0（state ${J(g0.ticket)}・保存 ${raw0}）・aria-label の終わりに「（ヒント）」（${lab}）・#hint「ヒント あと 5て：ひかっている…」（「のこり」は使わない：${lit0.hint}）`, lit0.cols.length === 1 && !!g0.guide && g0.guide.left === 5 && g0.ticket.n === 0 && !!tk0 && tk0.n === 0 && /（ヒント）$/.test(lab) && /ヒント あと 5て：ひかっている/.test(lit0.hint) && !/のこり/.test(lit0.hint), { lit0, g0: g0.guide, tk0, lab });
+      check(`③［つかう］で手前の箱 1 つが光る（列 ${J(lit0.cols)}）・guide.left ${HS}（${J(g0.guide)}）・けん 1 → 0（state ${J(g0.ticket)}・保存 ${raw0}）・aria-label の終わりに「（ヒント）」（${lab}）・#hint「ヒント あと ${HS}て：ひかっている…」（「のこり」は使わない：${lit0.hint}）`, lit0.cols.length === 1 && !!g0.guide && g0.guide.left === HS && g0.ticket.n === 0 && !!tk0 && tk0.n === 0 && /（ヒント）$/.test(lab) && new RegExp('ヒント あと ' + HS + 'て：ひかっている').test(lit0.hint) && !/のこり/.test(lit0.hint), { lit0, g0: g0.guide, tk0, lab });
       const b2 = await btn(page);
       check(`案内の間のボタン「あんない」（${J(b2)}）`, !!b2 && b2.text.includes('あんない'), b2);
       const pl = (await plays(page)).map((x) => x.n);
@@ -3168,19 +3172,19 @@ export const tests = [
       // ④ 光った箱を押す → 次が光る
       const lefts = [g0.guide.left];
       let okOrder = true;
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < HS; i++) {
         const lit = await litNow(page);
         if (lit.length !== 1) { okOrder = false; break; }
         await settleG(page);
         const k = await pressCol(page, lit[0]);
         if (k !== 'press') { okOrder = false; break; }
         await skipG(page); await settleG(page); await skipG(page);
-        if (i < 4) { const nx = await waitLit(page); lefts.push((await gs(page)).guide?.left ?? null); if (nx.cols.length !== 1) { okOrder = false; break; } }
+        if (i < HS - 1) { const nx = await waitLit(page); lefts.push((await gs(page)).guide?.left ?? null); if (nx.cols.length !== 1) { okOrder = false; break; } }
       }
       await wait(page, 300);
       const gEnd = await gs(page), hEnd = await hintText(page);
-      check(`④押すたびに次が 1 つ光り、残りが 5 → 1 と へる（${J(lefts)}）`, okOrder && J(lefts) === J([5, 4, 3, 2, 1]), { lefts });
-      check(`5 手目を押したあと案内おわり：guide なし（${J(gEnd.guide)}）・光る箱なし・「${hEnd}」に「ここまで」`, !gEnd.guide && (await litNow(page)).length === 0 && /ここまで/.test(hEnd || ''), { g: gEnd.guide, hEnd });
+      check(`④押すたびに次が 1 つ光り、残りが ${HS} → 1 と へる（${J(lefts)}）`, okOrder && J(lefts) === J(Array.from({ length: HS }, (_, i) => HS - i)), { lefts });
+      check(`${HS} 手目を押したあと案内おわり：guide なし（${J(gEnd.guide)}）・光る箱なし・「${hEnd}」に「ここまで」`, !gEnd.guide && (await litNow(page)).length === 0 && /ここまで/.test(hEnd || ''), { g: gEnd.guide, hEnd });
       await ctx.close();
       // ⑤ 画面の大きさ（ふつう・ちょうせん）
       const SEL = '#ticketBtn, .slot, #grid, #picBox, #hint, #tools, .head, .box.front';
@@ -3321,6 +3325,7 @@ export const tests = [
       // ② 途中で 1手もどす
       {
         const { ctx, page } = await start('AW51 ②');
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
         await useHint(page);
         const lit = await litNow(page);
         await settleG(page); await pressCol(page, lit[0]); await skipG(page); await wait(page, 100);
@@ -3328,7 +3333,7 @@ export const tests = [
         const undoDis = await isDisabled(page, '#undoBtn');
         await page.evaluate(() => document.querySelector('#undoBtn').click()); await wait(page, 100); await settleG(page); await skipG(page);
         const l2 = await waitLit(page); const g2 = await gs(page);
-        check(`②案内の途中で 1手もどす：もどした局面から計算し直して光る（光る列 ${J(l2.cols)}）・left は へらない（${g1.guide?.left} → ${g2.guide?.left}）・押した数 ${g2.presses}`, !!g1.guide && !!g2.guide && g1.guide.left === 4 && g2.guide.left === 4 && l2.cols.length === 1 && g2.presses === 0 && !undoDis, { undoDis, l1, g1: g1.guide, g2: g2.guide, l2 });
+        check(`②案内の途中で 1手もどす：もどした局面から計算し直して光る（光る列 ${J(l2.cols)}）・left は へらない（${g1.guide?.left} → ${g2.guide?.left}）・押した数 ${g2.presses}`, !!g1.guide && !!g2.guide && g1.guide.left === HS - 1 && g2.guide.left === HS - 1 && l2.cols.length === 1 && g2.presses === 0 && !undoDis, { undoDis, l1, g1: g1.guide, g2: g2.guide, l2 });
         const s = await finishPlay(page), o = await overlayInfo(page), raw = await stored(page, 'amai.clean');
         check(`②1手もどしたあとクリア：「もどし」の文が出ない（${o.text.slice(0, 50)}）・amai.clean は書かない（${raw}）`, s.overlay === 'clear' && !o.text.includes('もどし') && raw === null, { o: o.text, raw });
         await ctx.close();
@@ -3336,21 +3341,23 @@ export const tests = [
       // ③ ちがう箱 ④ left 1 でちがう箱 ⑤ 運んでいる途中
       {
         const { ctx, page } = await start('AW51 ③');
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
         await useHint(page);
         const lit = await litNow(page), oc = await otherCol(page, lit[0]);
         check(`③ちがう箱にできる列がある（光る ${lit[0]}・ほか ${oc}）`, oc !== undefined, { lit, oc });
         if (oc !== undefined) {
           await settleG(page); await pressCol(page, oc); await skipG(page); await settleG(page); await skipG(page);
           const l1 = await waitLit(page), g1 = await gs(page);
-          check(`③光っていない箱を押すと、落ち着いてから計算し直して光り、left が 5 → 4（${J(g1.guide)}・光る列 ${J(l1.cols)}・「${l1.hint}」）・けんは もう へらない（${g1.ticket.n}）`, !!g1.guide && g1.guide.left === 4 && l1.cols.length === 1 && g1.ticket.n === 2, { g1: g1.guide, l1, t: g1.ticket });
+          check(`③光っていない箱を押すと、落ち着いてから計算し直して光り、left が ${HS} → ${HS - 1}（${J(g1.guide)}・光る列 ${J(l1.cols)}・「${l1.hint}」）・けんは もう へらない（${g1.ticket.n}）`, !!g1.guide && g1.guide.left === HS - 1 && l1.cols.length === 1 && g1.ticket.n === 2, { g1: g1.guide, l1, t: g1.ticket });
         }
         await ctx.close();
       }
       {
         const { ctx, page } = await start('AW51 ④⑤');
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
         await useHint(page);
         let ok = true, motionLit = null;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < HS - 1; i++) {
           const lit = await litNow(page);
           if (lit.length !== 1) { ok = false; break; }
           await settleG(page); await pressCol(page, lit[0]);
@@ -3360,7 +3367,7 @@ export const tests = [
         }
         const g4 = await gs(page);
         check(`⑤運んでいる途中は光らない（押した直後 stable ${motionLit?.stable}・光る ${J(motionLit?.lit)}）`, !!motionLit && motionLit.stable === false && motionLit.lit.length === 0, motionLit);
-        check(`④光る箱を 4 つ押すと left 1（${J(g4.guide)}）`, ok && !!g4.guide && g4.guide.left === 1, { ok, g: g4.guide });
+        check(`④光る箱を ${HS - 1} 個押すと left 1（${J(g4.guide)}）`, ok && !!g4.guide && g4.guide.left === 1, { ok, g: g4.guide });
         const lit = await litNow(page), oc = await otherCol(page, lit[0]);
         if (oc !== undefined) {
           await settleG(page); await pressCol(page, oc); await skipG(page); await settleG(page); await skipG(page); await wait(page, 300);
@@ -3454,16 +3461,17 @@ export const tests = [
     },
   },
   {
-    id: 'AW52', tier: 'full', solo: true, cdp: 'CDP の CPU 遅くとタスクの計測', flaky: { why: 'iPhone XS 相当（CPU 4 倍遅く）で長い処理と実時間を測る', checks: /XS 相当：/ }, title: 'あまいもの ヒントの重さ（2026-12-07。計画書 amai-hint-ticket.md §6）：iPhone XS 相当（CPU 4 倍遅く・375×812・実時間）で、80 面の途中の局面から［つかう］→ 1 手目が光るまで 3 秒以下で、その間の画面の長い処理が 100ms 以下・ちがう箱を押した計算し直しも同じ・Worker を消した予備の作り（画面の中で計算）でも長い処理 100ms 以下・5 秒以下',
+    id: 'AW52', tier: 'full', solo: true, cdp: 'CDP の CPU 遅くとタスクの計測', flaky: { why: 'iPhone XS 相当（CPU 4 倍遅く）で長い処理と実時間を測る', checks: /XS 相当：/ }, title: 'あまいもの ヒントの重さ（2026-12-07。計画書 amai-hint-ticket.md §6）：iPhone XS 相当（CPU 4 倍遅く・375×812・実時間）で、80 面の途中の局面から［つかう］→ 1 手目が光るまで 6 秒以下（2026-12-13 に 3 秒から。10 手・5 秒の打ち切り＋光らせる処理。計画書 amai-hint-10.md §3.3）で、その間の画面の長い処理が 100ms 以下・ちがう箱を押した計算し直しも同じ・Worker を消した予備の作り（画面の中で計算）でも長い処理 100ms 以下・6 秒以下・guide.left は HINT_STEPS・5 秒の打ち切り（Worker の終わりの答えを捨てて）5〜6 秒に 1 手以上光り 10 手より短く けんが 1 へる',
     async run({ browser, check }) {
       if (!IS_CHROMIUM) return;
       const noWorker = () => { try { delete window.Worker; } catch (e) { /* 何もしない */ } try { window.Worker = undefined; } catch (e) { /* 何もしない */ } };
-      for (const [tag, opts, limit] of [['Worker', {}, 3000], ['Worker なし', { initScript: noWorker }, 5000]]) {
+      for (const [tag, opts, limit] of [['Worker', {}, 6000], ['Worker なし', { initScript: noWorker }, 6000]]) {
         const { ctx, page } = await newPage(browser, custom(375, 812, null, 'iPhone XS 375×812'), `AW52 ${tag}`, opts);
         // けんは未来の日付にして（時計に頼らず）3 枚から。今の日に直され n はそのまま
         await seed(page, { 'amai.help': '1', 'amai.best': '90', 'amai.ticket': J({ v: 1, n: 3, day: '2099-12-31' }) });
         await page.goto(AM); await sleep(400);
         if (!(await page.evaluate(() => !!window.AmaiGame))) throw new Error('window.AmaiGame が無い');
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
         await setOldLevel(page, 80);
         await sleep(300);
         const sol = await solutionOf(page);
@@ -3492,9 +3500,46 @@ export const tests = [
           return { ms: t1 === null ? null : Math.round(t1 - t0), lit: lit(), max: Math.round(during.reduce((a, e) => Math.max(a, e.d), 0)), n: during.length, left: G.getState().guide?.left ?? null, counter: G.getState().counter };
         }, wrongFirst);
         const r1 = await run(false);
-        check(`XS 相当（${tag}）：80 面の途中から［つかう］→ 1 手目が光るまで ${r1.ms}ms（${limit / 1000} 秒以下）・長い処理の最大 ${r1.max}ms（100ms 以下・${r1.n} 回）`, r1.ms !== null && r1.ms <= limit && r1.max <= 100 && r1.left === 5, r1);
+        check(`XS 相当（${tag}）：80 面の途中から［つかう］→ 1 手目が光るまで ${r1.ms}ms（${limit / 1000} 秒以下）・長い処理の最大 ${r1.max}ms（100ms 以下・${r1.n} 回）`, r1.ms !== null && r1.ms <= limit && r1.max <= 100 && r1.left === HS, r1);
         const r2 = await run(true);
-        check(`XS 相当（${tag}）：ちがう箱を押した計算し直しで光るまで ${r2.ms}ms（${limit / 1000} 秒以下）・長い処理の最大 ${r2.max}ms（100ms 以下・left ${r2.left}）`, r2.ms !== null && r2.ms <= limit && r2.max <= 100 && r2.left === 4, r2);
+        check(`XS 相当（${tag}）：ちがう箱を押した計算し直しで光るまで ${r2.ms}ms（${limit / 1000} 秒以下）・長い処理の最大 ${r2.max}ms（100ms 以下・left ${r2.left}）`, r2.ms !== null && r2.ms <= limit && r2.max <= 100 && r2.left === HS - 1, r2);
+        await ctx.close();
+      }
+      // 5 秒の打ち切り（計画書 amai-hint-10.md §3.3。変異 MA146）：CDP の CPU 遅くは Worker に効かないので、Worker の「終わりの答え」（part なしの hint）を捨てる（途中の答え part だけ届く）。
+      //   5 秒で 1 手でも出来ていればそこまで案内（10 手より短い・けんは 1 へる）。0 手なら取りやめ（このテストは落ちる）
+      {
+        const { ctx, page } = await newPage(browser, custom(375, 812, null, 'iPhone XS 375×812'), 'AW52 打ち切り', { initScript: () => {
+          const Orig = window.Worker, d = Object.getOwnPropertyDescriptor(Orig.prototype, 'onmessage') || Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage');
+          window.Worker = class extends Orig {
+            constructor(...a) {
+              super(...a);
+              Object.defineProperty(this, 'onmessage', { configurable: true, get() { return d.get.call(this); }, set(fn) { d.set.call(this, typeof fn === 'function' ? (ev) => { const m = ev && ev.data; if (m && m.t === 'hint' && !m.part) return; fn.call(this, ev); } : fn); } });
+            }
+          };
+        } });
+        await seed(page, { 'amai.help': '1', 'amai.best': '90', 'amai.ticket': J({ v: 1, n: 3, day: '2099-12-31' }) });
+        await page.goto(AM); await sleep(400);
+        if (!(await page.evaluate(() => !!window.AmaiGame))) throw new Error('window.AmaiGame が無い');
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
+        await setOldLevel(page, 80);
+        await sleep(300);
+        const sol = await solutionOf(page);
+        for (const c of sol.slice(0, 3)) { await settleG(page); await pressCol(page, c); await skipG(page); await settleG(page); await skipG(page); }
+        await sleep(500);
+        const r = await page.evaluate(async () => {
+          const G = window.AmaiGame;
+          const lit = () => [...document.querySelectorAll('.box.front[data-guide="1"]')].length;
+          const t0 = performance.now();
+          await G.hint();
+          let t1 = null;
+          while (performance.now() - t0 < 15000) { await new Promise((res) => setTimeout(res, 20)); if (lit() > 0) { t1 = performance.now(); break; } }
+          const st = G.getState();
+          return { ms: t1 === null ? null : Math.round(t1 - t0), cols: st.guide ? st.guide.cols.length : null, left: st.guide ? st.guide.left : null, tickets: st.ticket.n };
+        });
+        const note = await page.evaluate(() => (document.querySelector('#hint') || {}).textContent || '');
+        check(`XS 相当：5 秒の打ち切りで #hint に「ここまで ひかったよ。つづきは もうすこし まってね」が出る（${note}）`, /ここまで ひかったよ。つづきは もうすこし まってね/.test(note), note);
+        check(`XS 相当：5 秒の打ち切り（Worker の終わりの答えを捨てる）：［つかう］から ${r.ms}ms で 1 手目が光る（5〜6 秒＝4.8〜6.5 秒）・案内の手は ${r.cols} 手（1 以上 ${HS} より短い）・けん 3 → ${r.tickets}（1 へる）`,
+          r.ms !== null && r.ms >= 4800 && r.ms <= 6500 && r.cols >= 1 && r.cols < HS && r.tickets === 2, r);
         await ctx.close();
       }
     },
@@ -3545,8 +3590,9 @@ export const tests = [
         await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('quota', 'QuotaExceededError'); }; });
         const r = await page.evaluate(async () => { try { await window.AmaiGame.hint(); return 'ok'; } catch (e) { return 'ERR ' + e.message; } });
         const lit = await waitLit(page);
+        const HS = await page.evaluate(() => window.AmaiLogic.HINT_STEPS);
         const g = await gs(page);
-        check(`④保存できなくても落ちず（${r}）、1 回使える（けん 3 → ${g.ticket.n}・光る列 ${J(lit.cols)}・left ${g.guide && g.guide.left}）`, r === 'ok' && g.ticket.n === 2 && lit.cols.length === 1 && !!g.guide && g.guide.left === 5, { r, t: g.ticket, lit, guide: g.guide });
+        check(`④保存できなくても落ちず（${r}）、1 回使える（けん 3 → ${g.ticket.n}・光る列 ${J(lit.cols)}・left ${g.guide && g.guide.left}）`, r === 'ok' && g.ticket.n === 2 && lit.cols.length === 1 && !!g.guide && g.guide.left === HS, { r, t: g.ticket, lit, guide: g.guide });
         await ctx.close();
       }
     },

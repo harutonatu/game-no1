@@ -4,7 +4,7 @@
 // わざと起こすエラーには印 DGTEST を付け、X1（コンソールエラー 0）の集計から外す（このテストのページだけ）。
 import fs from 'node:fs';
 import path from 'node:path';
-import { BASE, GAME_URLS, custom, newPage, seed, sleep, wait, swInfo } from '../lib.mjs';
+import { BASE, GAME_URLS, custom, newPage, seed, sleep, wait, swInfo, IS_CHROMIUM } from '../lib.mjs';
 
 const PAGES = ['', ...GAME_URLS];                       // メニューと全ゲーム（GAMES から読む）
 const MARK = 'DGTEST';
@@ -255,6 +255,126 @@ export const tests = [
       check('オフライン：メニューといろびんで debug.js が Service Worker（キャッシュ）から 200 で読まれ、ボタンが出る', resp.length === 2 && resp.every((r) => r.sw && r.status === 200) && res.every((r) => r.api === 'object' && r.bug), { resp, res });
       check('info の Service Worker 欄：制御中・キャッシュの版が sw.js の CACHE_VERSION と同じ', sw && sw.controlled === true && sw.cacheVersion === swInfo(root).ver, sw);
       await ctx.close();
+    },
+  },
+  {
+    id: 'DG7', tier: 'full', flaky: { why: '計測が終わるまでの実時間（20 秒まで待つ）と長い処理の時間を測る', checks: /20 秒以内|長い処理/ }, title: 'デバッグ表示：計測（2026-12-13。計画書 docs/plans/amai-hint-10.md §5）：①?debug=1 でないときは window.YubiDebug も［ヒントの けいそく］も無い ②?debug=1 のあまいものあつめでパネルを開くと「計測」と［ヒントの けいそく］（44px 以上）・押すと 3 面（117ちょうせん・117ふつう・58ちょうせん）の行と「10て」が 20 秒以内に出る・その間の長い処理 100ms 以下・遊んでいる面と保存（amai.*）が変わらない・［けっかを コピー］で同じ文字が clipboard.writeText に渡る ③ほかのゲーム（2048）には「計測」が出ない ④面を えらぶ（2026-12-13）：［ヒントの けいそく（面を えらぶ）］と［その面で あそぶ］に 面（既定 117・inputmode=numeric・44px 以上）と ちょうせん（既定オン）の欄・117 ちょうせん で測ると結果に「117ちょうせん」の 1 面だけ・入力の値はパネルを開き直しても残る・面 0 は何も始めず「えらべない」・［その面で あそぶ］で 117 面ちょうせん（わく 2 つ・custom）が始まり 1 手押しても amai.* の保存が変わらない。Chromium だけ（実時間で最大 20 秒待つため）',
+    async run({ browser, check, errors }) {
+      if (!IS_CHROMIUM) { check('対象外（実時間で最大 20 秒待つ計測は Chromium だけ）', true); return; }
+      const AMAI = BASE + 'games/amai/';
+      const toolBtn = (page) => page.evaluate(() => {
+        const root = document.getElementById('yubi-debug') && document.getElementById('yubi-debug').shadowRoot;
+        const b = root && [...root.querySelectorAll('[data-debug="tool"]')].find((x) => /ヒントの けいそく/.test(x.textContent));
+        if (!b) return null;
+        const r = b.getBoundingClientRect();
+        return { w: r.width, h: r.height, id: b.getAttribute('data-id') };
+      });
+      // ① 無効のとき
+      {
+        const { ctx, page } = await newPage(browser, V(), 'DG7 無効');
+        await page.goto(AMAI); await sleep(400);
+        const r = await page.evaluate(() => ({ api: typeof window.YubiDebug, host: !!document.getElementById('yubi-debug'), text: document.body.textContent.includes('ヒントの けいそく') }));
+        check('①?debug=1 なし：window.YubiDebug も パネルも［ヒントの けいそく］も無い', r.api === 'undefined' && !r.host && !r.text, r);
+        await ctx.close();
+      }
+      // ② 有効のとき
+      {
+        const { ctx, page } = await newPage(browser, V(), 'DG7 有効');
+        allowMarked(page, errors, 'DG7');
+        await page.goto(AMAI + '?debug=1'); await sleep(600);
+        await page.evaluate(() => { window.__copied = null; try { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } }); } catch (e) { /* 何もしない */ } });
+        await page.evaluate(() => document.getElementById('yubi-debug').shadowRoot.querySelector('.bug').click());
+        await sleep(300);
+        const panel = (await panelText(page)) || '';
+        const tb = await toolBtn(page);
+        check(`②パネルに「計測」の見出しと［ヒントの けいそく］（${tb ? Math.round(tb.w) + '×' + Math.round(tb.h) : '無い'}。44px 以上）`, /計測/.test(panel) && !!tb && tb.h >= 44 && tb.w >= 44, { panel: panel.slice(0, 300), tb });
+        const snap = () => page.evaluate(() => {
+          const G = window.AmaiGame;
+          const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^amai\./.test(k)) ls[k] = localStorage.getItem(k); }
+          const st = G.logic ? G.logic() : null;
+          return JSON.stringify({ ls, level: G.getState().level, cells: st && st.cells, cols: st && st.cols, presses: st && st.presses });
+        });
+        const before = await snap();
+        await page.evaluate(() => { window.__lt = []; new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__lt.push(e.duration); }).observe({ type: 'longtask' }); });
+        await page.evaluate(() => { const root = document.getElementById('yubi-debug').shadowRoot; [...root.querySelectorAll('[data-debug="tool"]')].find((x) => /ヒントの けいそく/.test(x.textContent)).click(); });
+        let out = '';
+        const t0 = Date.now();
+        while (Date.now() - t0 < 20000) {
+          await sleep(300);
+          out = await page.evaluate(() => { const o = document.getElementById('yubi-debug').shadowRoot.querySelector('.tool-out'); return o ? o.textContent : ''; });
+          if (/58ちょうせん/.test(out) && /10て/.test(out)) break;
+        }
+        const lt = await page.evaluate(() => window.__lt.reduce((a, d) => Math.max(a, d), 0));
+        check(`②押すと 3 面の行（117ちょうせん・117ふつう・58ちょうせん）と「10て」が 20 秒以内に出る（${Date.now() - t0}ms）`, ['117ちょうせん', '117ふつう', '58ちょうせん'].every((w) => out.includes(w)) && /10て/.test(out), out.slice(0, 600));
+        check(`②計測の間の長い処理の最大 ${Math.round(lt)}ms（100ms 以下）`, lt <= 100, lt);
+        check('②遊んでいる面・保存（amai.*）が変わらない', (await snap()) === before, null);
+        await page.evaluate(() => document.getElementById('yubi-debug').shadowRoot.querySelector('[data-debug="toolcopy"]').click());
+        await sleep(300);
+        const copied = await page.evaluate(() => window.__copied);
+        check('②［けっかを コピー］で、結果の文字が navigator.clipboard.writeText に渡る', typeof copied === 'string' && copied.includes('58ちょうせん') && copied.includes(out.trim().slice(0, 20)), { copied: copied && copied.slice(0, 200) });
+        // ④ 面を えらぶ（2026-12-13。ユーザー「デバッグモードには面セレクトが必要では？あと、挑戦モードも必要ですね」）
+        const fields = (id) => page.evaluate((tid) => {
+          const box = document.getElementById('yubi-debug').shadowRoot.querySelector(`.tool[data-tool="${tid}"]`);
+          if (!box) return null;
+          const lv = box.querySelector('input[data-field="level"]'), ch = box.querySelector('input[data-field="challenge"]');
+          const rl = lv && lv.getBoundingClientRect(), rc = ch && ch.closest('label').getBoundingClientRect();
+          return lv && ch ? { value: lv.value, mode: lv.getAttribute('inputmode'), type: lv.type, lh: rl.height, checked: ch.checked, ch: rc.height } : null;
+        }, id);
+        const setField = (id, fid, v) => page.evaluate(([tid, f, val]) => {
+          const inp = document.getElementById('yubi-debug').shadowRoot.querySelector(`.tool[data-tool="${tid}"] input[data-field="${f}"]`);
+          if (inp.type === 'checkbox') { inp.checked = !!val; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+          else { inp.value = String(val); inp.dispatchEvent(new Event('input', { bubbles: true })); }
+        }, [id, fid, v]);
+        const clickTool = (id) => page.evaluate((tid) => document.getElementById('yubi-debug').shadowRoot.querySelector(`[data-debug="tool"][data-id="${tid}"]`).click(), id);
+        const outNow = () => page.evaluate(() => { const o = document.getElementById('yubi-debug').shadowRoot.querySelector('.tool-out'); return o ? o.textContent : ''; });
+        for (const id of ['hintpick', 'playpick']) {
+          const f = await fields(id);
+          check(`④［${id === 'hintpick' ? 'ヒントの けいそく（面を えらぶ）' : 'その面で あそぶ'}］に 面（既定 117・数字の入力・44px 以上）と ちょうせん（既定オン・44px 以上）の入力欄`, !!f && f.value === '117' && f.mode === 'numeric' && f.type === 'number' && f.lh >= 44 && f.checked === true && f.ch >= 44, f);
+        }
+        await clickTool('hintpick');
+        let out1 = '';
+        const t1 = Date.now();
+        while (Date.now() - t1 < 20000) {
+          await sleep(300);
+          out1 = await outNow();
+          if (!out1.includes('58ちょうせん') && /117ちょうせん/.test(out1) && /10て/.test(out1)) break;
+        }
+        check(`④面 117・ちょうせん で測ると、結果の文字に「117」「ちょうせん」の 1 面だけが 20 秒以内に出る（${Date.now() - t1}ms）`, out1.includes('117ちょうせん') && !out1.includes('117ふつう') && !out1.includes('58ちょうせん') && /10て/.test(out1), out1.slice(0, 600));
+        check('④計測の間も 遊んでいる面・保存（amai.*）が変わらない', (await snap()) === before, null);
+        // 入力の値は覚える（パネルを閉じて開き直しても残る）
+        await setField('playpick', 'level', 0);
+        await shadowClick(page, 'close'); await sleep(200);
+        await page.evaluate(() => document.getElementById('yubi-debug').shadowRoot.querySelector('.bug').click()); await sleep(300);
+        const kept = await fields('playpick');
+        check('④入力した値は パネルを開き直しても残る', !!kept && kept.value === '0', kept);
+        const lsNow = () => page.evaluate(() => { const ls = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^amai\./.test(k)) ls[k] = localStorage.getItem(k); } return JSON.stringify(ls); });
+        const ls0 = await lsNow();
+        const st0 = await page.evaluate(() => { const g = window.AmaiGame.getState(); return { level: g.level, custom: g.custom }; });
+        await clickTool('playpick'); await sleep(500);
+        const bad = await outNow();
+        const st1 = await page.evaluate(() => { const g = window.AmaiGame.getState(); return { level: g.level, custom: g.custom }; });
+        check('④面 0 は 何も始めず、結果の文字で「えらべない」と返す', /えらべない/.test(bad) && st1.level === st0.level && st1.custom === st0.custom, { bad: bad.slice(0, 200), st0, st1 });
+        await setField('playpick', 'level', 117);
+        await clickTool('playpick'); await sleep(800);
+        const play = await outNow();
+        const st2 = await page.evaluate(() => { const g = window.AmaiGame.getState(); return { level: g.level, challenge: g.challenge, slotCount: g.slotCount, custom: g.custom, presses: g.presses, ticket: g.ticket }; });
+        check('④［その面で あそぶ］（117・ちょうせん）で 117 面の ちょうせん（わく 2 つ・記録を書かない局面）が始まる', st2.level === 117 && st2.challenge === true && st2.slotCount === 2 && st2.custom === true && st2.presses === 0 && /117/.test(play), { st2, play: play.slice(0, 200) });
+        // 1 手押しても 保存は変わらない
+        const col = await page.evaluate(() => { window.AmaiGame.settle(); const n = window.AmaiGame.getState().cols.length; for (let i = 0; i < n; i++) { if (window.AmaiGame.press(i) === 'press') { window.AmaiGame.settle(); return i; } } return -1; });
+        await sleep(300);
+        check(`④［その面で あそぶ］の面を始めて${col >= 0 ? '・1 手押しても' : ''}、保存（amai.save・amai.chal・amai.book・amai.best・amai.ticket ほか amai.*）が変わらない`, (await lsNow()) === ls0, { col });
+        await ctx.close();
+      }
+      // ③ ほかのゲーム
+      {
+        const { ctx, page } = await newPage(browser, V(), 'DG7 2048');
+        await page.goto(BASE + 'games/2048/?debug=1'); await sleep(500);
+        await page.evaluate(() => document.getElementById('yubi-debug').shadowRoot.querySelector('.bug').click());
+        await sleep(300);
+        const panel = (await panelText(page)) || '';
+        check('③2048 のパネルに「計測」の見出しは出ない', panel.length > 0 && !/計測|けいそく/.test(panel), panel.slice(0, 200));
+        await ctx.close();
+      }
     },
   },
 ];

@@ -1464,11 +1464,14 @@
 
   // ---------------------------------------------------------------- ヒント（2026-12-07。計画書 docs/plans/amai-hint-ticket.md §1.2・§1.3・§1.7・約束 §1.15 H1・H2）
   // ヒントの重さの数（ここ 1 か所にまとめる。測って直すときはここだけ）
-  const HINT_STEPS = 5;               // 1 枚で案内する手の数（ユーザー決定「五手先まで」）
+  const HINT_STEPS = 10;              // 1 枚で案内する手の数（ユーザー決定「五手先まで」→ 2026-12-13「bです」で 10 手。計画書 docs/plans/amai-hint-10.md §1）
   const HINT_CHILD_LIMIT = 200;       // 子 1 つを COUNT_CAP（100）まで数えるとき開く局面の上限（REWIND_COUNT_LIMIT と同じ）
-  const HINT_BUDGET = 3000;           // 1 回の計算（最大 5 手）で落ち着かせる回数の目安。深く数える（下）のはこの中だけ。2 手目からはこれを超えたら始めない
+  const HINT_BUDGET = 9000;           // 1 回の計算（最大 10 手）で落ち着かせる回数の目安。深く数える・詰まない手順を数える（下）のはこの中だけ。2 手目からはこれを超えたら始めない
+                                      //   （2026-12-13 の仮の値。XS で 10 手を 6 秒以内：計測の版で実測して決め直す。計画書 amai-hint-10.md §3.2）
   const HINT_DEEP_CAP = 1000000;      // 100 いじょう で並んだ子を深く数える頭打ち。子の とける みち の上の限り（下の bound）が どれもこれ以下のときだけ深く数える
   const HINT_DEEP_LIMIT = 3000;       // 深く数えるとき、子 1 つで開く局面の上限（念のため。上の限りが HINT_DEEP_CAP 以下の局面は、測るとずっと少ない）
+  const HINT_LOOK_DEPTH = 4;          // 上の限りが大きくて 100 いじょう で並んだ子を、何手先までの「詰まない手順の数」で比べるか（2026-12-13。計画書 amai-hint-10.md §2.3・§2.4）
+  const HINT_LOOK_LIMIT = 1;          // 詰まない手順を数えるとき、局面 1 つが詰んでいるかを見る makeCount の局面の上限（覚え → noWay → これ）
   // とける みち の上の限り：押すたびに どれかの列の手前の箱が 1 つへるので、行き着き方（押した列の並び）は 列の長さの多項係数 以下
   //   （(L1+…+L4)! ÷ (L1!…L4!)）。cap を超えたら cap＋1 を返す（大きな数を作らない）
   function pathBound(s, cap) {
@@ -1490,12 +1493,19 @@
   //      HINT_DEEP_CAP に上げて数え直し（局面の上限 HINT_DEEP_LIMIT。上の限り以下なので ふつうは ちょうどの数が出る）、その値で ②③ と同じに並べる。
   //      上の限りが大きい子がいれば（面の前半）深く数えない：本当の数が 10 億を超え、頭打ちを上げても全部が頭打ちで並ぶだけで重い（2026-12-07 に Node で測った）。
   //      深く数えるのは予算（budget）の取り分の中だけ：k 手目は「budget × k ÷ steps」に届くまで（届いたら深く数えた値は使わない）
+  //   ④' 100 いじょう で 2 つ以上 並び、④ に当たらない（上の限りが HINT_DEEP_CAP を超える子がいる）なら（2026-12-13。計画書 amai-hint-10.md §2.4）、
+  //      並んだ子ごとに「詰まない手順の数」（子から HINT_LOOK_DEPTH 手先まで、押して落ち着いた ちがう局面の並びのうち、途中で ちょうど 0 と分かった枝を除いた数。
+  //      詰みの見方は 覚え（ちょうどの値・1 いじょう）→ noWay → makeCount を HINT_LOOK_LIMIT 局面。わからないは詰んでいない）を数え、大きい子。
+  //      同じ局面の数は この計算の中の表（鍵は「残りの深さ｜局面の鍵」）で 10 手の間 使い回す（決定的）。④ と同じく予算の取り分の中だけ（届いたら使わない）
+  //   ④" 選べる子（値 1 いじょう）が無くても、今の局面の覚えに「とける 1 つめの手」（memoPut の c）があれば、その子を { v: 覚えの v, x: false } で選ぶ（§4.3 の 2）
   //   ⑤ それでも同じなら rescueCands の順（いま運べる箱 → 1 箱で運び切れる箱 → 持ち玉の少ない箱 → 列の番号。面を作る solveSearch と同じ手がかり）
   //   選んだ子を次の S として steps 手まで くり返す。クリアに着く・選べる子（値 1 いじょう）が無い・（2 手目から）予算を使い切った で止める。
   // 返す：run(n) → { done, why, plan, key0, steps }。n は落ち着かせる回数で区切る（時計は使わない＝決定的。同じ局面と同じ覚えなら同じ答え）。
+  //   終わる前（done が false）も plan は出来た手まで・key0 は決まっていれば返す（why は null。2026-12-13。5 秒の打ち切りで出来た手まで案内するため）。
   //   why：ok（1 手いじょう）・zero（S0 が ちょうど 0：うごかせない・先が無い・どの子も ちょうど 0）・unknown（1 手目の子が どれも わからない か 0）・
   //        bad（壊れた局面・クリアした局面・steps が 1 より小さい）
-  //   plan：[{ c: 押す列, key: 押して落ち着いた局面の鍵（countKey と同じ）, v: その子の とける みち（100 で頭打ち。①は 1）, x: ちょうどか, d: 深く数えた数か null }]
+  //   plan：[{ c: 押す列, key: 押して落ち着いた局面の鍵（countKey と同じ）, v: その子の とける みち（100 で頭打ち。①は 1）, x: ちょうどか, d: 深く数えた数か null,
+  //           look: 詰まない手順の数（④'）か null }]
   //   key0：S0 の鍵（countKey(state) と同じ。壊れた局面は null）
   function makeHintPlan(state, opt) {
     const o = opt && typeof opt === "object" ? opt : {};
@@ -1505,6 +1515,8 @@
     const childLimit = isInt(o.childLimit) && o.childLimit >= 0 ? o.childLimit : HINT_CHILD_LIMIT;
     const budget = isInt(o.budget) && o.budget >= 0 ? o.budget : HINT_BUDGET;
     const deepMemo = makeCountMemo();   // 深く数える覚え（この計算の中だけ。同じ局面なら同じ答えにするため、外の覚えは使わない）
+    const lookCache = new Map();        // ④' 詰まない手順の数（鍵は「残りの深さ｜局面の鍵」。この計算の中だけ）
+    const aliveCache = new Map();       // ④' 局面が詰んでいないか（1・0。鍵は局面の鍵）
     let used = 0, quota = 0, out = null, key0 = null;
     const plan = [];
     const finish = (why) => { out = why; };
@@ -1524,6 +1536,50 @@
         if (d <= 0) return { result: "unknown", n: 0 };   // 進まない（起きない）：わからない
       }
     }
+    // ④' 局面が詰んでいないか：1・0。stopAt に届いたら −1
+    function* alive(st, key, stopAt) {
+      if (aliveCache.has(key)) return aliveCache.get(key);
+      const m = memo.get(key);
+      let a;
+      if (m && m.x) a = m.v > 0 ? 1 : 0;
+      else if (m && m.v > 0) a = 1;
+      else if (noWay(st)) a = 0;
+      else {
+        const r = yield* count(st, { limit: HINT_LOOK_LIMIT, memo }, stopAt);
+        if (!r) return -1;
+        a = r.result === "exact" && r.n === 0 ? 0 : 1;   // わからない（unknown）は詰んでいない
+      }
+      aliveCache.set(key, a);
+      return a;
+    }
+    // ④' 詰まない手順の数（d 手先まで）。stopAt に届いたら −1
+    function* look(st, key, won, d, stopAt) {
+      if (won) return 1;
+      const ck = d + "|" + key;
+      if (lookCache.has(ck)) return lookCache.get(ck);
+      if (used >= stopAt) return -1;
+      const a = yield* alive(st, key, stopAt);
+      if (a < 0) return -1;
+      let n = 0;
+      if (a && d === 0) n = 1;
+      else if (a) {
+        const seen = new Set();
+        for (const cd of rescueCands(st)) {
+          const r = pressImpl(st, cd.c);
+          if (r.outcome.kind !== "press") continue;
+          yield* spend();
+          const t = settleLite(r.state);
+          const k2 = rescueKey(t);
+          if (seen.has(k2)) continue;
+          seen.add(k2);
+          const x = yield* look(t, k2, t.won === true, d - 1, stopAt);
+          if (x < 0) return -1;
+          n += x;
+        }
+      }
+      lookCache.set(ck, n);
+      return n;
+    }
     const valOf = (r) => (r.result === "exact" || r.result === "many" ? { v: r.n, x: true } : r.result === "some" ? { v: r.n, x: false } : { v: -1, x: false });
     // 並べる：値の大きい順 → ちょうどが先 → rescueCands の順（i）
     const better = (a, z) => (z.v - a.v) || ((z.x ? 1 : 0) - (a.x ? 1 : 0)) || (a.i - z.i);
@@ -1536,19 +1592,22 @@
         if (k > 1 && used >= budget) break;
         // 子を作る（同じ局面へ行く列は 1 つ）
         const kids = [];
-        const seen = new Set();
+        const seen = new Map();   // 鍵 → 子（同じ局面へ行く列は最初の 1 つ）
+        const byCol = new Map();  // 列 → 子（④" で覚えの手から引く）
         for (const cd of rescueCands(S)) {
           const r = pressImpl(S, cd.c);
           if (r.outcome.kind !== "press") continue;
           yield* spend();
           const t = settleLite(r.state);
           const key = rescueKey(t);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          kids.push({ c: cd.c, s: t, key, won: t.won === true, i: kids.length, v: -1, x: false, d: null });
+          if (seen.has(key)) { byCol.set(cd.c, seen.get(key)); continue; }
+          const kd = { c: cd.c, s: t, key, won: t.won === true, i: kids.length, v: -1, x: false, d: null, look: null };
+          seen.set(key, kd);
+          byCol.set(cd.c, kd);
+          kids.push(kd);
         }
         const won = kids.find((kd) => kd.won);
-        if (won) { plan.push({ c: won.c, key: won.key, v: 1, x: true, d: null }); break; }
+        if (won) { plan.push({ c: won.c, key: won.key, v: 1, x: true, d: null, look: null }); break; }
         for (const kd of kids) {
           const vv = valOf(yield* count(kd.s, { limit: childLimit, memo }, Infinity));
           kd.v = vv.v; kd.x = vv.x;
@@ -1556,11 +1615,33 @@
         if (k === 1 && kids.every((kd) => kd.x && kd.v === 0)) { finish("zero"); return; }   // 押せる列が無い・どの子も ちょうど 0
         const order = kids.slice().sort(better);
         let pick = order[0];
-        if (!pick || pick.v < 1) break;
+        if (!pick || pick.v < 1) {
+          // ④" 覚えの道しるべ：今の局面の覚えに とける 1 つめの手（c）があれば、その子（値は覚えの v・ちょうどではない）
+          const m = memo.get(rescueKey(S));
+          const kd = m && isInt(m.c) && m.c >= 0 && isInt(m.v) && m.v >= 1 ? byCol.get(m.c) : null;
+          if (!kd) break;
+          plan.push({ c: kd.c, key: kd.key, v: m.v, x: false, d: null, look: null });
+          S = kd.s;
+          continue;
+        }
         // ④ 100 いじょう で並んだ子だけ深く数える（上の限りが小さいとき・予算の取り分の中）
         const group = order.filter((kd) => kd.x && kd.v >= COUNT_CAP);
         const share = Math.floor(budget * k / steps);
-        if (group.length >= 2 && used < share && group.every((kd) => pathBound(kd.s, HINT_DEEP_CAP) <= HINT_DEEP_CAP)) {
+        const small = group.length >= 2 && used < share && group.every((kd) => pathBound(kd.s, HINT_DEEP_CAP) <= HINT_DEEP_CAP);
+        if (group.length >= 2 && used < share && !small) {
+          // ④' 上の限りが大きい：詰まない手順の数（深さ HINT_LOOK_DEPTH）で比べる。同じなら rescueCands の順
+          const got = [];
+          for (const kd of group) {
+            const n = yield* look(kd.s, kd.key, false, HINT_LOOK_DEPTH, share);
+            if (n < 0) break;   // 取り分に届いた：使わない
+            got.push({ kd, n });
+          }
+          if (got.length === group.length) {
+            for (const g of got) g.kd.look = g.n;
+            pick = got.sort((a, z) => (z.n - a.n) || (a.kd.i - z.kd.i))[0].kd;
+          }
+        }
+        if (small) {
           const got = [];
           for (const kd of group) {
             const r = yield* count(kd.s, { cap: HINT_DEEP_CAP, limit: HINT_DEEP_LIMIT, memo: deepMemo }, share);
@@ -1573,7 +1654,7 @@
             pick = got.sort(better)[0].kd;
           }
         }
-        plan.push({ c: pick.c, key: pick.key, v: pick.v, x: pick.x, d: pick.d });
+        plan.push({ c: pick.c, key: pick.key, v: pick.v, x: pick.x, d: pick.d, look: pick.look });
         S = pick.s;
       }
       finish(plan.length ? "ok" : "unknown");
@@ -1590,7 +1671,7 @@
           } catch (e) { finish("bad"); plan.length = 0; }
         }
         const done = out !== null;
-        return { done, why: out, plan: done ? plan.map((p) => Object.assign({}, p)) : [], key0: done ? key0 : null, steps: used };
+        return { done, why: out, plan: plan.map((p) => Object.assign({}, p)), key0, steps: used };
       },
     };
   }
@@ -2042,7 +2123,7 @@
     isStable, isStuck, canPress, edgeCells, hud,
     replay, validateState, replayStates, makeRescue, rescueSearch, makeRewind, RESCUE_LIMIT, REWIND_LIMIT, REWIND_BUDGET,
     makeCount, countSearch, countKnown, makeCountMemo, COUNT_CAP, COUNT_LIMIT, COUNT_DEEP_LIMIT, COUNT_MEMO_MAX, countKey, countNoWay,
-    makeHintPlan, hintSearch, hintCands, hintBound, HINT_STEPS, HINT_CHILD_LIMIT, HINT_BUDGET, HINT_DEEP_CAP, HINT_DEEP_LIMIT,
+    makeHintPlan, hintSearch, hintCands, hintBound, HINT_STEPS, HINT_CHILD_LIMIT, HINT_BUDGET, HINT_DEEP_CAP, HINT_DEEP_LIMIT, HINT_LOOK_DEPTH, HINT_LOOK_LIMIT,
     validateSave, makeSave, pictureSig, saveFits, validateChal, makeChal,
     validateBest, recordBest, validateBook, addToBook, bookCount, validateClean, addClean, hasClean, validateGold, addGold, hasGold,
     levelChoices, canSelect,
