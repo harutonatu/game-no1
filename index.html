@@ -213,7 +213,7 @@
     // ぼくのまち：しさくちゅう（試作）の札つき（tag）。ベストは最大人口（machi.best。machiBest で「N にん」）
     { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true },
     // ひよこの スノードーム：3D。ベストは無い（noBest。カードに Best の行を出さない）。しさくちゅう の札つき（12/23 に外す）
-    { name: "ひよこの スノードーム", desc: "ひよこが スノードームの なかを ふわふわ。ゆきを まわせて、まどに あかりを ともそう（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" }
+    { name: "ひよこの スノードーム", desc: "ちいさな ほしの まちを、ひよこが ふわふわ。タップした ところへ とんでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" }
   ];
 
   // ===== 小さな絵（Canvas で描く。画像ファイルは使わない） =====
@@ -778,19 +778,23 @@
       R(7.9, 1.6, 2.0, 1.5, "#9a9a9a"); R(8.1, 1.8, 0.5, 0.5, "#6d6d6d"); R(9.0, 1.8, 0.5, 0.5, "#6d6d6d");   // こうば
       ctx.strokeStyle = "#8b5a2b"; ctx.lineWidth = Math.max(1.5, u * 0.03); ctx.strokeRect(ox + 1, oy + 1, u - 2, u - 2);
     },
-    // ひよこの スノードーム：夜空いろの丸いドームに、ひよこと雪
+    // ひよこの スノードーム：ガラスの球の中の小さな星（雪の球・家・教会の影絵）と、ひよこと雪
     snowglobe(ctx, w, h) {
-      const u = Math.min(w, h), cx = w / 2, cy = h / 2 - u * 0.04, r = u * 0.38;
-      const g = ctx.createLinearGradient(0, cy - r, 0, cy + r); g.addColorStop(0, "#1f2a5a"); g.addColorStop(1, "#4a5fa0");
-      ctx.fillStyle = "#8b5a2b"; roundRect(ctx, cx - r * 0.85, cy + r * 0.82, r * 1.7, u * 0.14, 4); ctx.fill();   // だい
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();                          // ドーム
-      ctx.fillStyle = "#f4f6ff"; ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.78, r * 0.72, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();   // ゆきの じめん
-      ctx.fillStyle = "#f6cf3c"; ctx.beginPath(); ctx.arc(cx, cy + r * 0.28, r * 0.3, 0, Math.PI * 2); ctx.fill();   // ひよこ
-      ctx.fillStyle = "#f08a2a"; ctx.beginPath(); ctx.moveTo(cx + r * 0.27, cy + r * 0.24); ctx.lineTo(cx + r * 0.5, cy + r * 0.3); ctx.lineTo(cx + r * 0.27, cy + r * 0.36); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#231705"; ctx.beginPath(); ctx.arc(cx + r * 0.12, cy + r * 0.2, Math.max(1.2, r * 0.04), 0, Math.PI * 2); ctx.fill();
+      const u = Math.min(w, h), cx = w / 2, cy = h / 2, R = u * 0.42, pr = R * 0.62, py = cy + R * 0.12;
+      const g = ctx.createLinearGradient(0, cy - R, 0, cy + R); g.addColorStop(0, "#1f2a5a"); g.addColorStop(1, "#4a5fa0");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();                          // ガラスの球
+      ctx.fillStyle = "#f4f6ff"; ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2); ctx.fill();                  // 雪の星
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = "#3a4a7a";
+      ctx.fillRect(cx - pr * 0.75, py - pr * 0.42, pr * 0.3, pr * 0.3); ctx.beginPath(); ctx.moveTo(cx - pr * 0.8, py - pr * 0.42); ctx.lineTo(cx - pr * 0.6, py - pr * 0.62); ctx.lineTo(cx - pr * 0.4, py - pr * 0.42); ctx.fill();   // 家
+      ctx.fillRect(cx + pr * 0.1, py - pr * 0.5, pr * 0.28, pr * 0.38); ctx.fillRect(cx + pr * 0.18, py - pr * 0.78, pr * 0.12, pr * 0.3);   // 教会
+      ctx.restore();
+      ctx.fillStyle = "#f6cf3c"; ctx.beginPath(); ctx.arc(cx - R * 0.05, cy - R * 0.38, R * 0.17, 0, Math.PI * 2); ctx.fill();   // ひよこ
+      ctx.fillStyle = "#f08a2a"; ctx.beginPath(); ctx.moveTo(cx + R * 0.1, cy - R * 0.41); ctx.lineTo(cx + R * 0.25, cy - R * 0.36); ctx.lineTo(cx + R * 0.1, cy - R * 0.33); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#231705"; ctx.beginPath(); ctx.arc(cx + R * 0.02, cy - R * 0.42, Math.max(1.2, R * 0.025), 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = "#ffffff";
-      [[-0.5, -0.4], [-0.15, -0.65], [0.3, -0.5], [0.55, -0.1], [-0.55, 0.0], [0.05, -0.2]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(cx + r * x, cy + r * y, Math.max(1.2, r * 0.05), 0, Math.PI * 2); ctx.fill(); });
-      ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = Math.max(1.5, u * 0.02); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      [[-0.6, -0.4], [-0.3, -0.7], [0.4, -0.65], [0.65, -0.25], [-0.7, 0.0], [0.7, 0.2]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(cx + R * x, cy + R * y, Math.max(1.2, R * 0.05), 0, Math.PI * 2); ctx.fill(); });
+      ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = Math.max(1.5, u * 0.02); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
     },
     // 絵が用意されていないゲーム用：頭文字のタイル
     fallback(ctx, w, h, game) {

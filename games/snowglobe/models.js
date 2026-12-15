@@ -1,7 +1,7 @@
 // models.js（ひよこの スノードーム）部品の形。外部のモデルは使わず、球・円錐・箱・円柱の組み立て。
-// 約束：docs/snowglobe-contract.md §4.3。BufferGeometry は position・normal・color の 3 つだけ・index なし。
+// 約束：docs/snowglobe-contract.md §4.4（第 2 版）。BufferGeometry は position・normal・color の 3 つだけ・index なし。
 // 向き：前＝+z、y が上。単位は logic.js の SCENE（§3.5）と同じ u。
-// 物の原点は足もと（y=0）。ただし ground() だけはドームの中心が原点（地面 y ≈ −1.6）。
+// 物の原点は足もと（y=0）。planet() だけは星の中心が原点。
 import * as THREE from "./vendor/three.module.min.js";
 
 // ---- 色（あまいものあつめの ひよこ：Y #F2D13A・O #F28C28・P #F29BC2・K #2B2B33） ----
@@ -11,7 +11,8 @@ const C = {
   glass: 0x3a4a6e, green: 0x2f7a4a, greenD: 0x266440, greenL: 0x3c8f58,
   red: 0xc8483f, blue: 0x4a74b8, grn: 0x4e9a58, stone: 0x9a8f86, coal: 0x24242c,
   carrot: 0xee7a1c, scarf: 0xd6453d, iron: 0x3c4150, lampTop: 0x2f3442,
-  base: 0x7b4b2a, baseBand: 0xd9b45a
+  brown: 0x6b4630, purple: 0x7b5aa6, redD: 0x9c2f33, peach: 0xf3cfc0, sky: 0xcfe4f0,
+  street: 0xa9b2c4, plaza: 0xa39d96, pond: 0xb4dcf0, gold: 0xf2c14e, bellC: 0xd9a63a, yellowL: 0xffe6a0
 };
 
 const _m = new THREE.Matrix4();
@@ -120,27 +121,31 @@ export function chick() {
   };
 }
 
+// 一様に拡大する（法線はそのまま）。
+function scaled(g, k) { g.scale(k, k, k); return g; }
+const sc3 = (o, k) => { const r = {}; for (const key in o) r[key] = typeof o[key] === "number" ? o[key] * k : o[key]; return r; };
+
 // ---------------------------------------------------------------- 家
-// i＝0・1・2：屋根が 赤・青・緑。原点＝足もとの中心・前＝+z。窓の灯り（InstancedMesh）の位置は geometry.userData.windows。
+// i % 6 で屋根の色（赤・青・緑・こげ茶・むらさき・こい赤）、i % 3 で壁の色（クリーム・うすもも・うす水色）と大きさ。
+// 原点＝足もとの中心・前＝+z。v96 の 0.8 倍（高さ 0.72 以下）。窓の灯りの位置は geometry.userData.windows。
+const ROOFS = [C.red, C.blue, C.grn, C.brown, C.purple, C.redD];
+const WALLS = [C.wall, C.peach, C.sky];
 const HOUSES = [
-  { roof: C.red, w: 0.62, h: 0.42, d: 0.48, rh: 0.36, chim: -0.2 },
-  { roof: C.blue, w: 0.55, h: 0.50, d: 0.46, rh: 0.40, chim: 0.17 },
-  { roof: C.grn, w: 0.66, h: 0.40, d: 0.50, rh: 0.34, chim: 0.2 }
+  { w: 0.62, h: 0.42, d: 0.48, rh: 0.36, chim: -0.2 },
+  { w: 0.55, h: 0.50, d: 0.46, rh: 0.40, chim: 0.17 },
+  { w: 0.66, h: 0.40, d: 0.50, rh: 0.34, chim: 0.2 }
 ];
 export function house(i) {
-  const H = HOUSES[((i % 3) + 3) % 3];
+  const k6 = ((i % 6) + 6) % 6, k3 = k6 % 3;
+  const H = HOUSES[k3];
   const { w, h, d, rh } = H;
   const parts = [];
-  parts.push(part(box(w, h, d), C.wall, { pos: [0, h / 2, 0] }));
-  // 屋根（三角柱）と、屋根の雪
-  parts.push(prism(d + 0.14, rh, w + 0.12, H.roof, [0, h, 0]));
+  parts.push(part(box(w, h, d), WALLS[k3], { pos: [0, h / 2, 0] }));
+  parts.push(prism(d + 0.14, rh, w + 0.12, ROOFS[k6], [0, h, 0]));
   parts.push(prism((d + 0.14) * 0.3, rh * 0.3, w + 0.16, C.snow, [0, h + rh * 0.7 + 0.012, 0]));
-  // えんとつ
   parts.push(part(box(0.09, 0.2, 0.09), C.stone, { pos: [H.chim, h + rh * 0.62, -0.06] }));
   parts.push(part(box(0.1, 0.025, 0.1), C.snow, { pos: [H.chim, h + rh * 0.62 + 0.11, -0.06] }));
-  // ドア（正面の真ん中）
   parts.push(part(box(0.11, 0.22, 0.02), C.woodD, { pos: [0, 0.11, d / 2 + 0.005] }));
-  // 窓：暗い枠＋あとで灯りが前に重なる
   const wx = w * 0.3, wy = h * 0.58, ws = 0.1;
   const windows = [];
   for (const sx of [-1, 1]) {
@@ -148,25 +153,71 @@ export function house(i) {
     parts.push(part(box(ws, ws, 0.02), C.glass, { pos: [sx * wx, wy, d / 2 + 0.008] }));
     windows.push({ x: sx * wx, y: wy, z: d / 2 + 0.02, size: ws });
   }
-  // 横の窓（1 つ）
   parts.push(part(box(0.02, ws + 0.025, ws + 0.025), C.woodD, { pos: [w / 2 + 0.003, wy, 0] }));
   parts.push(part(box(0.02, ws, ws), C.glass, { pos: [w / 2 + 0.008, wy, 0] }));
   windows.push({ x: w / 2 + 0.02, y: wy, z: 0, size: ws, side: true });
-  const g = merge(parts);
-  g.userData.windows = windows;
-  g.userData.height = h + rh;
+  const K = 0.8;
+  const g = scaled(merge(parts), K);
+  g.userData.windows = windows.map((q) => Object.assign(sc3(q, K), q.side ? { side: true } : {}));
+  g.userData.height = (h + rh) * K;
   return g;
 }
 
-// ---------------------------------------------------------------- もみの木
-// 円錐 3 段＋幹。高さ 約 1.8（星を入れて）。飾りの球と星は光る（InstancedMesh）ので位置だけ返す。
+// ---------------------------------------------------------------- 教会
+// 本体（箱 0.5×0.45×0.7・三角屋根）・前の塔（箱＋四本柱の鐘つき部屋＋円錐の屋根）・十字・丸窓。高さ 0.9（十字まで）。
+// 窓の灯り 4（長い壁の左右 2 つずつ）と、鐘（付け根が原点・下へ垂れる形）。前＝+z（塔が前）。
+export function church() {
+  const parts = [];
+  const W = 0.5, H = 0.45, D = 0.7;
+  parts.push(part(box(W, H, D), C.wall, { pos: [0, H / 2, 0] }));
+  // 屋根：棟が前後（z）に走る三角柱。prism は棟が x なので 90 度回す
+  const roof = (w, h, len, color, y) => {
+    const g = prism(w, h, len, color, [0, 0, 0]);
+    g.rotateY(Math.PI / 2);
+    g.translate(0, y, 0);
+    return g;
+  };
+  parts.push(roof(W + 0.1, 0.22, D + 0.06, C.brown, H));
+  parts.push(roof((W + 0.1) * 0.3, 0.066, D + 0.1, C.snow, H + 0.22 * 0.7 + 0.012));
+  // 塔
+  const tz = D / 2 - 0.02, tw = 0.2;
+  parts.push(part(box(tw, 0.42, tw), C.wall, { pos: [0, 0.21, tz] }));
+  parts.push(part(box(tw + 0.03, 0.03, tw + 0.03), C.stone, { pos: [0, 0.425, tz] }));
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    parts.push(part(box(0.035, 0.14, 0.035), C.wall, { pos: [sx * (tw / 2 - 0.0175), 0.51, tz + sz * (tw / 2 - 0.0175)] }));
+  }
+  parts.push(part(box(tw + 0.04, 0.02, tw + 0.04), C.woodD, { pos: [0, 0.59, tz] }));
+  parts.push(part(cone(0.16, 0.19, 8), C.brown, { pos: [0, 0.685, tz] }));
+  parts.push(part(cone(0.06, 0.05, 8), C.snow, { pos: [0, 0.745, tz], rot: [0, 0, 0] }));
+  // 十字
+  parts.push(part(box(0.03, 0.12, 0.03), C.gold, { pos: [0, 0.84, tz] }));
+  parts.push(part(box(0.085, 0.028, 0.03), C.gold, { pos: [0, 0.855, tz] }));
+  // ドアと丸窓（塔の前）
+  parts.push(part(box(0.09, 0.17, 0.02), C.woodD, { pos: [0, 0.085, tz + tw / 2 + 0.003] }));
+  parts.push(part(cyl(0.04, 0.04, 0.02, 8), C.glass, { pos: [0, 0.29, tz + tw / 2 + 0.003], rot: [Math.PI / 2, 0, 0] }));
+  // 横の窓 4（暗い窓の板。灯りは render が重ねる）
+  const windows = [];
+  for (const sx of [-1, 1]) for (const zz of [-0.14, 0.1]) {
+    parts.push(part(box(0.02, 0.15, 0.09), C.woodD, { pos: [sx * (W / 2 + 0.003), 0.26, zz] }));
+    parts.push(part(box(0.02, 0.13, 0.07), C.glass, { pos: [sx * (W / 2 + 0.008), 0.26, zz] }));
+    windows.push({ x: sx * (W / 2 + 0.02), y: 0.26, z: zz, size: 0.09 });
+  }
+  // 鐘：付け根が原点、下へ垂れる
+  const bell = merge([
+    part(cyl(0.02, 0.05, 0.07, 6), C.bellC, { pos: [0, -0.045, 0] }),
+    part(sphere(0.02, 6, 2), C.bellC, { pos: [0, -0.01, 0], scale: [1, 0.6, 1] })
+  ]);
+  return { body: merge(parts), windows, bell: { x: 0, y: 0.575, z: tz, r: 0.05, geo: bell } };
+}
+
+// ---------------------------------------------------------------- 大きなもみの木（広場）
+// v96 の 0.5 倍（高さ 0.9）。飾りの球と星は光る（InstancedMesh）ので位置だけ返す。
 export function tree() {
   const parts = [];
   parts.push(part(cyl(0.08, 0.1, 0.3, 6), C.woodD, { pos: [0, 0.15, 0] }));
   parts.push(part(cone(0.58, 0.72, 8), C.greenD, { pos: [0, 0.58, 0] }));
   parts.push(part(cone(0.44, 0.66, 8), C.green, { pos: [0, 1.0, 0] }));
   parts.push(part(cone(0.3, 0.6, 8), C.greenL, { pos: [0, 1.36, 0] }));
-  // 雪のふち（段の縁に ちょっと）
   parts.push(part(cone(0.115, 0.19, 8), C.snow, { pos: [0, 1.6, 0] }));
   const ornaments = [];
   const rings = [{ y: 0.42, r: 0.52, n: 5 }, { y: 0.86, r: 0.38, n: 4 }, { y: 1.22, r: 0.25, n: 3 }];
@@ -176,7 +227,19 @@ export function tree() {
       ornaments.push({ x: Math.sin(a) * rg.r, y: rg.y, z: Math.cos(a) * rg.r });
     }
   });
-  return { body: merge(parts), ornaments, star: { x: 0, y: 1.74, z: 0 } };
+  const K = 0.5;
+  return { body: scaled(merge(parts), K), ornaments: ornaments.map((o) => sc3(o, K)), star: sc3({ x: 0, y: 1.74, z: 0 }, K) };
+}
+
+// ---------------------------------------------------------------- 小さなもみの木
+// 円錐 2 段（6 面）＋幹。高さ 0.70。
+export function fir() {
+  return merge([
+    part(cyl(0.035, 0.045, 0.14, 5), C.woodD, { pos: [0, 0.07, 0] }),
+    part(cone(0.20, 0.36, 6), C.greenD, { pos: [0, 0.27, 0] }),
+    part(cone(0.14, 0.34, 6), C.greenL, { pos: [0, 0.53, 0] }),
+    part(cone(0.05, 0.1, 6), C.snow, { pos: [0, 0.65, 0] })
+  ]);
 }
 
 // 木の星の形（押し出し 5 角）。星の原点は星の中心。render が InstancedMesh に使う。
@@ -195,113 +258,127 @@ export function star() {
 }
 
 // ---------------------------------------------------------------- 街灯
-// 細い柱＋電球（光る球は InstancedMesh なので位置だけ）。高さ 1.0。
+// 細い柱＋電球（光る球は InstancedMesh なので位置だけ）。v96 の 0.75 倍（高さ 0.75）。
 export function lamp() {
   const parts = [];
   parts.push(part(cyl(0.05, 0.065, 0.08, 8), C.iron, { pos: [0, 0.04, 0] }));
   parts.push(part(cyl(0.022, 0.028, 0.86, 8), C.iron, { pos: [0, 0.47, 0] }));
-  // ランタンの枠（下の台・上のかさ）
   parts.push(part(cyl(0.05, 0.035, 0.03, 8), C.lampTop, { pos: [0, 0.895, 0] }));
   parts.push(part(cone(0.09, 0.07, 8), C.lampTop, { pos: [0, 1.0, 0] }));
   parts.push(part(sphere(0.03, 8, 6), C.snow, { pos: [0, 1.04, 0], scale: [1, 0.5, 1] }));
-  return { body: merge(parts), bulb: { x: 0, y: 0.95, z: 0, r: 0.06 } };
+  const K = 0.75;
+  return { body: scaled(merge(parts), K), bulb: sc3({ x: 0, y: 0.95, z: 0, r: 0.06 }, K) };
 }
 
 // ---------------------------------------------------------------- 雪だるま
-// 体：球 3 つ・炭の目・にんじんの鼻・マフラー・腕。ぼうしだけ別（原点＝ぼうしの下。hatBase に置いて持ち上げる）。高さ 約 0.72。
+// v96 の 0.75 倍（高さ 0.55）・球の分割 10×7。ぼうしだけ別（原点＝つばの下。hatBase に置く）。
 export function snowman() {
   const parts = [];
-  parts.push(part(sphere(0.17, 12, 9), C.W, { pos: [0, 0.17, 0] }));
-  parts.push(part(sphere(0.125, 12, 9), C.W, { pos: [0, 0.40, 0] }));
-  parts.push(part(sphere(0.09, 12, 9), C.W, { pos: [0, 0.57, 0] }));
-  // 目・口の炭
+  parts.push(part(sphere(0.17, 10, 7), C.W, { pos: [0, 0.17, 0] }));
+  parts.push(part(sphere(0.125, 10, 7), C.W, { pos: [0, 0.40, 0] }));
+  parts.push(part(sphere(0.09, 10, 7), C.W, { pos: [0, 0.57, 0] }));
   for (const sx of [-1, 1]) parts.push(part(sphere(0.012, 6, 5), C.coal, { pos: [sx * 0.035, 0.595, 0.08] }));
-  // ボタン
   for (const y of [0.37, 0.43]) parts.push(part(sphere(0.012, 6, 5), C.coal, { pos: [0, y, 0.123] }));
-  // にんじんの鼻（前向き）
   parts.push(part(cone(0.016, 0.07, 6), C.carrot, { pos: [0, 0.568, 0.115], rot: [Math.PI / 2, 0, 0] }));
-  // マフラー（つぶした輪）と 垂れ
   parts.push(part(new THREE.TorusGeometry(0.085, 0.02, 6, 12), C.scarf, { pos: [0, 0.495, 0], rot: [Math.PI / 2, 0, 0] }));
   parts.push(part(box(0.035, 0.1, 0.02), C.scarf, { pos: [0.05, 0.43, 0.085], rot: [0, 0, 0.1] }));
-  // 腕（細い棒）
   for (const sx of [-1, 1]) parts.push(part(cyl(0.01, 0.01, 0.2, 5), C.woodD, { pos: [sx * 0.19, 0.44, 0], rot: [0, 0, -sx * 1.0] }));
-  // ぼうし：原点が つばの下
+  const K = 0.75;
   const hat = merge([
     part(cyl(0.1, 0.1, 0.016, 10), C.K, { pos: [0, 0.008, 0] }),
     part(cyl(0.06, 0.062, 0.1, 10), C.K, { pos: [0, 0.066, 0] }),
     part(cyl(0.063, 0.063, 0.02, 10), C.scarf, { pos: [0, 0.03, 0] })
   ]);
-  return { body: merge(parts), hat, hatBase: { x: 0, y: 0.63, z: 0 } };
+  return { body: scaled(merge(parts), K), hat: scaled(hat, K), hatBase: sc3({ x: 0, y: 0.63, z: 0 }, K) };
 }
 
-// ---------------------------------------------------------------- 地面（ドームの台と雪の地面）
-// ドームの中心が原点。雪の地面は y = −1.6 ＋ 0.08·cos(0.9x)·cos(0.9z)（logic.js の GROUND と同じ）、半径 3.67。
-function groundY(x, z) { return -1.6 + 0.08 * Math.cos(0.9 * x) * Math.cos(0.9 * z); }
-export function ground() {
-  const R = 3.67, rings = 14, seg = 48;
-  const pos = [], col = [];
-  const snow = new THREE.Color(C.snow), edge = new THREE.Color(0xd5e2f2);
+// ---------------------------------------------------------------- 人
+// コート（円錐 8 面。i % 4 で 赤・青・緑・からし色）・頭（球 8×5）・毛糸のぼうし・マフラー・足 2 本。
+// 高さ 0.28・足もと原点・前 +z。足は付け根（腰）が原点の別の形で、render が legPivot で前後に振る。
+export function person(i) {
+  const coat = [C.red, C.blue, C.grn, 0xd9a22b][((i % 4) + 4) % 4];
+  const hatC = [C.W, C.scarf, C.yellowL, C.P][((i % 4) + 4) % 4];
+  const body = merge([
+    part(cone(0.075, 0.17, 8), coat, { pos: [0, 0.165, 0] }),
+    part(cyl(0.05, 0.05, 0.025, 8), C.scarf, { pos: [0, 0.225, 0] }),
+    part(sphere(0.042, 8, 5), 0xf3cdb0, { pos: [0, 0.24, 0.002] }),
+    part(cone(0.046, 0.06, 8), hatC, { pos: [0, 0.263, 0], rot: [0.15, 0, 0] }),
+    part(box(0.03, 0.02, 0.02), C.scarf, { pos: [0, 0.2, 0.062] })
+  ]);
+  const leg = (sx) => part(box(0.035, 0.09, 0.04), C.K, { pos: [0, -0.045, 0.004] });
+  return {
+    body,
+    legL: leg(-1),
+    legR: leg(1),
+    legPivotL: { x: -0.028, y: 0.09, z: 0 },
+    legPivotR: { x: 0.028, y: 0.09, z: 0 }
+  };
+}
+
+// ---------------------------------------------------------------- 星（小さな丸い世界）の表面
+// IcosahedronGeometry(R, 10)（2420 三角形）を非 index に。頂点の色：雪／道の帯／広場／池。
+// streets＝道（大円）の法線 [[x,y,z]…]、width＝帯の半幅（rad）、plazas＝広場の向き、plazaRad＝広場の半径（rad）、pond＝{ n, rad }。
+export function planet(o) {
+  o = o || {};
+  const R = o.R || 3.2;
+  const streets = o.streets || [], plazas = o.plazas || [];
+  const width = o.width != null ? o.width : 0.07, plazaRad = o.plazaRad != null ? o.plazaRad : 0.2;
+  const pond = o.pond || null;
+  let g = new THREE.IcosahedronGeometry(R, 10);
+  if (g.index) g = g.toNonIndexed();
+  g.deleteAttribute("uv");
+  const pa = g.attributes.position.array;
+  const n = g.attributes.position.count;
+  const nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const snow = new THREE.Color(C.snow), street = new THREE.Color(C.street), plaza = new THREE.Color(C.plaza), pondC = new THREE.Color(C.pond);
   const tmp = new THREE.Color();
-  const vert = (r, a) => {
-    const x = Math.sin(a) * r, z = Math.cos(a) * r;
-    return [x, groundY(x, z), z, r];
-  };
-  const push = (v) => {
-    pos.push(v[0], v[1], v[2]);
-    // ふちほど少し青く（雪の陰）
-    tmp.copy(snow).lerp(edge, Math.pow(v[3] / R, 3));
-    col.push(tmp.r, tmp.g, tmp.b);
-  };
-  for (let i = 0; i < rings; i++) {
-    const r0 = (i / rings) * R, r1 = ((i + 1) / rings) * R;
-    for (let j = 0; j < seg; j++) {
-      const a0 = (j / seg) * Math.PI * 2, a1 = ((j + 1) / seg) * Math.PI * 2;
-      const A = vert(r0, a0), B = vert(r0, a1), Cc = vert(r1, a0), D = vert(r1, a1);
-      if (i === 0) { push(A); push(Cc); push(D); } // 中心は 1 点（上向き）
-      else { push(A); push(Cc); push(D); push(A); push(D); push(B); }
+  const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const sn = streets.map((s) => { const l = Math.hypot(s[0], s[1], s[2]) || 1; return [s[0] / l, s[1] / l, s[2] / l]; });
+  const pl = plazas.map((s) => { const l = Math.hypot(s[0], s[1], s[2]) || 1; return [s[0] / l, s[1] / l, s[2] / l]; });
+  let pn = null;
+  if (pond && pond.n) { const l = Math.hypot(pond.n[0], pond.n[1], pond.n[2]) || 1; pn = [pond.n[0] / l, pond.n[1] / l, pond.n[2] / l]; }
+  for (let v = 0; v < n; v++) {
+    const x = pa[v * 3], y = pa[v * 3 + 1], z = pa[v * 3 + 2];
+    const l = Math.hypot(x, y, z) || 1;
+    const ux = x / l, uy = y / l, uz = z / l;
+    nor[v * 3] = ux; nor[v * 3 + 1] = uy; nor[v * 3 + 2] = uz;
+    tmp.copy(snow);
+    let sw = 0;
+    for (const s of sn) {
+      const d = Math.abs(Math.asin(Math.max(-1, Math.min(1, ux * s[0] + uy * s[1] + uz * s[2]))));
+      sw = Math.max(sw, 1 - sm(width * 0.8, width * 1.5, d));
     }
-  }
-  const snowG = new THREE.BufferGeometry();
-  snowG.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  snowG.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-  snowG.computeVertexNormals();
-  // 巻き順が 下向きなら 反転（上向きにそろえる）
-  const n = snowG.attributes.normal;
-  if (n.getY(0) < 0) {
-    const p = snowG.attributes.position.array;
-    for (let k = 0; k < p.length; k += 9) {
-      for (let t = 0; t < 3; t++) { const tmpv = p[k + 3 + t]; p[k + 3 + t] = p[k + 6 + t]; p[k + 6 + t] = tmpv; }
-      const c = snowG.attributes.color.array;
-      for (let t = 0; t < 3; t++) { const tmpv = c[k + 3 + t]; c[k + 3 + t] = c[k + 6 + t]; c[k + 6 + t] = tmpv; }
+    if (sw > 0) tmp.lerp(street, sw);
+    let pw = 0;
+    for (const p of pl) {
+      const d = Math.acos(Math.max(-1, Math.min(1, ux * p[0] + uy * p[1] + uz * p[2])));
+      pw = Math.max(pw, 1 - sm(plazaRad * 0.9, plazaRad * 1.15, d));
     }
-    snowG.computeVertexNormals();
+    if (pw > 0) tmp.lerp(plaza, pw);
+    if (pn) {
+      const d = Math.acos(Math.max(-1, Math.min(1, ux * pn[0] + uy * pn[1] + uz * pn[2])));
+      const w = 1 - sm(pond.rad * 0.8, pond.rad * 1.0, d);
+      if (w > 0) tmp.lerp(pondC, w);
+    }
+    col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
   }
-  // 台：雪の地面の外側（輪）と、木の台座、金のおび
-  const baseTop = -1.7; // 雪の地面のいちばん低い所（−1.68）より下
-  const ringG = new THREE.RingGeometry(R - 0.02, 4.05, 48, 1);
-  ringG.rotateX(-Math.PI / 2);
-  const parts = [
-    snowG,
-    part(ringG, C.base, { pos: [0, baseTop, 0] }),
-    part(cyl(4.05, 4.2, 0.55, 48), C.base, { pos: [0, baseTop - 0.275, 0] }),
-    part(cyl(4.08, 4.08, 0.06, 48), C.baseBand, { pos: [0, baseTop - 0.1, 0] }),
-    part(cyl(4.25, 4.35, 0.12, 48), C.woodD, { pos: [0, baseTop - 0.61, 0] })
-  ];
-  return merge(parts);
+  g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return g;
 }
 
 // ---------------------------------------------------------------- 夜空の星
-// ドームの外の遠い星の位置（x, y, z の並び）。半径 8〜10（far=12 の内）。いつも同じ並び。
+// 全方向（球の上に一様）・半径 20〜24。x, y, z の並び。いつも同じ並び。
 export function sky(n) {
-  n = n || 140;
+  n = n || 220;
   const out = new Float32Array(n * 3);
   let s = 12345;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   for (let i = 0; i < n; i++) {
     const a = rnd() * Math.PI * 2;
-    const y = -0.15 + rnd() * 1.15; // 上の方を多く（下は台で隠れる）
-    const rr = Math.sqrt(Math.max(0, 1 - Math.min(1, y * y)));
-    const R = 8 + rnd() * 2;
+    const y = rnd() * 2 - 1;
+    const rr = Math.sqrt(Math.max(0, 1 - y * y));
+    const R = 20 + rnd() * 4;
     out[i * 3] = Math.sin(a) * rr * R;
     out[i * 3 + 1] = y * R;
     out[i * 3 + 2] = Math.cos(a) * rr * R;

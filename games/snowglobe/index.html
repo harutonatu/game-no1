@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ゆびあそび">
 <meta name="theme-color" content="#0b1530">
-<meta name="description" content="広告なし・登録なし。ひよこが スノードームの なかを ふわふわ とぶよ。ゆきを まわせて、まどに あかりを ともそう。">
+<meta name="description" content="広告なし・登録なし。ちいさな ほしの まちを、ひよこが ふわふわ とぶよ。タップした ところへ とんでいくよ。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ゆびあそび">
 <meta property="og:locale" content="ja_JP">
 <meta property="og:title" content="ひよこの スノードーム｜ゆびあそび">
-<meta property="og:description" content="広告なし・登録なし。ひよこが スノードームの なかを ふわふわ とぶよ。ゆきを まわせて、まどに あかりを ともそう。">
+<meta property="og:description" content="広告なし・登録なし。ちいさな ほしの まちを、ひよこが ふわふわ とぶよ。タップした ところへ とんでいくよ。">
 <meta property="og:url" content="https://harutonatu.github.io/game-no1/games/snowglobe/">
 <meta property="og:image" content="https://harutonatu.github.io/game-no1/icons/og-menu.png">
 <meta property="og:image:width" content="1200">
@@ -25,9 +25,8 @@
 <!-- デバッグ表示（?debug=1 のときだけ動く。読めなくてもゲームは動く） -->
 <script src="../../common/debug.js"></script>
 <style>
-  /* 配置（計画書 docs/plans/snowglobe.md §1.1・§4.4・§4.5。約束 docs/snowglobe-contract.md）
-     3D の canvas（#dome）は #topBar の下から画面の下端まで全面。コントローラー（#pad）はその上に重ねる（DOM のボタン）。
-     縦横どちらでも同じ置き方：スティックは左下・ふわっ／ゆらす は右下。高さ 360px 以下はスティックを小さく（104px）。 */
+  /* 配置（約束 docs/snowglobe-contract.md 第 2 版 §4.6）
+     3D の canvas（#dome）は #topBar の下から画面の下端まで全面。［ゆらす］（#shakeBtn）だけをその上の右下に重ねる。 */
   :root {
     --bg: #0b1530;
     --panel: rgba(10, 20, 48, 0.82);
@@ -38,7 +37,6 @@
     --accent-ink: #2a1c00;
     --font: "Hiragino Maru Gothic ProN", "Hiragino Sans", system-ui, sans-serif;
     --top-h: 44px;
-    --stick: 120px;
     --pad-gap: 16px;
     --sa-t: env(safe-area-inset-top, 0px);
     --sa-b: env(safe-area-inset-bottom, 0px);
@@ -127,42 +125,9 @@
   #pad { position: absolute; left: 0; right: 0; top: 0; bottom: 0; pointer-events: none; }
   #pad > * { pointer-events: auto; }
 
-  /* スティック：当たりは台のまわり 160×160px、台 120px、つまみ 52px。左下 */
-  #stickZone {
-    position: absolute;
-    left: max(var(--pad-gap), var(--sa-l)); bottom: max(var(--pad-gap), var(--sa-b));
-    width: calc(var(--stick) + 40px); height: calc(var(--stick) + 40px);
-    margin-left: -20px; margin-bottom: -20px;
-    touch-action: none;
-    -webkit-touch-callout: none;
-  }
-  #stickBase {
-    position: absolute; left: 50%; top: 50%;
-    width: var(--stick); height: var(--stick);
-    margin: calc(var(--stick) / -2) 0 0 calc(var(--stick) / -2);
-    border-radius: 50%;
-    border: 3px solid var(--line);
-    background: rgba(10, 20, 48, 0.45);
-    box-sizing: border-box;
-    pointer-events: none;
-  }
-  #stickBase::before, #stickBase::after { content: ""; position: absolute; background: rgba(190, 220, 255, 0.3); border-radius: 2px; }
-  #stickBase::before { left: 50%; top: 14px; bottom: 14px; width: 2px; margin-left: -1px; }
-  #stickBase::after { top: 50%; left: 14px; right: 14px; height: 2px; margin-top: -1px; }
-  #stickKnob {
-    position: absolute; left: 50%; top: 50%;
-    width: 52px; height: 52px; margin: -26px 0 0 -26px;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #ffffff, #bcd4ff 70%);
-    border: 2px solid #ffffff;
-    box-shadow: 0 2px 8px rgba(0, 0, 30, 0.5);
-    pointer-events: none;
-    will-change: transform;
-  }
-  /* ふわっ 76px・ゆらす 56px（右下） */
+  /* ゆらす：右下・直径 64px の丸（縦も横も右下） */
   .padBtn {
     position: absolute; box-sizing: border-box;
-    right: max(var(--pad-gap), var(--sa-r));
     border-radius: 50%;
     border: 3px solid #ffffff;
     color: var(--accent-ink);
@@ -174,28 +139,18 @@
     padding: 0;
   }
   .padBtn svg { display: block; }
-  #flapBtn {
-    width: 76px; height: 76px;
-    bottom: max(var(--pad-gap), var(--sa-b));
-    background: #ffd86b; font-size: 14px;
-  }
   #shakeBtn {
-    width: 56px; height: 56px;
-    bottom: calc(max(var(--pad-gap), var(--sa-b)) + 76px + 12px);
-    right: calc(max(var(--pad-gap), var(--sa-r)) + 10px);
-    background: #cfe6ff; font-size: 14px;
+    width: 64px; height: 64px;
+    right: max(var(--pad-gap), var(--sa-r));
+    bottom: max(var(--pad-gap), var(--sa-b));
+    background: #cfe6ff; font-size: 13px;
   }
   #shakeBtn.cooling, #shakeBtn:disabled { opacity: 0.5; }
   .padBtn:active { filter: brightness(1.12); transform: scale(0.96); }
 
-  /* 低い画面（横向きの SE など）：スティックを小さく */
+  /* 低い画面（横向きの SE など）：余白を小さく */
   @media (max-height: 360px) {
-    :root { --stick: 104px; --pad-gap: 10px; }
-    #flapBtn { width: 68px; height: 68px; }
-    #shakeBtn { bottom: calc(max(var(--pad-gap), var(--sa-b)) + 68px + 10px); }
-  }
-  @media (max-height: 300px) {
-    #shakeBtn { bottom: auto; top: 8px; right: max(var(--pad-gap), var(--sa-r)); }
+    :root { --pad-gap: 10px; }
   }
 
   /* ===== カード（あそびかた・WebGL の案内） ===== */
@@ -242,16 +197,11 @@
 </header>
 
 <main id="stage">
-  <canvas id="dome" aria-label="スノードームの なかを とぶ ひよこ"></canvas>
+  <canvas id="dome" aria-label="ちいさな ほしの スノードームと ひよこ"></canvas>
   <div id="pad">
-    <div id="stickZone"><div id="stickBase"><div id="stickKnob"></div></div></div>
     <button type="button" id="shakeBtn" class="padBtn" aria-label="ゆらす">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-4 3 8 2-4h7" fill="none" stroke="#1d2b55" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span>ゆらす</span>
-    </button>
-    <button type="button" id="flapBtn" class="padBtn" aria-label="ふわっ">
-      <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6M6 12l6-6 6 6" fill="none" stroke="#3a2600" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>ふわっ</span>
     </button>
   </div>
 </main>
@@ -260,11 +210,11 @@
   <div class="card">
     <h2 id="helpTitle">あそびかた</h2>
     <dl class="howto">
-      <div><dt>スティック</dt><dd>うえに たおすと すすむ。したに たおすと さがる。ひだり・みぎで むきを かえるよ。</dd></div>
-      <div><dt>ふわっ</dt><dd>おすと ふわっと うきあがるよ。</dd></div>
-      <div><dt>ゆらす</dt><dd>ドームを ゆらして、ゆきを ふわっと まいあがらせるよ。</dd></div>
-      <div><dt>さがしてみよう</dt><dd>いえや がいとうに ちかづくと あかりが つくよ。もみの きの ほしにも さわってみてね。</dd></div>
-      <div><dt>キーボード</dt><dd>やじるし（または WASD）で うごく・スペースで ふわっ・X で ゆらす。</dd></div>
+      <div><dt>ひよこ</dt><dd>ひよこは じぶんで ふわふわ とんでいくよ。みているだけでも いいよ。</dd></div>
+      <div><dt>タップ</dt><dd>ほしの すきな ところを タップすると、そこへ とんでいくよ。</dd></div>
+      <div><dt>あかり</dt><dd>ひよこが ちかづくと、まどや がいとうに あかりが ともるよ。きょうかいの かねも なるよ。</dd></div>
+      <div><dt>ゆらす</dt><dd>［ゆらす］を おすと、スノードームが ゆれて ゆきが まうよ。</dd></div>
+      <div><dd><small>キーボードなら X で ゆらす・Enter で つぎの ばしょへ。</small></dd></div>
     </dl>
     <div class="okRow"><button type="button" class="btn primary" data-cmd="help-ok">はじめる</button></div>
   </div>

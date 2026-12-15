@@ -56,7 +56,7 @@ export const GROUPS = [
   { key: 'CL', title: 'CL ぼくのまち 計算ロジック(Node)', file: 'machi-logic.mjs', weight: { smoke: 0, full: 0 } },
   { key: 'CW', title: 'CW ぼくのまち 画面（開く・地形えらび・置く・なぞる・保存・名前・時間・節目・声・画面内・戻る・メニュー・音・性能・中断・オフライン・X-20）', file: 'machi-ui.mjs', weight: { smoke: 8, full: 60 } },
   { key: 'GL', title: 'GL ひよこの スノードーム 計算ロジック(Node)', file: 'snowglobe-logic.mjs', weight: { smoke: 0, full: 0 } },
-  { key: 'GW', title: 'GW ひよこの スノードーム 画面（開く・WebGL なし・ボタン・スティック・キーボード・高さの上限・戻る・保存・中断・画面内・描く数・部品が来ない）', file: 'snowglobe-ui.mjs', weight: { smoke: 8, full: 60 } },
+  { key: 'GW', title: 'GW ひよこの スノードーム 画面（開く・WebGL なし・ボタン・タップ・キーボード・構図・戻る・保存・中断・画面内・描く数・部品が来ない・コンテキスト）', file: 'snowglobe-ui.mjs', weight: { smoke: 8, full: 60 } },
 ];
 
 const args = process.argv.slice(2);

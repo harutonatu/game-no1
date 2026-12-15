@@ -1,5 +1,5 @@
 /* ひよこの スノードーム：つなぎ（main.js）
- * 約束：docs/snowglobe-contract.md（§4.5・§4.6・§6.2・§6.3）／計画書 docs/plans/snowglobe.md
+ * 約束：docs/snowglobe-contract.md 第 2 版（§4.5〜§4.7・§6.2・§6.3）
  * 使う部品：SnowLogic（中身・logic.js）・SnowRender（3D の絵・render.js〔module〕。`snowrender` の知らせで使えるようになる）・SnowInput（指・input.js）・YubiSfx（音）・YubiDebug（?debug=1）。
  * - 保存は snowglobe.help（"1" だけ有効）の 1 つだけ。壊れていても・書けなくても落ちない。ゲームの中身は保存しない。
  * - 物理は logic が固定刻み（1/120 秒）で回す。ここは dt（0.1 秒まで）を渡すだけ。隠れたら rAF を止め、戻ったら dt を 0 から。
@@ -21,8 +21,7 @@
   const calm = !!safe(() => window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches, false);
 
   const el = {
-    canvas: $("dome"), stage: $("stage"), zone: $("stickZone"), base: $("stickBase"), knob: $("stickKnob"),
-    flapBtn: $("flapBtn"), shakeBtn: $("shakeBtn"), soundBtn: $("soundBtn"),
+    canvas: $("dome"), stage: $("stage"), shakeBtn: $("shakeBtn"), soundBtn: $("soundBtn"),
     help: $("helpOverlay"), noGl: $("noGlCard")
   };
 
@@ -58,9 +57,9 @@
   let lastTs = 0;
   let frames = 0;
   let lastEvents = EMPTY;
-  const inp = { sx: 0, sy: 0, flap: false, shake: false };   // 作り置き。flap・shake は 1 コマだけ true
-  let flapPending = false, shakePending = false;
-  let stickX = 0, stickY = 0;
+  const inp = { tap: false, tx: 0, ty: 0, tz: 0, shake: false, next: false };   // 作り置き。tap・shake・next は 1 コマだけ true
+  const tapPt = { x: 0, y: 0, z: 0 };                          // 受け付けたタップの点（logic の座標）
+  let tapPending = false, shakePending = false, nextPending = false;
   let detachInput = null;
   const fpsLog = [];                                           // 1 秒ごとの fps（デバッグ表示用。最大 60 件）
   let fpsCount = 0, fpsSince = 0;
@@ -78,12 +77,11 @@
     for (let i = 0; i < list.length; i++) {
       const e = list[i], n = evName(e);
       switch (n) {
-        case "flap": sfx.play("flap"); break;
+        case "go": sfx.play("flap"); break;
         case "light": sfx.play("light", e.k | 0); break;
+        case "kane": sfx.play("kane"); break;
         case "suzu": sfx.play("suzu"); break;
         case "snowman": sfx.play("snowman"); break;
-        case "bump": sfx.play("bump"); break;
-        case "land": sfx.play("land"); break;
         case "shake": sfx.play("shake"); break;
         default: break;
       }
@@ -126,9 +124,9 @@
   function paused() { return helpOpen || noGlShown; }
 
   function consumeInput() {
-    inp.sx = stickX; inp.sy = stickY;
-    inp.flap = flapPending; inp.shake = shakePending;
-    flapPending = false; shakePending = false;
+    inp.tap = tapPending; inp.tx = tapPt.x; inp.ty = tapPt.y; inp.tz = tapPt.z;
+    inp.shake = shakePending; inp.next = nextPending;
+    tapPending = false; shakePending = false; nextPending = false;
   }
   function stepOnce(dt) {
     const ev = L.step(state, inp, dt);
@@ -145,7 +143,7 @@
     if (bench) benchInput(ts);
     else consumeInput();
     const wasHelp = paused();
-    if (wasHelp) { inp.flap = false; inp.shake = false; dt = 0; lastEvents = EMPTY; }
+    if (wasHelp) { inp.tap = false; inp.shake = false; inp.next = false; dt = 0; lastEvents = EMPTY; }
     else stepOnce(dt);
     // あそびかたを開いている間は、最初の 1 回だけ描く（画面は動かないので、あとは描かない）
     if (!(wasHelp && helpDrawn)) safe(() => renderer.frame(state, lastEvents, dt), null);
@@ -200,14 +198,20 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && helpOpen) closeHelp(); });
 
   // ===== 入力（SnowInput） =====
+  function setTap(x, y, z) { tapPt.x = x; tapPt.y = y; tapPt.z = z; tapPending = true; }
   function attachInput() {
     if (!window.SnowInput || typeof window.SnowInput.attach !== "function") return;
     detachInput = safe(() => window.SnowInput.attach(
-      { zone: el.zone, base: el.base, knob: el.knob, flapBtn: el.flapBtn, shakeBtn: el.shakeBtn },
+      { canvas: el.canvas, shakeBtn: el.shakeBtn },
       {
-        onStick(sx, sy) { stickX = Number(sx) || 0; stickY = Number(sy) || 0; },
-        onFlap() { if (!paused()) flapPending = true; },
+        onTap(cx, cy) {
+          if (paused() || !renderer || typeof renderer.pick !== "function") return;
+          const p = safe(() => renderer.pick(cx, cy), null);
+          if (!p || !isFinite(p.x) || !isFinite(p.y) || !isFinite(p.z)) return;   // 空・ガラスは何もしない
+          setTap(p.x, p.y, p.z);
+        },
         onShake() { if (!paused()) shakePending = true; },
+        onNext() { if (!paused()) nextPending = true; },
         onHelp() { toggleHelp(); }
       }), null);
   }
@@ -226,21 +230,26 @@
       snow: state && state.snow ? state.snow.n : 0
     };
   }
-  // けいそく：60 秒の決まった飛び方（ぐるっと 2 周＝1 周 30 秒・5 秒ごとに ゆらす）を、画面のコマで自動で流す
+  // けいそく：60 秒。自動の飛び方のまま・5 秒ごとに ゆらす・6 秒ごとに次の 10 点へ順にタップ（pick を通さず logic の座標を直接）
+  const BENCH_TAPS = [[1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1], [1, 0, 1], [-1, 0, -1], [1, -1, 0], [0, -1, 1], [-1, 0, 1], [1, 0, -1]];
   function benchStart() {
     seed = 1; state = newState(); fpsLog.length = 0;
-    bench = { t0: 0, lastShake: -1, secs: [], calls: 0, tris: 0 };
+    bench = { t0: 0, lastShake: -1, lastTap: -1, secs: [], calls: 0, tris: 0 };
     return { started: true, note: "60 秒あと、結果を ログと __snow.benchResult に出します" };
   }
   function benchInput(ts) {
     if (!bench.t0) bench.t0 = ts;
     const sec = (ts - bench.t0) / 1000;
-    stickX = 0.35; stickY = 0.9;                                  // 前へ進みながら ゆっくり右へ曲がる
-    flapPending = (Math.floor(sec * 2) % 3 === 0) && Math.floor(sec * 2) !== bench.lastFlap;
-    if (flapPending) bench.lastFlap = Math.floor(sec * 2);
     const k = Math.floor(sec / 5);
     shakePending = k >= 1 && k !== bench.lastShake;
     if (shakePending) bench.lastShake = k;
+    const m = Math.floor(sec / 6);
+    if (sec >= 6 && m !== bench.lastTap) {
+      bench.lastTap = m;
+      const q = BENCH_TAPS[(m - 1) % BENCH_TAPS.length], R = (L.CONST && L.CONST.R_P) || 2;
+      const len = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]) || 1;
+      setTap(R * q[0] / len, R * q[1] / len, R * q[2] / len);
+    }
     consumeInput();
     if (sec >= 60) benchEnd();
   }
@@ -254,7 +263,7 @@
     const low = secs.filter((v) => v < 45).length;
     const rs = renderer ? safe(() => renderer.stats(), null) : null;
     const line = "平均 " + (Math.round(avg * 10) / 10) + "fps・最低 " + Math.round(secs.length ? Math.min.apply(null, secs) : 0) + "・45未満 " + low + "秒・描く " + (rs ? rs.calls : bench.calls) + "回・三角 " + (rs ? rs.triangles : bench.tris) + "・dpr " + (rs ? rs.dpr : "?");
-    bench = null; stickX = 0; stickY = 0; flapPending = false; shakePending = false;
+    bench = null; tapPending = false; shakePending = false; nextPending = false;
     window.__snow.benchResult = line;
     safe(() => window.YubiDebug && window.YubiDebug.log && window.YubiDebug.log("info", "けいそく：" + line), null);
   }
@@ -267,7 +276,7 @@
       const d = Math.min(DT_MAX, left);
       stepOnce(d); left -= d;
       if (lastEvents.length) evs = lastEvents;
-      inp.flap = false; inp.shake = false;
+      inp.tap = false; inp.shake = false; inp.next = false;
     }
     if (renderer) safe(() => renderer.frame(state, evs, 0), null);
     return { t: state.t };
@@ -281,15 +290,43 @@
       D.command("dpr", (a) => { if (!renderer || typeof renderer.setDpr !== "function") throw new Error("setDpr が render にない"); renderer.setDpr(Number(a && a.n)); size(); return renderer.stats(); }, { desc: "ピクセル比（測るためだけ）", args: "{ n }" });
       D.command("snow", (a) => { if (typeof L.setSnowCount !== "function") throw new Error("setSnowCount が logic にない"); L.setSnowCount(state, Math.min(3000, Math.max(0, Number(a && a.n) | 0))); return { n: state.snow.n }; }, { desc: "雪の数（測るためだけ。上限 3000）", args: "{ n }" });
       D.command("goto", (a) => {
+        if (typeof L.placeChick !== "function") throw new Error("placeChick が logic にない");
+        const ok = L.placeChick(state, Number(a && a.x), Number(a && a.y), Number(a && a.z));
         const c = state.chick;
-        c.x = Number(a && a.x) || 0; c.y = Number(a && a.y) || 0; c.z = Number(a && a.z) || 0; c.vx = 0; c.vy = 0; c.vz = 0;
-        return { x: c.x, y: c.y, z: c.z };
-      }, { desc: "ひよこを置く", args: "{ x, y, z }" });
-      D.command("lightall", () => { const h = (L.CONST && L.CONST.LIGHT_HOLD) || 10; state.lights.forEach((l) => { l.t = h; }); return { n: state.lights.length }; }, { desc: "灯りを全部つける", args: "なし" });
+        return { ok: !!ok, x: c.x, y: c.y, z: c.z };
+      }, { desc: "ひよこを その向きの上空へ置く", args: "{ x, y, z }" });
+      D.command("tap", (a) => { setTap(Number(a && a.x) || 0, Number(a && a.y) || 0, Number(a && a.z) || 0); return { ok: true }; }, { desc: "星の その向きの点をタップしたことにする（次のコマで行く）", args: "{ x, y, z }" });
+      D.command("cam", (a) => {
+        const d = Number(a && a.d), b = Number(a && a.beta);
+        if (isFinite(d)) state.cam.d = Math.min(14, Math.max(4.5, d));
+        if (isFinite(b)) state.cam.beta = Math.min(80, Math.max(0, b)) * Math.PI / 180;
+        return { d: state.cam.d, beta: state.cam.beta };
+      }, { desc: "カメラの距離・角度（度）を変える（測るためだけ）", args: "{ d, beta }" });
+      D.command("lightall", () => { const h = (L.CONST && L.CONST.LIGHT_HOLD) || 30; state.lights.forEach((l) => { l.t = h; }); return { n: state.lights.length }; }, { desc: "灯りを全部つける", args: "なし" });
       D.command("shake", () => { shakePending = true; return { ok: true }; }, { desc: "ゆらす", args: "なし" });
       D.command("seed", (a) => { seed = (Number(a && a.n) | 0) || 1; state = newState(); return { seed }; }, { desc: "種を変えて最初から", args: "{ n }" });
       D.command("advance", (a) => advance(a && a.sec), { desc: "物理を進めて 1 回描く", args: "{ sec }" });
     }, null);
+  }
+
+  // 構図の確かめ用：ひよこ・星の中心・星の左右と下の端の画面の位置（NDC）。render.project がまだ無ければ null
+  function projectAll() {
+    if (!state || !renderer || typeof renderer.project !== "function" || typeof L.camera !== "function") return null;
+    const cam = L.camera(state), k = 2.6;
+    let fx = cam.tx - cam.x, fy = cam.ty - cam.y, fz = cam.tz - cam.z;
+    const fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+    let rx = fy * cam.uz - fz * cam.uy, ry = fz * cam.ux - fx * cam.uz, rz = fx * cam.uy - fy * cam.ux;   // 右 = 前 × 上
+    const rl = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1; rx /= rl; ry /= rl; rz /= rl;
+    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;                          // 真上 = 右 × 前
+    const c = state.chick, h = 0.16 * ((L.CONST && L.CONST.CHICK_SCALE) || 1.6);
+    const P = (x, y, z) => { const q = renderer.project(x, y, z); return { x: q.x, y: q.y }; };
+    return {
+      chick: P(c.x + c.ux * h, c.y + c.uy * h, c.z + c.uz * h),
+      center: P(0, 0, 0),
+      left: P(-k * rx, -k * ry, -k * rz),
+      right: P(k * rx, k * ry, k * rz),
+      bottom: P(-k * ux, -k * uy, -k * uz)
+    };
   }
 
   // ===== テスト用の窓口（読むだけ。advance は決定的に確かめるためのもの） =====
@@ -301,6 +338,9 @@
     get glOk() { return glOk; },
     get noGl() { return noGlShown; },
     advance,
+    pick(cx, cy) { return renderer && typeof renderer.pick === "function" ? safe(() => renderer.pick(cx, cy), null) : null; },
+    project() { return projectAll(); },
+    tap(x, y, z) { setTap(Number(x) || 0, Number(y) || 0, Number(z) || 0); return { ok: true }; },
     benchResult: null
   };
   window.SnowTest = window.__snow;
