@@ -115,6 +115,7 @@
   let helpDrawn = false;           // 前のコマが あそびかた中で、もう 1 回描いたか
   function size() {
     const w = el.stage.clientWidth || window.innerWidth, h = el.stage.clientHeight || window.innerHeight;
+    helpDrawn = false;               // あそびかた中に画面を回したら、もう 1 回描き直す
     if (renderer && w > 0 && h > 0) safe(() => renderer.resize(w, h), null);
   }
   function hideNoGl() {            // 理由が「あとで直るもの」（timeout・ctx）の案内だけ閉じる
@@ -210,7 +211,7 @@
           if (!p || !isFinite(p.x) || !isFinite(p.y) || !isFinite(p.z)) return;   // 空・ガラスは何もしない
           setTap(p.x, p.y, p.z);
         },
-        onShake() { if (!paused()) shakePending = true; },
+        onShake() { if (paused()) return false; shakePending = true; return true; },
         onNext() { if (!paused()) nextPending = true; },
         onHelp() { toggleHelp(); }
       }), null);
@@ -387,6 +388,7 @@
     ctxLost = false;
     clearTimeout(ctxTimer); ctxTimer = 0;
     size();
+    helpDrawn = false;
     if (noGlShown && noGlReason === "ctx") { hideNoGl(); startLoop(); }
   });
   document.addEventListener("visibilitychange", () => {

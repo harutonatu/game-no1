@@ -691,7 +691,7 @@ const M = [
   ['MG18 ひよこの スノードーム：pointercancel でタップの見張りが戻らない（次のタップが効かない。見つける：GW4）', 'タッチ操作', 'games/snowglobe/input.js', 'on(canvas, "pointercancel", function (ev) { delTouch(ev.pointerId); cancelTap(); });', ''],
   ['MG19 ひよこの スノードーム：画面が隠れてもループが止まらない（見つける：GW9）', '中断', 'games/snowglobe/main.js', 'document.addEventListener("visibilitychange", () => { if (document.hidden) sleep(); else wake(); });', ''],
   ['MG21 ひよこの スノードーム：WebGL が使えないときの案内を出さない（見つける：GW2）', '閉じ込め', 'games/snowglobe/main.js', 'if (el.noGl) el.noGl.hidden = false;', ''],
-  ['MG26 ひよこの スノードーム：ゆらす の間の最短が 0（続けて何度も舞う。見つける：GL9）', 'ルール', 'games/snowglobe/logic.js', 'SHAKE_COOL: 1.0,', 'SHAKE_COOL: 0,'],
+  ['MG26 ひよこの スノードーム：ゆらす の間の最短が 0（続けて何度も舞う。見つける：GL9）', 'ルール', 'games/snowglobe/logic.js', 'SHAKE_COOL: 0.95,', 'SHAKE_COOL: 0,'],
   ['MG27 ひよこの スノードーム：隠れている間に失っても 5 秒の案内を出す（見つける：GW13）', '中断', 'games/snowglobe/main.js', 'if (!document.hidden) startCtxTimer();', 'startCtxTimer();'],
   ['MG28 ひよこの スノードーム：復帰（webglcontextrestored）で案内を閉じない（見つける：GW13）', '閉じ込め', 'games/snowglobe/main.js', 'if (noGlShown && noGlReason === "ctx") { hideNoGl(); startLoop(); }', ''],
   ['MG29 ひよこの スノードーム：キーボード・読み上げの click で ゆらす が効かない（見つける：GW3）', 'タッチ操作', 'games/snowglobe/input.js', 'on(shakeBtn, "click", function (ev) { if (ev.detail === 0) doShake(); });', ''],

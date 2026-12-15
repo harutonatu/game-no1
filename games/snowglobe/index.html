@@ -96,11 +96,10 @@
   #backBtn { position: relative; }
   h1 {
     margin: 0; min-width: 0; text-align: center;
-    font: 800 15px/1.15 var(--font);
+    font: 800 14px/1.15 var(--font);
     color: var(--ink);
     text-shadow: 0 0 6px rgba(5, 10, 30, 0.95), 0 0 2px rgba(5, 10, 30, 0.95);
     overflow-wrap: normal;
-    overflow: hidden;
   }
   #soundBtn { position: relative; font-size: 20px; }
   #soundBtn[aria-pressed="false"] { opacity: 0.7; }
@@ -145,7 +144,7 @@
     bottom: max(var(--pad-gap), var(--sa-b));
     background: #cfe6ff; font-size: 13px;
   }
-  #shakeBtn.cooling, #shakeBtn:disabled { opacity: 0.5; }
+  #shakeBtn.cooling, #shakeBtn:disabled { opacity: 0.5; border-style: dashed; }
   .padBtn:active { filter: brightness(1.12); transform: scale(0.96); }
 
   /* 低い画面（横向きの SE など）：余白を小さく */
@@ -212,7 +211,7 @@
     <dl class="howto">
       <div><dt>ひよこ</dt><dd>ひよこは じぶんで ふわふわ とんでいくよ。みているだけでも いいよ。</dd></div>
       <div><dt>タップ</dt><dd>ほしの すきな ところを タップすると、そこへ とんでいくよ。</dd></div>
-      <div><dt>あかり</dt><dd>ひよこが ちかづくと、まどや がいとうに あかりが ともるよ。きょうかいの かねも なるよ。</dd></div>
+      <div><dt>あかり</dt><dd>ひよこが ちかづくと、まどや がいとうに あかりが ともるよ。まちを あるく ひとも さがしてね。</dd></div>
       <div><dt>ゆらす</dt><dd>［ゆらす］を おすと、スノードームが ゆれて ゆきが まうよ。</dd></div>
       <div><dd><small>キーボードなら X で ゆらす・Enter で つぎの ばしょへ。</small></dd></div>
     </dl>

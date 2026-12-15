@@ -47,7 +47,7 @@
   // break は 0.05 秒・absorb は 0.1 秒に 1 回まで。clear・bounce・deny は ほかのゲームにも同じ名前があるので、このゲームだけに効かせる
   // ぼくのまちだけの間引き（約束 §9）。なぞって たくさん置くときは place・road を 0.06 秒あける。grow は 0.5 秒あける（寄っていて見えている所だけ main が鳴らす）
   const GAP_MACHI = { place: 0.06, road: 0.06, rail: 0.06, green: 0.06, erase: 0.06, grow: 0.5, deny: 0.2, voice: 0.5, select: 0.03 };
-  const GAP_SNOW = { flap: 0.15, light: 0.6, suzu: 0.8, snowman: 0.8, shake: 1, kane: 1.5 };
+  const GAP_SNOW = { flap: 0.15, light: 0.6, suzu: 0.8, snowman: 0.8, shake: 0.9, kane: 1.5 };
   const GAP_ASTEROID = { shot: 0.12, crack: 0.08, break: 0.05, chunk: 0.12, absorb: 0.1, up: 0.05, glow: 0.12, lost: 1, deny: 0.2, boss: 1, evolve: 0.2, unlock: 0.3, swap: 0.1, clear: 0.5 };
 
   function create(game, opts) {

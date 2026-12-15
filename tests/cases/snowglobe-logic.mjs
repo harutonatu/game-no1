@@ -506,7 +506,7 @@ export const tests = [
       const up = rest.filter((i, k) => rad(i) > rb[k] + 0.05).length;
       check('ゆらす：shake の出来事・止まっていた粒の 80% 以上が外へ舞い上がる', ofType(e, 'shake').length === 1 && rest.length >= 50 && up >= 0.8 * rest.length, { rest: rest.length, up });
       const e2 = L.step(g, { shake: true }, 1 / 60);
-      check('ゆらす は 1 秒に 1 回（SHAKE_COOL）', ofType(e2, 'shake').length === 0 && g.shakeT > 0, g.shakeT);
+      check('ゆらす は 0.95 秒に 1 回（SHAKE_COOL）', ofType(e2, 'shake').length === 0 && g.shakeT > 0, g.shakeT);
       run(L, g, 1);
       check('1 秒たてば また効く', ofType(L.step(g, { shake: true }, 0), 'shake').length === 1, null);
       // ゆらす：ひよこが跳ねる・人が止まる・calm でも雪は舞う（ゆれは無し）

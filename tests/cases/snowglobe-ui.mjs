@@ -245,10 +245,11 @@ export const tests = [
       // 2) 変わらない操作（wander の状態から）
       await toWander(page);
       const base = await st(page), tapsBase = (await inputOf(page)).taps, fl = await cnt(page, 'flap');
+      // 目当ては wander の間に自然に替わる（着いて次の寄り道）ので比べない。go にならない・flap の音なしだけ見る
       const quiet = async (what) => {
         await sleep(500);
         const s = await st(page);
-        return s.mode !== 'go' && (await cnt(page, 'flap')) === fl && s.goal.k === base.goal.k && Math.abs(s.goal.x - base.goal.x) < 1e-9 && Math.abs(s.goal.z - base.goal.z) < 1e-9;
+        return s.mode !== 'go' && (await cnt(page, 'flap')) === fl;
       };
       await t.swipe(pt.cx, pt.cy, 40, 0, 6, 16);
       check('40px のドラッグでは行き先が変わらない（タップに数えない・go にならない・flap の音なし）', (await inputOf(page)).taps === tapsBase && (await quiet()), { s: await st(page), base });
@@ -318,7 +319,7 @@ export const tests = [
     },
   },
   {
-    id: 'GW6', tier: 'full', title: 'スノードーム 構図：iPhone 15・15 Pro Max の縦横で 5・7.3・20・41 秒たったとき、星がまるごと見える（__snow.project()：ひよこ・星の中心が画面の中・縦長はひよこの y が 0.0〜0.35・星の左右の端が横幅の 80〜100%・横長は星の下の端〔半径 2.0 に換算〕が y > −1.0）・上の行に夜空の色がある',
+    id: 'GW6', tier: 'full', title: 'スノードーム 構図：iPhone 15・15 Pro Max の縦横で 5・7.3・20・41 秒たったとき、星がまるごと見える（__snow.project()：ひよこ・星の中心が画面の中・縦長はひよこの y が 0.0〜0.6・星そのもの〔半径 2.0 に換算〕の左右の端が横幅の 80〜97%・横長は星の下の端〔半径 2.0 に換算〕が y > −1.0）・上の行に夜空の色がある',
     async run({ browser, check }) {
       for (const v of [...PORTRAITS(), ...LANDSCAPES()]) {
         const portrait = v.h > v.w;
@@ -333,9 +334,10 @@ export const tests = [
         const inScr = (p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
         check(`${lb}：ひよこ（${pj.chick.x.toFixed(2)}, ${pj.chick.y.toFixed(2)}）・星の中心（${pj.center.x.toFixed(2)}, ${pj.center.y.toFixed(2)}）が画面の中`, inScr(pj.chick) && inScr(pj.center), pj);
         if (portrait) {
-          const span = (pj.right.x - pj.left.x) / 2;
-          check(`${lb}：ひよこの y が 0.0〜0.35（${pj.chick.y.toFixed(2)}）`, pj.chick.y >= 0.0 && pj.chick.y <= 0.35, pj);
-          check(`${lb}：星の左右の端の間が横幅の 80〜100%（${(span * 100).toFixed(0)}%）`, span >= 0.8 && span <= 1.0, pj);
+          // project().left/right は半径 2.6 の点。星そのもの（半径 2.0）の幅へ直す（約束 §8 GW6）
+          const span = (pj.right.x - pj.left.x) / 2 * 2.0 / 2.6;
+          check(`${lb}：ひよこの y が 0.0〜0.6（${pj.chick.y.toFixed(2)}）`, pj.chick.y >= 0.0 && pj.chick.y <= 0.6, pj);
+          check(`${lb}：星そのもの（半径 2.0 に換算）の左右の端の間が横幅の 80〜97%（${(span * 100).toFixed(0)}%）`, span >= 0.8 && span <= 0.97, pj);
         } else {
           // project().bottom は半径 2.6 の点（約束 §8 GW6 の換算）。星そのもの（半径 2.0）の下端へ直す
           const b2 = pj.center.y + (pj.bottom.y - pj.center.y) * 2.0 / 2.6;
@@ -509,9 +511,13 @@ export const tests = [
       await k.ctx.close();
       // 動きを減らさない（比べ）：ゆらすと wobT・cam.shakeT が立つ
       const n = await openG(browser, 'GW11 normal');
-      await n.page.tap('#shakeBtn');
-      await n.page.evaluate(() => window.__snow.advance(0.1));
-      const s2 = await st(n.page);
+      // 実時間の流れ（約 0.46 秒）で cam.shakeT（0.4 秒）が切れないよう、ゆらす → advance → 読むを 1 回の evaluate で行う
+      const s2 = await n.page.evaluate(() => {
+        document.getElementById('shakeBtn').click();
+        window.__snow.advance(0.1);
+        const s = window.__snow.state();
+        return { calm: s.calm, wobT: s.wobT, camShakeT: s.cam.shakeT, shakeT: s.shakeT };
+      });
       check(`通常はゆらすと wobT・cam.shakeT が立つ（${s2.wobT.toFixed(2)}・${s2.camShakeT.toFixed(2)}）`, s2.calm === false && s2.wobT > 0 && s2.camShakeT > 0, s2);
       await n.ctx.close();
     },

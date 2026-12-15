@@ -33,9 +33,11 @@ const OFF_K = 0.15;        // 消えている灯りの明るさ（真っ暗に�
 const HAT_T = 0.6;         // 雪だるまの ぼうし
 const BELL_T = 1.5;        // 教会の鐘のゆれ
 const MARK_FADE = 2.0;     // タップの目印が着いてから うすくなる秒
-const SNOW_SIZE = 0.05;    // 雪の粒の大きさ（u。PM 決定 0.07 → 0.05：縦長で小さく・少なく見える）
-const SNOW_MAX_PX = 9;     // 雪の粒のいちばん大きい見た目（CSS の px）
-const FIT_R = 2.6;         // 視野角の式で見込む星の半径（星 2.0 ＋ 建物とひよこの余り）
+const SNOW_SIZE = 0.038;   // 雪の粒の大きさ（u。PM 決定 0.07 → 0.05 → 0.038：ゆらしても星・人・灯りが隠れない）
+const SNOW_MAX_PX = 5;     // 雪の粒のいちばん大きい見た目（CSS の px。カメラのすぐ前の粒が大きくなりすぎない）
+const STAR_PX = 2.2;       // 夜空の星の点の大きさ（CSS の px。× ピクセル比）
+const PORT_FILL = 0.88;    // 縦長：星（半径 R_P）の幅を画面の横幅の約 88% に（PM 決定。星の左右は切れない）
+const PORT_SHIFT = 0.12;   // 縦長：絵を NDC で 0.12 上へずらす（上の空きを減らす。レンズのずらし＝見る向きは logic のまま）
 const LAND_FILL = 0.57;    // 横長：星（半径 R_P）の直径を画面の高さの約 57% に（PM 決定。下限 58° をやめた）
 const BOTTOM_FIT = 0.91;   // ただし 星の中心 − R_P×(カメラの上)（星そのものの下の端）が画面の下の端より内に入る広さは保つ（GW6。ゆらゆら・カメラの遅れの余り込み）
 // 地面の色（sRGB。星の表面はフラグメントで道・広場・池を塗る）
@@ -222,7 +224,7 @@ function createRenderer(canvas, opts) {
       'gl_PointSize = min(gl_PointSize, uMaxPt);\n#include <logdepthbuf_vertex>');
   };
   matSnow.customProgramCacheKey = () => 'snowMaxPt';
-  const matStar = new T.PointsMaterial({ size: 2.2, map: dotTex, alphaTest: 0.5, transparent: false,
+  const matStar = new T.PointsMaterial({ size: STAR_PX, map: dotTex, alphaTest: 0.5, transparent: false,
     sizeAttenuation: false, color: 0xdfe6ff });
   const matGlass = new T.ShaderMaterial({
     vertexShader: GLASS_VS,
@@ -729,6 +731,7 @@ function createRenderer(canvas, opts) {
   let drawMs = 0;
   let cssW = 1, cssH = 1;
   let fovD = -1, fovAspect = -1, fovBeta = -1;
+  let fovDist = num(CONST.CAM_DIST, 8.5);
   let disposed = false;
   let markA = 0;           // 目印の濃さ 0..1
   let markR = 0.10;        // 目印の輪の内側の半径（表面の距離）
@@ -743,7 +746,7 @@ function createRenderer(canvas, opts) {
   const ray = new T.Ray();
   const ndc = new T.Vector3();
 
-  // 視野角：縦長は「星＋余り（2.6）が横幅の 92%」、横長は「星の直径が画面の高さの約 57%」。
+  // 視野角：縦長は「星の幅が横幅の約 88%」（＋絵を上へ 0.12）、横長は「星の直径が画面の高さの約 57%」。
   // どちらも 星の中心 − R_P×(カメラの上) が画面の下の端より内に入る広さは保つ（星そのものが切れない。家の下は少し切れてよい）。
   function bottomTan(d, beta) {
     // カメラ・見る点・星の中心は同じ面（U と F の面）にある。その面の 2 次元で数える
@@ -763,13 +766,18 @@ function createRenderer(canvas, opts) {
     if (!Number.isFinite(beta)) beta = num(CONST.CAM_BETA, 35 * Math.PI / 180);
     if (Math.abs(d - fovD) < 1e-4 && aspect === fovAspect && beta === fovBeta) return;
     fovD = d; fovAspect = aspect; fovBeta = beta;
-    const tPort = Math.tan(Math.asin(Math.min(0.999, FIT_R / Math.max(FIT_R + 0.01, d)))) / (0.92 * aspect);
+    const tPort = Math.tan(Math.asin(Math.min(0.999, R_P / Math.max(R_P + 0.01, d)))) / (PORT_FILL * aspect);
     const tLand = Math.tan(Math.asin(Math.min(0.999, R_P / Math.max(R_P + 0.01, d)))) / LAND_FILL;
     const tBot = bottomTan(d, beta) / BOTTOM_FIT;
     const t = Math.max(tPort, tLand, tBot);
     camera.fov = Math.min(120, 2 * Math.atan(t) * 180 / Math.PI);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
+    if (aspect < 1) {
+      // 縦長だけ絵を上へ（y_ndc に +PORT_SHIFT。pick の unproject も同じ行列を使う）
+      camera.projectionMatrix.elements[9] = -PORT_SHIFT;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
   }
 
   function resize(w, h) {
@@ -778,8 +786,9 @@ function createRenderer(canvas, opts) {
     cssH = Math.max(1, Math.floor(Number(h) || canvas.clientHeight || 1));
     renderer.setSize(cssW, cssH, false);
     fovD = -1;
-    fitFov(camera.position.length() || 8.5);
+    fitFov(fovDist, fovBeta >= 0 ? fovBeta : NaN);
     snowMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
+    matStar.size = STAR_PX * renderer.getPixelRatio();
   }
 
   function updateLights(state, dt) {
@@ -959,7 +968,9 @@ function createRenderer(canvas, opts) {
     camera.up.set(num(c.ux, 0), num(c.uy, 1), num(c.uz, 0));
     camera.lookAt(c.tx, c.ty, c.tz);
     camera.updateMatrixWorld();
-    fitFov(camera.position.length(), state.cam ? Number(state.cam.beta) : NaN);
+    // 視野角は logic のカメラの距離 d で決める（ゆれ込みの位置の長さは使わない＝ゆらしても絵の大きさが変わらない）
+    fovDist = num(state.cam && state.cam.d, num(CONST.CAM_DIST, 8.5));
+    fitFov(fovDist, state.cam ? Number(state.cam.beta) : NaN);
     // カメラの 右・上・前（月と半球の光の向き・ゆれの軸）
     camRight.setFromMatrixColumn(camera.matrixWorld, 0);
     camUpV.setFromMatrixColumn(camera.matrixWorld, 1);
@@ -995,6 +1006,15 @@ function createRenderer(canvas, opts) {
           if (k >= 0) hats[k].t = HAT_T; else hats.forEach((h) => { h.t = HAT_T; });
         } else if (type === 'kane' && bell) {
           bell.t = BELL_T;
+        } else if (type === 'go' && e && Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z)) {
+          // タップを受け付けた：ひよこの真下で すぐ circle になっても目印を出す
+          markP.set(e.x, e.y, e.z);
+          if (markP.lengthSq() > 1e-12) {
+            markP.normalize();
+            markA = 1;
+            const k = e.k | 0;
+            markR = k >= 0 && k < SCENE.length && Number.isFinite(SCENE[k].r) ? SCENE[k].r + 0.04 : 0.10;
+          }
         }
       }
     }
@@ -1025,11 +1045,27 @@ function createRenderer(canvas, opts) {
     invWorld.copy(world.matrixWorld).invert();
     ray.applyMatrix4(invWorld);
     const o = ray.origin, d = ray.direction;
-    const t = typeof L.raySphere === 'function'
-      ? L.raySphere(o.x, o.y, o.z, d.x, d.y, d.z, R_P + 0.02)
-      : -1;
-    if (!(t >= 0)) return null;
-    tmpV.copy(d).multiplyScalar(t).add(o);
+    if (typeof L.raySphere !== 'function') return null;
+    const tg = L.raySphere(o.x, o.y, o.z, d.x, d.y, d.z, R_P + 0.02);
+    // 物（家・教会・木など）の球：中心 n·(R_P + h/2)・半径 max(r, h/2)。地面より手前で当たったら その物の足もと
+    let best = tg >= 0 ? tg : Infinity, bk = -1;
+    for (let k = 0; k < SCENE.length; k++) {
+      const it = SCENE[k];
+      const h = num(it.h, 0), rr = Math.max(num(it.r, 0), h / 2);
+      if (!(rr > 0)) continue;
+      const nx = num(it.nx, 0), ny = num(it.ny, 0), nz = num(it.nz, 0);
+      const cr = R_P + h / 2;
+      const t = L.raySphere(o.x - nx * cr, o.y - ny * cr, o.z - nz * cr, d.x, d.y, d.z, rr);
+      if (t >= 0 && t < best) { best = t; bk = k; }
+    }
+    if (bk >= 0) {
+      const it = SCENE[bk];
+      tmpV.set(num(it.nx, 0), num(it.ny, 0), num(it.nz, 0));
+    } else if (tg >= 0) {
+      tmpV.copy(d).multiplyScalar(tg).add(o);
+    } else {
+      return null;
+    }
     const len = tmpV.length();
     if (!(len > 1e-6)) return null;
     return { x: tmpV.x / len * R_P, y: tmpV.y / len * R_P, z: tmpV.z / len * R_P };
@@ -1076,6 +1112,7 @@ function createRenderer(canvas, opts) {
     renderer.setPixelRatio(Number.isFinite(v) && v > 0 ? Math.min(4, v) : (window.devicePixelRatio || 1));
     renderer.setSize(cssW, cssH, false);
     snowMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
+    matStar.size = STAR_PX * renderer.getPixelRatio();
   }
 
   function dispose() {

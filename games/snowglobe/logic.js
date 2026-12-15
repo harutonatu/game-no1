@@ -44,7 +44,7 @@
     TAP_SNAP: 0.15,
     LIGHT_HOLD: 30,
     LIGHT_FADE: 1.5, SOUND_COOL: 3,
-    SHAKE_COOL: 1.0,
+    SHAKE_COOL: 0.95,
     SHAKE_SNOW_UP: Object.freeze([1.0, 2.0]), SHAKE_SNOW_SIDE: 0.8,
     HOP_A: 0.25, HOP_T: 0.6,
     P_STOP: 1.0,

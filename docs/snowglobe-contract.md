@@ -180,7 +180,7 @@ alt    = clamp(altBase + bob + hop, floor, ALT_MAX)                        // �
 | `TAP_SNAP` | 0.15 | タップの吸い付き（物の r ＋これ） |
 | `LIGHT_HOLD` | **30** s | 灯りが残る長さ（v96 は 10） |
 | `LIGHT_FADE`・`SOUND_COOL` | 1.5 s・3 s | v96 のまま |
-| `SHAKE_COOL` | 1.0 s | ゆらす の間の最短（v96 のまま。試作で 0.6 に直すかもしれない） |
+| `SHAKE_COOL` | **0.95** s | ゆらす の間の最短（入力側の実時間の待ち `SHAKE_LOCK` 1.0 秒より短くして、logic が先に断らない。試作で 0.6 に直すかもしれない） |
 | `SHAKE_SNOW_UP`・`SHAKE_SNOW_SIDE` | [1.0, 2.0]・0.8 | ゆらす：雪を外向きに・横に（u/s） |
 | `HOP_A`・`HOP_T` | 0.25・0.6 s | ゆらす：ひよこが跳ねる高さ・長さ（はねも 2 倍速） |
 | `P_STOP` | 1.0 s | ゆらす：人が立ち止まって見上げる長さ |
@@ -397,18 +397,18 @@ r.setDpr(n) / r.dispose()                                 // v96 のまま
 
 - 読み込み（`init`）：`pickModels` は `typeof c.chick === 'function' && typeof c.planet === 'function'` で確かめる。だめなら `announce(false, 'models')`。logic（`window.SnowLogic`）が無いときは `create` で throw（`FALLBACK_SCENE` は消す）。
 - 定数：`R_GLASS = 4.0`・`NEAR = 0.1`・`FAR = 35`（**決定**：計画書は 30。夜空の星〔中心から 20〜24〕がカメラ〔8.5〕の反対側で 32.5 まで離れるため）・`SKY = 0x0b1533`（ずっと夜）。
-- **視野角**（**決定**：計画書は縦長の式＋横長 50°。**PM 決定 2026-12-15**：下限 58° をやめ、横長で星を大きく）：`vfov = 2·atan(max(tPort, tLand, tBot))`。`tPort = tan(asin(2.6 / d)) / (0.92·aspect)`（縦長：星＋余りが横幅の 92%）・`tLand = tan(asin(R_P / d)) / LAND_FILL`（`LAND_FILL = 0.57`：横長で星の直径が canvas の高さの約 57%）・`tBot = tanB / BOTTOM_FIT`（`BOTTOM_FIT = 0.91`。tanB は ふつうの高さ `ALT_CRUISE` のときの「星の中心 − R_P×(カメラの上)」の見る向きからの下向きの tan。星そのものが切れない）。d はカメラから星の中心までの距離・aspect は canvas の 幅÷高さ。iPhone 15 縦で 約 74°、横長は 約 46°（星の直径は canvas の高さの約 56%・画面の高さの約 50%）。家の下のふちは横長で少し切れてよい。
+- **視野角**（**決定**：計画書は縦長の式＋横長 50°。**PM 決定 2026-12-15**：下限 58° をやめ、横長で星を大きく）：`vfov = 2·atan(max(tPort, tLand, tBot))`。`tPort = tan(asin(R_P / d)) / (PORT_FILL·aspect)`（縦長：`PORT_FILL = 0.88`＝星の幅が横幅の約 88%。**PM 決定 2026-12-15**：レビューで縦長の星が小さい〔幅 約 70%・上の半分が空〕。縦長だけ絵を NDC で `PORT_SHIFT = 0.12` 上へずらす〔投影行列のレンズのずらし。見る向きは logic のまま〕）・`tLand = tan(asin(R_P / d)) / LAND_FILL`（`LAND_FILL = 0.57`：横長で星の直径が canvas の高さの約 57%）・`tBot = tanB / BOTTOM_FIT`（`BOTTOM_FIT = 0.91`。tanB は ふつうの高さ `ALT_CRUISE` のときの「星の中心 − R_P×(カメラの上)」の見る向きからの下向きの tan。星そのものが切れない）。d は logic のカメラの距離 `state.cam.d`（ゆれ込みの位置の長さは使わない）・aspect は canvas の 幅÷高さ。iPhone 15 縦で 約 62°（ひよこ y 0.39〜0.46・星の中心 −0.13〜−0.19・星の下の端 −0.55〜−0.61）、横長は 約 46°（星の直径は canvas の高さの約 56%・画面の高さの約 50%）。家の下のふちは横長で少し切れてよい。
 - **`world`**（`THREE.Group`）：星・景色・灯り・動く小物・ひよこ・影と光の輪・雪・ガラスを入れる。ゆらす で §3.9 の角だけ回す（`calm` は無し）。夜空の星と光は `scene` に直接。
 - **動かない景色は 1 つにまとめる**（**決定**：計画書の「6 区画・星の裏を描かない」はやめる。カメラが遠く、星の裏の建物も地平線の上に見えるので、区画で省ける物がほとんど無い。まとめて 1 回で描く方が描く回数が減る）。星の表面（`M.planet`）・家・教会・木・小さな木・街灯・雪だるまの体を、`basis(n, f)`（上＝n・前＝f の回転）と位置 `n·R_P` で置いて頂点の色ごと結合。`stats().chunks === 1`。
 - **灯り**：窓・電球・飾り・教会の窓・鐘の光は `InstancedMesh` 1 つ（形 `IcosahedronGeometry(1, 0)`）。木の星は v96 のまま InstancedMesh。明るさ ＝ `min(1, t/LIGHT_FADE)`、つくとき 0.3 秒で明るく、消えている色は明るさ 0.15。
 - **動く小物**：人 8・雪だるまの ぼうし 2・教会の鐘 1 を **1 つの形**にまとめ、毎コマ頂点（位置と法線）を書きかえる（`DynamicDrawUsage`・1 回で描く）。`buildMovers()`・`updateMovers(state, dt)`。人は `logic.personPos`、ぼうしは `snowman` の出来事で 0.6 秒、鐘は `kane` で 1.5 秒ゆれる。`stats().movers === 8`（人の数）。
 - **ひよこ**：体＋はね 2（3 回）。位置・向きは `chick.x..`・`u`・`f`・`tiltT` から。大きさ `CHICK_SCALE`。はねは `chick.ph` で ±0.55 rad。
 - **丸い影・光の輪・タップの目印**：1 つの形（頂点の色を書きかえ）。`pushCap(B, n, rad, color, lift)`＝円の頂点を球の表面（`R_P + lift`）へ写す。ひよこの影は高いほど小さく。
-- **雪**：`bindSnow`・`updateSnow` は v96 のまま。粒の大きさ 0.04 → **0.05**（PM 決定 2026-12-15。0.07 は縦長で多く大きく見えた）。
+- **雪**：`bindSnow`・`updateSnow` は v96 のまま。粒の大きさ 0.04 → **0.038**（PM 決定 2026-12-15。0.07・0.05 は縦長で多く大きく見え、ゆらした直後に星・人・灯りが隠れた）・見た目の上限 `SNOW_MAX_PX` 9 → **5** CSS px。夜空の星の点は 2.2 CSS px × ピクセル比（resize・setDpr で直す）。
 - **夜空の星**：`M.sky(220)`（全方向・半径 20〜24）を `Points` で。
 - **ガラス**：`ShaderMaterial` 1 つ・**`FrontSide`**（外から見る）・`transparent`・`depthWrite: false`・最後に描く。ふちほど白い（フレネル）＋光の筋 2 本は**画面に固定**（見る向きの法線で）。`uHit*` と地面との境目の光は消す。
 - **光 2 つ**：`HemisphereLight`（v96 のまま）＋ `DirectionalLight`（月）。月は**カメラの左上から**（毎コマ、カメラの位置＋カメラの上・左へずらした所に置き、星の中心を照らす）。
-- **pick**：canvas の位置 → NDC → カメラからの線 → `world` の逆の行列で logic の座標へ → `logic.raySphere(…, R_P + 0.02)` → 当たれば `R_P` の表面の点。
+- **pick**：canvas の位置 → NDC → カメラからの線 → `world` の逆の行列で logic の座標へ → `logic.raySphere(…, R_P + 0.02)` → 当たれば `R_P` の表面の点。SCENE の各物の球（中心 `n·(R_P + h/2)`・半径 `max(r, h/2)`）にも線を当て、地面より手前で当たったら その物の足もと `n·R_P` を返す（**PM 決定 2026-12-15**：建物をタップしても行ける）。出来事 `go` を受けたら目印を出す（ひよこの真下で すぐ circle になっても見える）。
 - **frame**：`logic.camera(state, 作り置き)` → `camera.position.set`・`camera.up.set(ux, uy, uz)`・`lookAt(tx, ty, tz)`。
 - 消す：`LOOK_SHIFT`・`BOTTOM_HI`・`SHIFT_*`・`fit()` のずらし・`applyShift`・`updateShift`・`FALLBACK_SCENE`・`quadrantOf`・平らな `pushDisc`・`updateGlass` の当たりの輪・ぼうしの Mesh。
 - 残す：`announce`・`probeWebGL2`・`init`・`Bucket`・`asArrays`・`addGeo`・`setDpr`・`dispose`・`makeDotTexture`・`snowrender` の知らせ（`detail = { ok, reason }`）。
@@ -504,7 +504,7 @@ SnowInput.state() → { taps, pointers, lastTap: { x, y } }   // テスト用（
 
 - **保存**：v96 のまま。保存キーは `snowglobe.help`（`"1"` だけ有効。壊れた値・読めないときは「見ていない」扱い）の 1 つだけ。ゲームの中身は保存しない。保存の見張り（X-20・X-24）は要らない。
 - **効果音** `YubiSfx.create("snowglobe")`：`flap`（タップの「ぱたっ」。v96 の音のまま）・`light(k)`・`suzu`・`snowman`・`shake`（v96 のまま）・**`kane`（足す：教会の鐘。低めの `bell` 2 つ・vol 0.05）**（＋共通の `start` `toggle`）。**`bump`・`land` は消す**。vol 0.03〜0.07。
-- `GAP_SNOW = { flap: 0.15, light: 0.6, suzu: 0.8, snowman: 0.8, shake: 1, kane: 1.5 }`（`light` 0.25 → 0.6：寄り道で街灯が続いても うるさくない）。
+- `GAP_SNOW = { flap: 0.15, light: 0.6, suzu: 0.8, snowman: 0.8, shake: 0.9, kane: 1.5 }`（`light` 0.25 → 0.6：寄り道で街灯が続いても うるさくない）。
 - `common/sfx.js` 先頭のコメントの一覧（19 行目）も `flap/light(k)/suzu/snowman/kane/shake` に直す。
 
 ### 4.9 メニュー（D。ルート `index.html`）
@@ -624,7 +624,7 @@ A・B・M・C・D は同時に始める（B は A ができるまで §4.2 の�
 | GW3 | 直す | ゆらす・← メニュー・？・♪ が 44px 以上・［ゆらす］で雪が舞う（`shake` の音・`aria-disabled`・すぐの 2 回目は効かない）・♪ でオン・オフ。ふわっ・スティックの確かめは消す |
 | GW4 | 作り直す（CDP・Chromium だけ） | タップ（CDP のタッチ）：星の真ん中をタップ → `mode === 'go'`・目当てが `pick` の点から 0.1 以内、または吸い付いた物の点（`goal.k ≥ 0` で、その物と pick の点の表面の距離 < `r + TAP_SNAP`。**決定**：吸い付きを入れたため）・`flap` の音／40px のドラッグ → 変わらない／2 本指 → 変わらない／空をタップ → 変わらない／pointercancel → 変わらない |
 | GW5 | 直す | X＝ゆらす（`shake` の音）・？＝あそびかた・Enter＝つぎへ（`goal.k` が変わる）・矢印とスペースでは何も変わらない（mode・goal・shakeT）・入力欄に打っても動かない |
-| GW6 | 作り直す | 構図：4 つの大きさで `advance(5)` のあと `__snow.project()`：ひよこの NDC が画面の中（縦長は y ∈ [0.0, 0.35]）・星の中心も画面の中・縦長は星の左右の端（left・right）の間が横幅の 80〜100%・横長は星そのものの下の端（半径 2.0。`center.y + (bottom.y − center.y)×2.0/2.6`。**PM 決定 2026-12-15**：2.6 → 2.0。家の下は切れてよい）の y が −1.0 より上（星がまるごと入る）・上の行の点に夜空の色がある |
+| GW6 | 作り直す | 構図：4 つの大きさで `advance(5)` のあと `__snow.project()`：ひよこの NDC が画面の中（縦長は y ∈ [0.0, 0.6]）・星の中心も画面の中・縦長は星そのものの左右の端（半径 2.0 に換算＝`(right.x − left.x)/2 × 2.0/2.6`）の間が横幅の 80〜97%（星の左右が切れない。**PM 決定 2026-12-15**：縦長の星を大きく）・横長は星そのものの下の端（半径 2.0。`center.y + (bottom.y − center.y)×2.0/2.6`。**PM 決定 2026-12-15**：2.6 → 2.0。家の下は切れてよい）の y が −1.0 より上（星がまるごと入る）・上の行の点に夜空の色がある |
 | GW7 | 直す | メニューへ戻る（v96 のまま）・カードの説明が新しい desc（「ちいさな ほし」「iPhone 15」）・Best の行が無い・v97 は しさくちゅう の札がある |
 | GW8・GW9・GW12・GW13 | 残す | 保存・中断・render.js が来ない・コンテキストを失う（番号も中身もそのまま） |
 | GW10 | 直す | 画面内：ゆらす・メニュー・？・♪ が画面内（safe-area の内側）・44px 以上・重ならない・横スクロール無し・canvas が全面・［はじめる］へ届く。スティック・ふわっ は外す |

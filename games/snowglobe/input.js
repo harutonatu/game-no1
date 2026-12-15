@@ -87,9 +87,10 @@
     function doShake() {
       var t = now();
       if (t < shakeUntil) return;
+      // 止まっている間（あそびかた中など）は onShake が false を返す：待ちにも灰色にもしない
+      if (cb.onShake && cb.onShake() === false) return;
       shakeUntil = t + SHAKE_LOCK;
       if (shakeBtn) { shakeBtn.classList.add("cooling"); shakeBtn.setAttribute("aria-disabled", "true"); }
-      if (cb.onShake) cb.onShake();
     }
     function shakeRelease() {
       if (shakePid === null) return;
