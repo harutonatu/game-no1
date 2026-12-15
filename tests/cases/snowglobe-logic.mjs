@@ -353,6 +353,11 @@ export const tests = [
       const L = load(root);
       const C = L.CONST;
       check('既定 2000・calm 800・上限 3000（99999 でも 3000）・負は 0', L.create(1, {}).snow.n === 2000 && L.create(1, { calm: true }).snow.n === 800 && L.create(1, { snow: 99999 }).snow.n === 3000 && L.create(1, { snow: 3000 }).snow.n === 3000 && L.create(1, { snow: -5 }).snow.n === 0 && L.create(1, { snow: 'x' }).snow.n === 0 && L.create(1, { calm: true }).calm === true, null);
+      const q0 = L.create(2, {}); const arr0 = q0.snow.pos;
+      check('setSnowCount：0〜3000 に切って雪の配列を作り直す（99999→3000・−5→0・文字→0・1000→1000。配列の長さも合う・中は全部有限）', (() => {
+        const r = [L.setSnowCount(q0, 1000), q0.snow.n, q0.snow.pos.length, q0.snow.pos !== arr0, Array.from(q0.snow.pos).every(Number.isFinite), L.setSnowCount(q0, 99999), q0.snow.n, L.setSnowCount(q0, -5), q0.snow.n, q0.snow.pos.length, L.setSnowCount(q0, 'x'), L.setSnowCount(null, 5)];
+        return r.join() === '1000,1000,3000,true,true,3000,3000,0,0,0,0,0';
+      })(), null);
       const s = L.create(4, {});
       const out = [];
       const inside = (q) => {

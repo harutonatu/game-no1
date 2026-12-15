@@ -91,9 +91,11 @@
   }
 
   // ===== WebGL が使えないとき =====
-  function showNoGl() {
+  let noGlReason = "";               // 案内を出した理由："nogl"（使えない）・"timeout"（render.js が遅い）・"ctx"（コンテキストを失った）
+  function showNoGl(reason) {
     if (noGlShown) return;
     noGlShown = true;
+    noGlReason = typeof reason === "string" ? reason : "nogl";
     stopLoop();
     if (el.help) el.help.hidden = true;
     helpOpen = false;
@@ -112,9 +114,14 @@
   }
 
   // ===== ループ =====
+  let helpDrawn = false;           // 前のコマが あそびかた中で、もう 1 回描いたか
   function size() {
     const w = el.stage.clientWidth || window.innerWidth, h = el.stage.clientHeight || window.innerHeight;
     if (renderer && w > 0 && h > 0) safe(() => renderer.resize(w, h), null);
+  }
+  function hideNoGl() {            // 理由が「あとで直るもの」（timeout・ctx）の案内だけ閉じる
+    noGlShown = false; noGlReason = "";
+    if (el.noGl) el.noGl.hidden = true;
   }
   function paused() { return helpOpen || noGlShown; }
 
@@ -137,9 +144,12 @@
     if (!(dt > 0)) dt = 0; else if (dt > DT_MAX) dt = DT_MAX;
     if (bench) benchInput(ts);
     else consumeInput();
-    if (paused()) { inp.flap = false; inp.shake = false; dt = 0; lastEvents = EMPTY; }
+    const wasHelp = paused();
+    if (wasHelp) { inp.flap = false; inp.shake = false; dt = 0; lastEvents = EMPTY; }
     else stepOnce(dt);
-    safe(() => renderer.frame(state, lastEvents, dt), null);
+    // あそびかたを開いている間は、最初の 1 回だけ描く（画面は動かないので、あとは描かない）
+    if (!(wasHelp && helpDrawn)) safe(() => renderer.frame(state, lastEvents, dt), null);
+    helpDrawn = wasHelp;
     frames++;
     fpsCount++;
     if (!fpsSince) fpsSince = ts;
@@ -152,6 +162,7 @@
   }
   function startLoop() {
     if (rafId || sleeping || !renderer || noGlShown) return;
+    helpDrawn = false;
     lastTs = 0; fpsSince = 0; fpsCount = 0;                      // 戻ったら dt を 0 から
     rafId = requestAnimationFrame(tick);
   }
@@ -305,8 +316,10 @@
     startLoop();
   }
   function onRenderReady() {
-    if (renderer || noGlShown) return;
+    if (renderer) return;
+    if (noGlShown && noGlReason !== "timeout") return;
     clearTimeout(waitTimer);
+    if (noGlShown) hideNoGl();      // 「時間切れ」で出した案内は、あとで来たら閉じて始める
     let r = null;
     try { r = window.SnowRender.create(el.canvas, { calm }); } catch (e) { r = null; }
     if (!r) { showNoGl(); return; }
@@ -318,13 +331,28 @@
   if (window.ResizeObserver) safe(() => new ResizeObserver(size).observe(el.stage), null);
 
   // コンテキストを失ったら 1 回だけ戻るのを待つ（戻ったら描き直しは render が受け持つ。ここは案内の出し分け）
-  let ctxTimer = 0;
+  // 待つのは見えているときだけ（隠れている間に失っても案内は出さない。戻ったとき始める）
+  let ctxTimer = 0, ctxLost = false;
+  function startCtxTimer() {
+    clearTimeout(ctxTimer);
+    ctxTimer = setTimeout(() => { ctxTimer = 0; showNoGl("ctx"); }, CTX_WAIT_MS);
+  }
   el.canvas.addEventListener("webglcontextlost", (e) => {
     e.preventDefault();
-    clearTimeout(ctxTimer);
-    ctxTimer = setTimeout(showNoGl, CTX_WAIT_MS);
+    ctxLost = true;
+    clearTimeout(ctxTimer); ctxTimer = 0;
+    if (!document.hidden) startCtxTimer();
   });
-  el.canvas.addEventListener("webglcontextrestored", () => { clearTimeout(ctxTimer); size(); });
+  el.canvas.addEventListener("webglcontextrestored", () => {
+    ctxLost = false;
+    clearTimeout(ctxTimer); ctxTimer = 0;
+    size();
+    if (noGlShown && noGlReason === "ctx") { hideNoGl(); startLoop(); }
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { clearTimeout(ctxTimer); ctxTimer = 0; }
+    else if (ctxLost && !noGlShown) startCtxTimer();
+  });
 
   glOk = L ? tryGl() : false;
   if (!glOk) {
@@ -334,6 +362,6 @@
     onRenderReady();
   } else {
     document.addEventListener("snowrender", onRenderReady, { once: true });
-    waitTimer = setTimeout(() => { if (!renderer) showNoGl(); }, RENDER_WAIT_MS);
+    waitTimer = setTimeout(() => { if (!renderer) showNoGl("timeout"); }, RENDER_WAIT_MS);
   }
 })();

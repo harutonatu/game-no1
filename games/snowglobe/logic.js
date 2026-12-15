@@ -54,7 +54,7 @@
     N_SNOW: 2000, N_SNOW_CALM: 800, N_SNOW_MAX: 3000,
     SNOW_FALL: [0.12, 0.30], SNOW_SWAY: 0.05, K_SNOW: 1.2, SNOW_REST: [3, 6], SNOW_TOP: 1.5,
     FLAP_SNOW_R: 0.8, FLAP_SNOW_V: 1.2,
-    SIT_TILT: 8,            // すわって 8 秒たつと ときどき首をかしげる（render。chick.sitT を見る）
+    SIT_TILT: 8,            // （使わない。首をかしげる動きは作らないと決めた。約束 §4.2）
     CAM_D: 2.2, CAM_PITCH: 17 * DEG, LOOK_UP: 0.12,
     // 高く飛ぶほど見下ろす（地面から CAM_H0 までは 17°、CAM_H1 で CAM_PITCH_HI。間はなめらかに。空だけが写らない）
     CAM_PITCH_HI: 52 * DEG, CAM_H0: 0.25, CAM_H1: 1.6,
@@ -473,7 +473,18 @@
     return events;
   }
 
-  const api = Object.freeze({ CONST, SCENE, create, step, camera, curve, ground, loadHelp });
+  // 雪の数を変える（0〜3000 に切る。雪の配列を作り直す＝render は pos の入れ替わりを見て付け直す）
+  function setSnowCount(s, n) {
+    if (!s || !s.snow) return 0;
+    let k = Math.floor(num(n));
+    k = clamp(k, 0, C.N_SNOW_MAX);
+    const fresh = create(s.rng, { snow: k });
+    s.snow = fresh.snow;
+    s.rng = fresh.rng;
+    return k;
+  }
+
+  const api = Object.freeze({ CONST, SCENE, create, step, camera, curve, ground, loadHelp, setSnowCount });
   if (root) root.SnowLogic = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null);

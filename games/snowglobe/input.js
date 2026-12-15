@@ -153,6 +153,9 @@
       setPressed(shakeBtn, true);
       doShake();
     });
+    // キーボード（Enter）・読み上げの「ダブルタップ」は click だけが来る（detail が 0）。指やマウスは pointerdown で動かし済みなので二重にしない
+    on(flapBtn, "click", function (ev) { if (ev.detail === 0) doFlap(); });
+    on(shakeBtn, "click", function (ev) { if (ev.detail === 0) doShake(); });
     ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) {
       on(flapBtn, t, function (ev) { if (ev.pointerId === flapPid) flapRelease(); });
       on(shakeBtn, t, function (ev) { if (ev.pointerId === shakePid) shakeRelease(); });

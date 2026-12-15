@@ -698,6 +698,9 @@ const M = [
   ['MG24 ひよこの スノードーム：地面の高さが −1.6 でなく −1.4（すわる高さ・雪の積もる高さがずれる。見つける：GL2）', 'ルール', 'games/snowglobe/logic.js', 'GROUND_Y: -1.6, GROUND_A', 'GROUND_Y: -1.4, GROUND_A'],
   ['MG25 ひよこの スノードーム：1 軒目の家の灯りがつく距離が 1.0 でなく 0.3（見つける：GL11）', 'ルール', 'games/snowglobe/logic.js', "item('house0', 'house', -1.8, 0.6, 0.5, 0.95, 0.45, 1.0, 0)", "item('house0', 'house', -1.8, 0.6, 0.5, 0.95, 0.45, 0.3, 0)"],
   ['MG26 ひよこの スノードーム：ゆらす の間の最短が 0（続けて何度も舞う。見つける：GL9）', 'ルール', 'games/snowglobe/logic.js', 'SHAKE_COOL: 1.0,', 'SHAKE_COOL: 0,'],
+  ['MG27 ひよこの スノードーム：隠れている間に失っても 5 秒の案内を出す（見つける：GW13）', '中断', 'games/snowglobe/main.js', 'if (!document.hidden) startCtxTimer();', 'startCtxTimer();'],
+  ['MG28 ひよこの スノードーム：復帰（webglcontextrestored）で案内を閉じない（見つける：GW13）', '閉じ込め', 'games/snowglobe/main.js', 'if (noGlShown && noGlReason === "ctx") { hideNoGl(); startLoop(); }', ''],
+  ['MG29 ひよこの スノードーム：キーボード・読み上げの click で ふわっ が効かない（見つける：GW3）', 'タッチ操作', 'games/snowglobe/input.js', 'on(flapBtn, "click", function (ev) { if (ev.detail === 0) doFlap(); });', ''],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;

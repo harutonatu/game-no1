@@ -653,8 +653,6 @@ function createRenderer(canvas, opts) {
     // 回る側へ少し傾ける（右へ回る＝yawRate が負 → 右＝−x 側へ倒す）
     const yr = Number.isFinite(k.yawRate) ? k.yawRate : 0;
     let roll = Math.max(-0.35, Math.min(0.35, -yr * 0.14));
-    // すわって首をかしげる（体ごと少し）
-    if (k.tiltT > 0) roll += 0.18 * Math.sin(Math.min(1, k.tiltT / 0.8) * Math.PI);
     chick.rotation.z = roll;
     chick.rotation.x = 0;
     // はね：ふわっ の 0.25 秒は大きく・飛んでいる間は小さく ぱたぱた・すわっていると たたむ

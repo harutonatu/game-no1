@@ -6,7 +6,7 @@
 //   Chromium では WebGL が swiftshader（ソフトウェア）で動く。性能の時間は見ない（数の上限だけ。GW11）。物理は決まった刻みなので advance で決定的に確かめ、
 //   実時間のループを待つ確かめは「実時間：」で始めて flaky の checks に当てる。
 //   番号：GW1 開く（smoke）・GW2 WebGL なし（smoke）・GW3 ボタン・GW4 スティック（CDP のタッチ）・GW5 キーボード・GW6 上がれる高さの上限・GW7 メニューへ戻る・
-//     GW8 保存・GW9 中断・GW10 画面内（4 つの大きさ）・GW11 描く数の上限・GW12 render.js が来ないとき。
+//     GW8 保存・GW9 中断・GW10 画面内（4 つの大きさ）・GW11 描く数の上限・GW12 render.js が来ないとき・GW13 コンテキストを失う／render.js が遅い。
 //   計画書の 動きを減らす設定・オフライン（sw）・コンテキストを失う は、このファイルではまだ（本作の段で足す）。
 import { BASE, custom, newPage, seed, wait, sleep, layoutProbe, touch, SFX_SPY, plays } from '../lib.mjs';
 
@@ -155,6 +155,20 @@ export const tests = [
       check('ゆらす の すぐの 2 回目は効かない（shake の音は 1 回のまま）', p3.filter((x) => x.n === 'shake').length === 1, p3);
       check('実時間：ゆらすと雪の速さが変わる（舞い上がる）', await until(page, (s0) => { const v = window.__snow.state().snow.vel; for (let i = 0; i < s0.length; i++) if (Math.abs(v[i] - s0[i]) > 0.3) return true; return false; }, snow0, 8000), null);
       check('実時間：約 1 秒たつと ゆらす がまた押せる（aria-disabled が外れる）', await until(page, () => !document.getElementById('shakeBtn').hasAttribute('aria-disabled'), null, 8000), null);
+      // キーボード・読み上げ（click の detail が 0）でも効く。指（detail が 1 以上）は pointerdown で動かし済みなので click では二重に動かさない
+      await page.evaluate(() => window.__snow.advance(0.6));
+      const cf = async () => (await plays(page)).filter((x) => x.n === 'flap').length;
+      const f0 = await cf();
+      await page.evaluate(() => { document.getElementById('flapBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); window.__snow.advance(0.3); });
+      const f1 = await cf();
+      await page.evaluate(() => { document.getElementById('flapBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); window.__snow.advance(0.3); });
+      const f2 = await cf();
+      check(`click（detail=0。キーボード・読み上げ）で ［ふわっ］が効く・detail=1（指）では二重に動かない（flap の音 ${f0} → ${f1} → ${f2}）`, f1 === f0 && f2 === f0 + 1, { f0, f1, f2 });
+      await page.evaluate(() => window.__snow.advance(1.2));
+      const s0 = (await plays(page)).filter((x) => x.n === 'shake').length;
+      await page.evaluate(() => { document.getElementById('shakeBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); window.__snow.advance(0.1); });
+      const s1 = (await plays(page)).filter((x) => x.n === 'shake').length;
+      check(`click（detail=0）で ［ゆらす］も効く（shake の音 ${s0} → ${s1}）`, s1 === s0 + 1, { s0, s1 });
       const pressed0 = await page.getAttribute('#soundBtn', 'aria-pressed');
       await page.tap('#soundBtn');
       const pressed1 = await page.getAttribute('#soundBtn', 'aria-pressed');
@@ -452,5 +466,55 @@ export const tests = [
       check('［メニューへ もどる］でメニューへ戻れる', page.url() === BASE, page.url());
       await ctx.close();
     },
+  },
+  {
+    id: 'GW13', tier: 'full', timeout: 120000, title: 'スノードーム コンテキストを失う・render.js が遅い：隠れている間に失っても 5 秒で案内を出さず、戻ればループが動く／見えている間に失って 5 秒で出た案内は、戻ったら閉じて続く／8 秒の案内も、あとで render.js が来たら閉じて始まる',
+    async run({ browser, check }) {
+      const lose = (p, what) => p.evaluate((w) => { const gl = document.getElementById('dome').getContext('webgl2'); if (w === 'lose') window.__loseExt = gl && gl.getExtension('WEBGL_lose_context'); const e = window.__loseExt; if (!e) return false; if (w === 'lose') e.loseContext(); else e.restoreContext(); return true; }, what);
+      const cardShown = (p) => vis(p, '#noGlCard');
+      // (a) 隠れている間に失う → 5.6 秒たっても案内なし → 戻る → 復帰 → 5.6 秒たっても案内なし・ループが動く
+      {
+        const { ctx, page } = await openG(browser, 'GW13a');
+        check('実時間：はじめは物理が進んでいる', await until(page, () => window.__snow.state().t > 0.3, null, 10000), await st(page));
+        await setHidden(page, true);
+        check('コンテキストを失わせられる（WEBGL_lose_context がある）', await lose(page, 'lose'), null);
+        await sleep(5600);
+        check('隠れている間に失った：5 秒たっても案内（#noGlCard）を出さない', !(await cardShown(page)) && (await page.evaluate(() => window.__snow.noGl)) === false, null);
+        await setHidden(page, false);
+        await lose(page, 'restore');
+        await sleep(5600);
+        const t0 = (await st(page)).t;
+        check('戻って復帰したあと 5 秒たっても案内が出ない', !(await cardShown(page)) && (await page.evaluate(() => window.__snow.noGl)) === false, null);
+        check('実時間：ループが動いている（t が増える）', await until(page, (t) => window.__snow.state().t > t + 0.3, t0, 10000), await st(page));
+        await ctx.close();
+      }
+      // (b) 見えている間に失う → 5 秒で案内 → 復帰で案内が閉じて続く
+      {
+        const { ctx, page } = await openG(browser, 'GW13b');
+        await lose(page, 'lose');
+        await sleep(2000);
+        check('失って 2 秒では まだ案内を出さない', !(await cardShown(page)), null);
+        check('実時間：5 秒たつと案内が出る', await until(page, () => window.__snow.noGl === true, null, 8000) && (await cardShown(page)), null);
+        await lose(page, 'restore');
+        check('実時間：復帰（webglcontextrestored）で案内が閉じる', await until(page, () => window.__snow.noGl === false, null, 8000) && !(await cardShown(page)), null);
+        const t0 = (await st(page)).t;
+        check('実時間：ループが続く（t が増える）', await until(page, (t) => window.__snow.state().t > t + 0.3, t0, 10000), await st(page));
+        await ctx.close();
+      }
+      // (c) render.js が遅い：8 秒で案内 → あとで来たら閉じて始まる
+      {
+        const { ctx, page } = await newPage(browser, SMOKE_V(), 'GW13c', {});
+        let open = null; const gate = new Promise((r) => { open = r; });
+        await ctx.route(/\/games\/snowglobe\/render\.js/, async (r) => { await gate; await r.continue(); });
+        await seed(page, { 'snowglobe.help': '1' });
+        await page.goto(SG, { waitUntil: 'commit' });
+        await sleep(8800);
+        check('実時間：8 秒たつと案内が出る（render.js がまだ）', (await cardShown(page)) && (await page.evaluate(() => window.__snow.noGl)) === true, null);
+        open();
+        check('実時間：あとで render.js が来ると案内が閉じてゲームが始まる（state あり・t が増える）', await until(page, () => window.__snow.noGl === false && !!window.__snow.state() && window.__snow.state().t > 0.2, null, 20000) && !(await cardShown(page)), await page.evaluate(() => ({ noGl: window.__snow.noGl, st: !!window.__snow.state() })));
+        await ctx.close();
+      }
+    },
+    flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
   },
 ];

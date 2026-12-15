@@ -117,6 +117,7 @@ SnowLogic.SCENE / SnowLogic.CONST                    // 凍らせる
 SnowLogic.curve(dx, dy) → { sx, sy }                  // スティックの曲がり（input.js も使う）
 SnowLogic.ground(x, z) → y
 SnowLogic.loadHelp(raw) → bool                        // "1" だけ true
+SnowLogic.setSnowCount(state, n) → n                // 雪の数を 0〜3000 に切って変える（雪の配列を作り直す。render は pos の入れ替わりで付け直す）
 ```
 
 state（数はどれも有限。`step` のあとも必ず有限）：
@@ -146,7 +147,7 @@ events：`flap`・`bump {speed}`（速さ 0.5 以上だけ）・`land`・`light 
 | 雪の地面に降りる | 雪が ぽふっ と舞う・ひよこが すわる | `land` |
 | ゆらす | カメラが 0.4 秒 ゆれ、雪がいっせいに舞い上がり 8〜12 秒で ふわふわ 落ちる | `shake` |
 
-何もしなくても雪は降り続け、ひよこは沈んで すわる（すわって 8 秒たつと ときどき首をかしげる）。
+何もしなくても雪は降り続け、ひよこは沈んで すわる（首をかしげる動きは作らない。2026-12-15 決定。体の傾きは回るときの `chick.tiltT` だけ）。
 
 ### 4.3 SnowRender（B）・models（M）
 
@@ -279,6 +280,9 @@ main.js（ふつうの script）が最初に `document.createElement('canvas').g
 2. `render.js`（module）が 8 秒たっても `snowrender` を知らせない。
 3. `SnowRender.create` が例外を投げる。
 4. 遊んでいる途中に `webglcontextlost` → 1 回だけ作り直しを待ち（`webglcontextrestored`）、5 秒もどらなければ案内を出す。
+   - 5 秒は **見えているときだけ**数える（隠れている間に失ったら、戻ったとき数え始める）。
+   - 案内を出したあとでも、`webglcontextrestored` が来たら（理由がコンテキストの案内なら）案内を閉じてループを続ける。
+   - 2 の「8 秒」で出した案内も、あとで `render.js` が `ok: true` で来たら閉じて始める。1・3 の案内は閉じない。
 
 ### 6.3 オフライン
 
