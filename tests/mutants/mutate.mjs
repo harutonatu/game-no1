@@ -684,6 +684,20 @@ const M = [
   ['MC65 ぼくのまち：おおあめで通れない みち のそばでも「せんろ だけでは」と言う（見つける：CL22）', 'UX', 'games/machi/logic.js', 'return rn && !roadNear2(s, i) ? "rail" : "far";', 'return rn ? "rail" : "far";'],
   ['MC66 ぼくのまち：せんろ の知らせのときも いりぐちへ寄せる（置いた区画が見えなくなる。見つける：CW17）', 'UX', 'games/machi/main.js', '      if (seenCell(k)) render.flash(k); else render.focus(k);\n      return;', '      if (seenCell(k)) render.flash(k); else render.focus(k);'],
   ['MC67 ぼくのまち：めがねに気づく手がかりを出さない（見つける：CW17）', 'UX', 'games/machi/main.js', 'el.viewHint.hidden = false;', 'void 0;'],
+  // ひよこの スノードーム（games/snowglobe/。2026-12-15。計画書 docs/plans/snowglobe.md §8.3。番号は計画書にそろえ、MG22 以降は足したもの。MG2〜MG4・MG9・MG10・MG12・MG22〜MG26 はロジック、MG18・MG19・MG21 は画面）
+  ['MG2 ひよこの スノードーム：ガラスの内側へ戻さない（外へ出る。見つける：GL6）', 'ルール', 'games/snowglobe/logic.js', 'if (r2 > R_MAXC * R_MAXC) {', 'if (false) {'],
+  ['MG4 ひよこの スノードーム：ふわっ の間の最短が 0（連打で上がり放題。見つける：GL5）', 'ルール', 'games/snowglobe/logic.js', 'FLAP_COOL: 0.25,', 'FLAP_COOL: 0,'],
+  ['MG9 ひよこの スノードーム：灯りが離れても消えない（見つける：GL11）', 'ルール', 'games/snowglobe/logic.js', 'else if (L.t > 0) L.t = Math.max(0, L.t - STEP);', ''],
+  ['MG10 ひよこの スノードーム：同じ物の音の間が 0（3 秒に 1 回でなくなる。見つける：GL11）', 'ルール', 'games/snowglobe/logic.js', 'SOUND_COOL: 3,', 'SOUND_COOL: 0,'],
+  ['MG12 ひよこの スノードーム：loadHelp が何でも true（壊れた保存でも あそびかたを出さない。見つける：GL12）', 'データ', 'games/snowglobe/logic.js', "function loadHelp(raw) { return raw === '1'; }", 'function loadHelp(raw) { return true; }'],
+  ['MG18 ひよこの スノードーム：pointercancel でスティックが戻らない（倒しっぱなし。見つける：GW4）', 'タッチ操作', 'games/snowglobe/input.js', '["pointerup", "pointercancel", "lostpointercapture"].forEach(function (t) {\n      on(zone, t,', '["pointerup"].forEach(function (t) {\n      on(zone, t,'],
+  ['MG19 ひよこの スノードーム：画面が隠れてもループが止まらない（見つける：GW9）', '中断', 'games/snowglobe/main.js', 'document.addEventListener("visibilitychange", () => { if (document.hidden) sleep(); else wake(); });', ''],
+  ['MG21 ひよこの スノードーム：WebGL が使えないときの案内を出さない（見つける：GW2）', '閉じ込め', 'games/snowglobe/main.js', 'if (el.noGl) el.noGl.hidden = false;', ''],
+  ['MG22 ひよこの スノードーム：ふわっ の強さが 1.0 でなく 0.2（ほとんど浮かない。見つける：GL5）', 'ルール', 'games/snowglobe/logic.js', 'FLAP_V: 1.0,', 'FLAP_V: 0.2,'],
+  ['MG23 ひよこの スノードーム：上がれる高さの上限が 2.5 でなく 3.5（ガラスの天井にくっつく。見つける：GL2・GW6）', 'ルール', 'games/snowglobe/logic.js', 'CEIL_Y: 2.5,', 'CEIL_Y: 3.5,'],
+  ['MG24 ひよこの スノードーム：地面の高さが −1.6 でなく −1.4（すわる高さ・雪の積もる高さがずれる。見つける：GL2）', 'ルール', 'games/snowglobe/logic.js', 'GROUND_Y: -1.6, GROUND_A', 'GROUND_Y: -1.4, GROUND_A'],
+  ['MG25 ひよこの スノードーム：1 軒目の家の灯りがつく距離が 1.0 でなく 0.3（見つける：GL11）', 'ルール', 'games/snowglobe/logic.js', "item('house0', 'house', -1.8, 0.6, 0.5, 0.95, 0.45, 1.0, 0)", "item('house0', 'house', -1.8, 0.6, 0.5, 0.95, 0.45, 0.3, 0)"],
+  ['MG26 ひよこの スノードーム：ゆらす の間の最短が 0（続けて何度も舞う。見つける：GL9）', 'ルール', 'games/snowglobe/logic.js', 'SHAKE_COOL: 1.0,', 'SHAKE_COOL: 0,'],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;
