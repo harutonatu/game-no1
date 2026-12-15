@@ -1,5 +1,5 @@
 // D: データが消えない・保存データの互換性（リスク最重要）。画面サイズは iPhone 13 ホーム画面の1種類だけで確かめる
-import { BASE, GAME_COUNT, T48, BLK, KIRI, view, newPage, seed, open2048, ST, stateOf, cardText, blocksPlay, fixedRandom, sleep, wait, kiriSnap, kiriStart, kiriWaitObj, kiriSlash, kiriCutOne } from '../lib.mjs';
+import { BASE, GAME_COUNT, BEST_COUNT, T48, BLK, KIRI, view, newPage, seed, open2048, ST, stateOf, cardText, blocksPlay, fixedRandom, sleep, wait, kiriSnap, kiriStart, kiriWaitObj, kiriSlash, kiriCutOne } from '../lib.mjs';
 const V = () => view('i13', 'p', 'app');
 const G0 = [2, 0, 0, 2, 0, 4, 0, 0, 0, 0, 8, 0, 2, 0, 0, 0];
 const NEAR_OVER = [2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 8, 64, 64, 8, 16];   // 左で 128 ができて詰む
@@ -78,7 +78,7 @@ export const tests = [
         await page.goto(BLK); const b2 = await page.evaluate(() => document.querySelector('#best').textContent);
         await page.goto(KIRI); const b4 = await page.evaluate(() => document.querySelector('#best').textContent);
         await page.goto(BASE); const b3 = await page.evaluate(() => [...document.querySelectorAll('.best b')].map((b) => b.textContent));
-        if (!(b1 === '0' && b2 === '0' && b4 === '0' && b3.length === GAME_COUNT && b3.every((x) => x === 'まだ記録なし'))) fails.push({ bad, b1, b2, b4, b3 });
+        if (!(b1 === '0' && b2 === '0' && b4 === '0' && b3.length === BEST_COUNT && b3.every((x) => x === 'まだ記録なし'))) fails.push({ bad, b1, b2, b4, b3 });
       }
       check('不正なベスト 6 種（∞・負・文字・小数・2^53・1e400）→ 0／まだ記録なし（2048・ブロック・キリトリ・メニュー）', fails.length === 0, fails);
       const big = 2 ** 53 - 1;

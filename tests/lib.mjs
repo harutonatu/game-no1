@@ -234,6 +234,13 @@ export const GAME_URLS = (() => {
   return [...block.matchAll(/url: "([^"]+)"/g)].map((m) => m[1]);
 })();
 export const GAME_COUNT = GAME_URLS.length;
+// noBest: true のゲーム（カードに Best の行を出さない。ひよこの スノードーム：docs/snowglobe-contract.md §4.7）。メニューのベスト表示を数える確かめは BEST_COUNT を使う
+export const NO_BEST_URLS = (() => {
+  const src = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const block = src.slice(src.indexOf('const GAMES = ['), src.indexOf('];', src.indexOf('const GAMES = [')));
+  return [...block.matchAll(/url: "([^"]+)", noBest: true/g)].map((m) => m[1]);
+})();
+export const BEST_COUNT = GAME_COUNT - NO_BEST_URLS.length;
 export async function open2048(page, state, extra = {}) {
   await seed(page, { ...(state === undefined ? {} : { 'tile2048.state': state }), ...extra });
   await page.goto(T48); await wait(page, 200);

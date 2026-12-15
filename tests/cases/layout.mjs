@@ -1,5 +1,5 @@
 // V: ボタンが画面外に出ない・押せる（同値分割・境界値・ペアワイズ）。見た目の細部は V7 の1画面だけ
-import { GAME_URLS, BASE, T48, BLK, KIRI, view, custom, newPage, seed, open2048, ST, layoutProbe, cardReach, sleep, wait, KNOWN_ISSUES, kiriStart, kiriSnap } from '../lib.mjs';
+import { GAME_URLS, NO_BEST_URLS, BEST_COUNT, BASE, T48, BLK, KIRI, view, custom, newPage, seed, open2048, ST, layoutProbe, cardReach, sleep, wait, KNOWN_ISSUES, kiriStart, kiriSnap } from '../lib.mjs';
 
 // ---- 画面ごとの共通確認（1関数） ----
 const SCREENS = {
@@ -415,11 +415,12 @@ export const tests = [
         const { ctx, page } = await newPage(browser, v, 'V13 ' + v.label, { clock: true });
         await seed(page, ITEMS);
         await page.goto(BASE); await wait(page, 200);
-        const r = await page.evaluate(() => [...document.querySelectorAll('a.game')].map((a) => {
+        // noBest のゲーム（スノードーム）は Best の行が無いので除く（数は BEST_COUNT で確かめる）
+        const r = await page.evaluate((noBest) => [...document.querySelectorAll('a.game')].filter((a) => !noBest.includes(a.getAttribute('href'))).map((a) => {
           const b = a.querySelector('.best b'), cs = getComputedStyle(b), q = a.getBoundingClientRect();
           const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.3;
           return { url: a.getAttribute('href'), t: b.textContent, none: b.classList.contains('none'), fit: b.scrollWidth <= b.clientWidth + 0.5, lines: Math.round(b.getBoundingClientRect().height / lh), right: Math.round(q.right), iw: innerWidth };
-        }));
+        }), NO_BEST_URLS);
         const z = await page.evaluate(() => {
           const tn = document.querySelector('a.game[href="games/zenmai/"] .best b').firstChild, s = tn.textContent, i = s.indexOf('45');
           if (i < 0) return { s, rows: 0 };
@@ -429,7 +430,7 @@ export const tests = [
         const hs = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         const bad = r.filter((x) => x.none || !x.fit || x.lines > 2 || x.right > x.iw);
         check(`${v.label} ${v.w}×${v.h}：${r.length} 本の長い記録（${r.map((x) => `${x.t}${x.lines > 1 ? '（2 行）' : ''}`).join('・')}）が「…」で切れず 2 行まで、カードがはみ出さない、横スクロールなし`,
-          r.length === GAME_URLS.length && bad.length === 0 && !hs, { bad, hs });
+          r.length === BEST_COUNT && bad.length === 0 && !hs, { bad, hs });
         check(`${v.label}：ゼンマイの「${z.s}」の「45 / 45」が行の途中で割れない（${z.rows} 行）`, z.rows === 1, z);
         // G-1：いろびんの「★ ぜんぶで Mこ」の行が .info の幅の中（›に重ならない）。SE 縦などで ★ 2・4・6 桁を試す
         for (const [n, label] of [[1, '2 桁'], [1111, '4 桁'], [111111, '6 桁']]) {
@@ -452,8 +453,10 @@ export const tests = [
     id: 'V14', tier: 'full', title: '最初のカード（遊び方・タイトル・あそびかたの選択）：全部のゲームで、SE 縦横（ホーム画面・Safari）の 4 画面とも、スクロールしなくても全部のボタンに届き 44px 以上（ボタンの帯は画面の下に残る）、見出しが切れず、いちばん下までスクロールしても最後の文がボタンに隠れない。遊び方の表（dl.howto）の説明の欄が潰れない（X-15・PK-39）',
     async run({ browser, check }) {
       const rows = [];
+      // ひよこの スノードームは SE 縦横を必須から外した（docs/snowglobe-contract.md §6.1、ユーザー決定 2026-12-15）。最初のカードも無い（すぐ遊ぶ）ので除く
+      const URLS = GAME_URLS.filter((u) => u !== 'games/snowglobe/');
       for (const v of [view('SE', 'p', 'app'), view('SE', 'p', 'safari'), view('SE', 'l', 'app'), view('SE', 'l', 'safari')]) {
-        for (const url of GAME_URLS) {
+        for (const url of URLS) {
           const { ctx, page } = await newPage(browser, v, `V14 ${url} ${v.label}`, { clock: true });
           await seed(page, {});
           await page.goto(BASE + url); await wait(page, 800);
@@ -482,8 +485,8 @@ export const tests = [
       // ほしくだきの SE 横・Safari（568×270）は、遊び方が 5 項目になって「わかった」が下にはみ出す既知の不具合（tests/lib.mjs の AST-HELP-SE）。その 1 画面だけ別の確かめにする
       const astSE = (x) => x.url.includes('games/asteroid/') && x.v === 'SE横・Safari';
       const bad = rows.filter((x) => !astSE(x)).filter((x) => x.headTop < 0 || x.btns.length === 0 || x.btns.some((b) => !b.hit || b.h < 43.5) || x.covered || x.dd.some((w) => w < 80));
-      check(`SE 縦横 4 画面 × ${GAME_URLS.length} 本：最初のカード ${rows.length} 枚の全部のボタンにスクロールなしで届き 44px 以上、見出しが切れない、最後の文がボタンに隠れない、遊び方の表の説明の欄が 80px 以上（だめ：${bad.map((x) => `${x.url} ${x.v}`).join('、') || 'なし'}）`,
-        rows.length === (GAME_URLS.length - 1) * 4 && bad.length === 0, bad.map((x) => ({ url: x.url, v: x.v, headTop: x.headTop, btns: x.btns, covered: x.covered, dd: x.dd })));
+      check(`SE 縦横 4 画面 × ${URLS.length} 本（スノードームを除く）：最初のカード ${rows.length} 枚の全部のボタンにスクロールなしで届き 44px 以上、見出しが切れない、最後の文がボタンに隠れない、遊び方の表の説明の欄が 80px 以上（だめ：${bad.map((x) => `${x.url} ${x.v}`).join('、') || 'なし'}）`,
+        rows.length === (URLS.length - 1) * 4 && bad.length === 0, bad.map((x) => ({ url: x.url, v: x.v, headTop: x.headTop, btns: x.btns, covered: x.covered, dd: x.dd })));
       const badAst = rows.filter(astSE).filter((x) => x.headTop < 0 || x.btns.length === 0 || x.btns.some((b) => !b.hit || b.h < 43.5) || x.covered || x.dd.some((w) => w < 80));
       check('ほしくだき SE 横・Safari の最初のカードも全部のボタンにスクロールなしで届く', rows.filter(astSE).length === 1 && badAst.length === 0, badAst, KNOWN_ISSUES['AST-HELP-SE']);
     },

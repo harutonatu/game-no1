@@ -119,10 +119,12 @@ export const tests = [
       // bestText の関数は、中の最初の getItem("…") か readBest("…")（ミチビキ空港の michibikiBest）を保存キーとして読む
       const games = [...menu.matchAll(/url: "([^"]+)", (?:best|stats): "([^"]+)", art: "([^"]+)"|url: "([^"]+)", bestText: \(\) => (\w+)\(\), art: "([^"]+)"/g)]
         .map((m) => m[1] ? [m[1], m[2], m[3]] : [m[4], (menu.match(new RegExp(`function ${m[5]}\\(\\)[\\s\\S]*?(?:getItem|readBest)\\("([^"]+)"\\)`)) || [])[1] || m[5], m[6]]);
+      // noBest: true（ベストなし。スノードーム）は保存キーを持たないので別に数え、url・絵だけ確かめる
+      const noBest = [...menu.matchAll(/url: "([^"]+)", noBest: true, art: "([^"]+)"/g)].map((m) => [m[1], null, m[2]]);
       const gamesTotal = (menu.slice(menu.indexOf('const GAMES = ['), menu.indexOf('];', menu.indexOf('const GAMES = ['))).match(/url: "/g) || []).length;
-      const artOk = games.every(([, , a]) => new RegExp(`\\n    ${a}\\(ctx, w, h\\)`).test(menu));
-      check(`メニューの GAMES（${games.length} 本）：各ゲームの url が事前キャッシュにあり、ベストのキーが重ならず、絵（ART）が用意されている（キリトリ道場・いろコード・ゼンマイさんぽ・ミチビキ空港（readBest）・もくもくこうばを含む 5 本以上）`,
-        games.length >= 5 && games.length === gamesTotal && games.some(([u, b]) => u === 'games/kiritori/' && b === 'kiritori.best') && games.some(([u, b]) => u === 'games/irocode/' && b === 'irocode.stats') && games.some(([u, b]) => u === 'games/zenmai/' && b === 'zenmai.progress') && games.some(([u, b]) => u === 'games/michibiki/' && b === 'michibiki.best') && games.some(([u, b]) => u === 'games/seizai/' && b === 'seizai.best') && games.every(([u]) => files.includes('./' + u)) && new Set(games.map((g) => g[1])).size === games.length && artOk, { games, artOk });
+      const artOk = [...games, ...noBest].every(([, , a]) => new RegExp(`\\n    ${a}\\(ctx, w, h\\)`).test(menu));
+      check(`メニューの GAMES（${games.length + noBest.length} 本。うちベストなし ${noBest.length} 本）：各ゲームの url が事前キャッシュにあり、ベストのキーが重ならず、絵（ART）が用意されている（キリトリ道場・いろコード・ゼンマイさんぽ・ミチビキ空港（readBest）・もくもくこうばを含む 5 本以上）`,
+        games.length >= 5 && games.length + noBest.length === gamesTotal && games.some(([u, b]) => u === 'games/kiritori/' && b === 'kiritori.best') && games.some(([u, b]) => u === 'games/irocode/' && b === 'irocode.stats') && games.some(([u, b]) => u === 'games/zenmai/' && b === 'zenmai.progress') && games.some(([u, b]) => u === 'games/michibiki/' && b === 'michibiki.best') && games.some(([u, b]) => u === 'games/seizai/' && b === 'seizai.best') && [...games, ...noBest].every(([u]) => files.includes('./' + u)) && new Set(games.map((g) => g[1])).size === games.length && artOk, { games, noBest, artOk });
       check('全ページが同じ manifest・アイコン・ホーム画面名を相対パスで参照（/ 始まりの参照なし）', bad.length === 0, bad);
       // ページが読む同じサイト内のファイル（script src・img src・link href）がすべて事前キャッシュにある（ないとオフラインで欠ける）
       const notCached = [];
@@ -347,12 +349,12 @@ export const tests = [
     },
   },
   {
-    id: 'L13', tier: 'smoke', node: true, title: '共有の見た目の横展開（X-26）：いろびん以外の 13 本の head に description・og:*・twitter:card が 1 つずつ、og:url はそのゲームの公開の場所、og:image はメニューの絵、meta は title より前、文は「広告なし・登録なし。」で始まり og:title は「名前｜ゆびあそび」',
+    id: 'L13', tier: 'smoke', node: true, title: '共有の見た目の横展開（X-26）：いろびん以外の 14 本の head に description・og:*・twitter:card が 1 つずつ、og:url はそのゲームの公開の場所、og:image はメニューの絵、meta は title より前、文は「広告なし・登録なし。」で始まり og:title は「名前｜ゆびあそび」',
     run({ check, root }) {
       const BASE = 'https://harutonatu.github.io/game-no1/';
       const rd = (f) => fs.readFileSync(path.join(root, f), 'utf8');
       const games = [...rd('index.html').matchAll(/\{ name: "([^"]+)"[^\n]*?url: "games\/([a-z0-9]+)\/"/g)].map((m) => ({ name: m[1], dir: m[2] })).filter((g) => g.dir !== 'irobin');
-      check(`いろびん以外のゲームが 13 本（${games.map((g) => g.dir).join(',')}）`, games.length === 13, games);
+      check(`いろびん以外のゲームが 14 本（${games.map((g) => g.dir).join(',')}）`, games.length === 14, games);
       for (const g of games) {
         const f = `games/${g.dir}/index.html`;
         const html = rd(f);
