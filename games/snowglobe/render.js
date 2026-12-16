@@ -1,15 +1,15 @@
 /*
- * ペンギンの スノードーム「おおきな ほし」：描画（B）。ES module。
- * 約束 docs/snowglobe-contract.md 第 3 版 §4.3・§5.1・§6.2。
+ * ペンギンの スノードーム「やまを こえる たび」：描画（B）。ES module。
+ * 約束 docs/snowglobe-contract.md 第 4 版 §4.3・§5.1・§6.2（v99：雪山・山の家・世界に固定の月とオーロラ・サンタ）。
  *
  *   SnowRender.ok / SnowRender.ready / SnowRender.reason   // 読み込み時の判定（WebGL2・three.js・models.js）
  *   const r = SnowRender.create(canvas, { calm });         // 作れないときは throw（main が案内を出す）
  *   r.resize(cssW, cssH)                                   // ピクセル比は端末のまま（第 1 段階）
  *   r.frame(state, events, dt)                             // 毎コマ
- *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 星の表面の点（logic の座標）。空・山・ガラスは null
- *   r.project(x, y, z) → { x, y }                          // logic の座標 → NDC（ゆれ込み。作り置きを返す）
+ *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 地面（山の斜面も。rayGround）の向き × R_P。空・空の雪山・ガラスは null
+ *   r.project(x, y, z) → { x, y, z, front }                // logic の座標 → NDC（ゆれ込み。作り置きを返す）。front＝カメラの前
  *   r.stats() → { calls, triangles, points, transparent, lights, pointLights, shadow, dpr, drawMs,
- *                 snow, geometries, textures, chunks, chunksVisible, glows, movers }
+ *                 snow, geometries, textures, chunks, chunksVisible, glows, movers, gifts }
  *   r.setScale(k)                                          // ペンギンの見た目の倍率（0.8〜2.0。測るためだけ。影も合わせる）
  *   r.setDpr(n) / r.dispose()
  *
@@ -18,11 +18,13 @@
  *
  * 軽量化は第 1 段階だけ（§5.1）：
  *  ① 動かない景色は 12 区画（カメラから見て地平線の向こうの区画は描かない＋視錐台カリング）・面の少ない形・雪の上限は logic
- *  ② 灯りは InstancedMesh 1 つ・動く小物（人・ぼうし・鐘・ひれ）も 1 つ・影と光の輪と目印も 1 つ・雪は Points 1 回・
+ *  ② 灯りは InstancedMesh 1 つ（木の星・トナカイの赤い鼻も）・動く小物（人・ぼうし・鐘・ひれ・サンタ・そり・トナカイ・
+ *     プレゼント）も 1 つ・影と光の輪と目印も 1 つ・雪は Points 1 回・
  *     材質は 7 つ（Lambert・地面の Lambert・Basic・Points 2・ガラス・空の球）
  *  ③ 影なし（丸い影の絵）・光 2 個（半球＋月）・半透明はガラス 1 枚・後処理なし・antialias なし・霧なし・Lambert
  * 毎コマ new しない（作り置きの Vector3・Matrix4・Color・配列だけを書きかえる）。
- * 描く回数：空 1・景色 3〜6・灯り 1・木の星 1・動く小物 1・ペンギン 1・影と輪 1・雪 1・夜空 1・ガラス 1 ＝ 12〜15。
+ * 描く回数：空 1・区画（地平線＋CHUNK_PAD の中で、しかも視錐台に入る物）・灯り 1・動く小物 1・ペンギン 1・影と輪 1・
+ *           雪 1・夜空 1・ガラス 1 ＝ 8 ＋ 区画（16 以下。約束 決定 #76・#90）。
  */
 
 const DEG = Math.PI / 180;
@@ -31,7 +33,7 @@ const FAR = 45;            // 空の球（半径 32）のいちばん遠い所�
 const HFOV_PORT = 40 * DEG; // 縦長：横の視野角
 const VFOV_LAND = 48 * DEG; // 横長：縦の視野角
 const PORT_SHIFT = 0.20;   // 縦長：絵を NDC で上へ（投影行列のレンズのずらし。見る向きは logic のまま）
-const LAND_SHIFT = 0;      // 横長：同じ（約束 §3.10.5・決定 #35。−0.2〜0.3 で写真を見て決める）
+const LAND_SHIFT = 0.15;   // 横長：同じ（約束 §3.10.5・決定 #35。−0.2〜0.3 で写真を見て決めた：峰の上で地平線が下がりすぎないように）
 const BANK = 0.6;          // 曲がるとき体を外へ傾ける（tiltT × これ）
 const LIGHT_RISE = 0.3;    // 灯りが明るくなるまでの秒
 const OFF_K = 0.15;        // 消えている灯りの明るさ（真っ暗にしない）
@@ -44,15 +46,25 @@ const SNOW_MAX_PX = 5;     // 雪の粒のいちばん大きい見た目（CSS �
 const SNOW_FADE0 = 4.5, SNOW_FADE1 = 5.5; // カメラからの距離：4.5 で そのまま → 5.5 で 0（雪の球のふちで ぱっと消えない）
 const STAR_PX = 2.2;       // 夜空の星の点の大きさ（CSS の px。× ピクセル比）
 const SKY_R = 32;          // 空の球の半径（中心は原点）
-const CHUNK_PAD = 38 * DEG; // 区画の半径の余り
+const CHUNK_MAX = 10;      // 描く区画の上限（安全網。約束 決定 #90。実測は PAD 67° で最大 8 → 描く回数 16 以下）
+const CHUNK_PAD = 67 * DEG; // 区画の半径の余り（地平線の向こうの山・家・木が出入りしない。約束 決定 #78・#90）
 const STAR_CUT = 8 * DEG;  // 地平線からこの高さより下の夜空の星は描かない（雪山・オーロラの下）
-const MOUNT_MAX = 7 * DEG; // 雪山のいちばん高い所（地平線から）
-const AURORA_LO = 10 * DEG, AURORA_HI = 30 * DEG; // オーロラの帯（地平線から）
-const MOON_H = 22 * DEG, MOON_AZ = 12 * DEG;       // 月：地平線から 22°・見る向きから左へ 12°
-const MOON_I = 1.9;        // 月の光
+const MOUNT_MAX = 7 * DEG; // 空の雪山のいちばん高い所（地平線から）
+// オーロラ：世界に固定の殻（半径 AURORA_SHELL）の上の輪。北極 AURORA_N（山脈 0 の向こう）からの角 AURORA_BAND（決定 #80）
+const AURORA_N = (() => { const l = Math.hypot(1, -0.3, 1); return [1 / l, -0.3 / l, 1 / l]; })();
+const AURORA_SHELL = 16;
+const AURORA_B0 = 25 * DEG, AURORA_B1 = 50 * DEG;
+const MOON_I = 1.9;        // 月の光（位置は logic の月 M・照らす先は星の中心）
+const HEMI_I = 1.7, HEMI_ADD = 0.6; // 半球の光 ＝ HEMI_I ＋ HEMI_ADD ×（月が地平線の下ほど 1）（§3.12）
 const SKY_HORIZON = 0x1a2a5a; // 夜空：地平線の近く（clear の色も これ）
-// 地面の色（sRGB。星の表面はフラグメントで道・広場・池を塗る）
-const GROUND_SNOW = 0xeef4fc, GROUND_STREET = 0x8f9ab2, GROUND_PLAZA = 0xb39a80, GROUND_POND = 0xa6d6ef;
+// 地面の色（sRGB。星の表面はフラグメントで道・広場・池・岩を塗る）
+const GROUND_SNOW = 0xeef4fc, GROUND_STREET = 0x8f9ab2, GROUND_PLAZA = 0xd8d3cb, GROUND_POND = 0xa6d6ef;
+const GROUND_ROCK = 0x5a6478; // 山の急な斜面（雪線より下）の岩の青灰（決定 #67）
+const NOSE_C = 0xff2a2a;      // 先頭のトナカイの赤い鼻（灯りの InstancedMesh。光は足さない）
+const NOSE_R = 0.02;
+const GIFT_COLORS = [0xd23a3a, 0x2f9e4f, 0x3a6fd2, 0xe0b84a]; // プレゼントの箱：赤・緑・青・金（gifts.c）
+const SANTA_LEN = 0.6;        // そりの後ろからトナカイの先まで（u）
+const DEER_BOB = 0.02;        // fly の間のトナカイの上下
 const CAP_SEG = 10;        // 光の輪・動かない丸い影の円の分け数
 const SH_SEG = 16;         // ペンギンの影
 const MK_SEG = 20;         // タップの目印
@@ -156,20 +168,27 @@ function chunkDirs() {
   return raw.map((v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; });
 }
 
+const smoothS = (t) => { const x = t < 0 ? 0 : t > 1 ? 1 : t; return x * x * (3 - 2 * x); };
+
 /* ---------------- 本体 ---------------- */
 
 function createRenderer(canvas, opts) {
   const T = THREE;
   const L = window.SnowLogic;
-  if (!L || !L.WORLD || !Array.isArray(L.SCENE) || typeof L.camera !== 'function') {
+  if (!L || !L.WORLD || !Array.isArray(L.SCENE) || typeof L.camera !== 'function' ||
+      typeof L.height !== 'function' || typeof L.rayGround !== 'function') {
     throw new Error('SnowRender: logic');
   }
   const CONST = L.CONST || {};
   const WORLD = L.WORLD;
   const SCENE = L.SCENE;
   const R_P = num(WORLD.R_P, num(CONST.R_P, 6));
-  const R_GLASS = num(CONST.R_GLASS, 10);
-  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.3);
+  const R_GLASS = num(CONST.R_GLASS, 12);
+  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.8);
+  const HUT_SCALE = num(CONST.HUT_SCALE, num(M.HUT_SCALE, 0.8));
+  const SNOWLINE = num(CONST.MTN_SNOWLINE, 0.75);
+  // 地面の高さ・地面へ当てる（logic にだけある。式を写さない。決定 #65・#68）
+  const hAt = (x, y, z) => { const v = L.height(x, y, z); return Number.isFinite(v) && v > 0 ? v : 0; };
   const HOP_T = num(CONST.HOP_T, 0.6);
   const LIGHT_FADE = num(CONST.LIGHT_FADE, 1.5);
   const WOB_A = num(CONST.WOB_A, 0.05), WOB_HZ = num(CONST.WOB_HZ, 2.2), WOB_T = num(CONST.WOB_T, 0.9);
@@ -195,8 +214,8 @@ function createRenderer(canvas, opts) {
   const camera = new T.PerspectiveCamera(60, 1, NEAR, FAR);
   camera.position.set(0, R_P + 2.2, 0);
 
-  // ③ 光は 2 個（点光源なし）。半球の光の「上」と月の向きは、毎コマ カメラに合わせる
-  const hemi = new T.HemisphereLight(0xd2d8f4, 0x50466a, 1.7);
+  // ③ 光は 2 個（点光源なし）。半球の光の「上」はカメラに合わせ、月の光は世界の月 M から星の中心へ（毎コマ）
+  const hemi = new T.HemisphereLight(0xd2d8f4, 0x50466a, HEMI_I);
   const moon = new T.DirectionalLight(0xfff4e2, MOON_I);
   moon.castShadow = false;
   moon.target.position.set(0, 0, 0);
@@ -221,6 +240,9 @@ function createRenderer(canvas, opts) {
     uStreetC: { value: lin(GROUND_STREET) },
     uPlazaC: { value: lin(GROUND_PLAZA) },
     uPondC: { value: lin(GROUND_POND) },
+    uRockC: { value: lin(GROUND_ROCK) },
+    uRP: { value: R_P },
+    uSnowLine: { value: SNOWLINE },
   };
   const pondRad = WORLD.pond ? num(WORLD.pond.rad, num(CONST.POND_RAD_U, 0.8) / R_P) : -1;
   if (WORLD.pond && Array.isArray(WORLD.pond.n)) {
@@ -229,12 +251,12 @@ function createRenderer(canvas, opts) {
   }
   matGround.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, groundU);
-    sh.vertexShader = 'attribute float aPlanet;\nvarying float vPlanet;\nvarying vec3 vObj;\n' +
-      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlanet = aPlanet;\nvObj = position;');
+    sh.vertexShader = 'attribute float aPlanet;\nvarying float vPlanet;\nvarying vec3 vObj;\nvarying vec3 vObjN;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlanet = aPlanet;\nvObj = position;\nvObjN = normal;');
     sh.fragmentShader = GROUND_FS_HEAD + sh.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, groundCol(normalize(vObj)), vPlanet);');
+      '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, groundCol(vObj, vObjN), vPlanet);');
   };
-  matGround.customProgramCacheKey = () => 'snowGround';
+  matGround.customProgramCacheKey = () => 'snowGround5';
   const matGlow = new T.MeshBasicMaterial({ color: 0xffffff });
   const dotTex = makeDotTexture(T);
   const matSnow = new T.PointsMaterial({ size: SNOW_SIZE, map: dotTex, alphaTest: 0.5, transparent: false,
@@ -338,6 +360,8 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     plazas: WORLD.plazas || [],
     plazaRad: groundU.uPR.value,
     pond: WORLD.pond && Array.isArray(WORLD.pond.n) ? { n: WORLD.pond.n, rad: pondRad } : null,
+    height: hAt,      // 山：作るときに CPU で 1 回だけ持ち上げる（§4.4・決定 #65）
+    refine: true,     // 山の所を 1 段分ける
   });
   // 向き (x,y,z) の地面の色 → out（シェーダーの groundCol と同じ決まり。影の中心・目印の色に使う）
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -400,20 +424,43 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       .multiplyScalar(rr);
     return capP;
   }
+  // 円の点を地面（山の斜面）にそわせる：向きはそのまま、中心からの距離を R_P + h + lift に
+  function onGround(p, lift) {
+    const l = p.length() || 1;
+    return p.multiplyScalar((R_P + hAt(p.x, p.y, p.z) + lift) / l);
+  }
+  // 地面の法線（向き n の所。高さの差分 ±0.002 u。平らな所は n）→ out。影・光の輪・目印を斜面と同じ明るさにする
+  const gnT1 = new T.Vector3(), gnT2 = new T.Vector3(), gnD = new T.Vector3();
+  function groundNormal(nx, ny, nz, out) {
+    gnD.set(nx, ny, nz).normalize();
+    const h0 = hAt(gnD.x, gnD.y, gnD.z);
+    out.copy(gnD);
+    if (!(h0 > 0)) return out;
+    gnT1.set(Math.abs(gnD.y) < 0.9 ? 0 : 1, Math.abs(gnD.y) < 0.9 ? 1 : 0, 0);
+    gnT1.addScaledVector(gnD, -gnT1.dot(gnD)).normalize();
+    gnT2.crossVectors(gnD, gnT1);
+    const e = 0.002 / R_P, k = R_P / (R_P + h0) / (2 * 0.002);
+    const g1 = (hAt(gnD.x + gnT1.x * e, gnD.y + gnT1.y * e, gnD.z + gnT1.z * e) - hAt(gnD.x - gnT1.x * e, gnD.y - gnT1.y * e, gnD.z - gnT1.z * e)) * k;
+    const g2 = (hAt(gnD.x + gnT2.x * e, gnD.y + gnT2.y * e, gnD.z + gnT2.z * e) - hAt(gnD.x - gnT2.x * e, gnD.y - gnT2.y * e, gnD.z - gnT2.z * e)) * k;
+    return out.addScaledVector(gnT1, -g1).addScaledVector(gnT2, -g2).normalize();
+  }
+  const capNrm = new T.Vector3();
   function pushCap(B, nx, ny, nz, rad, cr, cg, cb, er, eg, eb, lift, seg) {
+    const gn = groundNormal(nx, ny, nz, capNrm);
     const n = tangents(nx, ny, nz);
-    const rr = R_P + lift, ang = rad / R_P;
-    capC.copy(n).multiplyScalar(rr);
+    const ang = rad / R_P;
+    onGround(capC.copy(n), lift);
     for (let s = 0; s < seg; s++) {
       const a0 = (s / seg) * Math.PI * 2, a1 = ((s + 1) / seg) * Math.PI * 2;
-      B.push(capC.x, capC.y, capC.z, n.x, n.y, n.z, cr, cg, cb);
-      capPoint(n, ang, a0, rr); B.push(capP.x, capP.y, capP.z, capP.x / rr, capP.y / rr, capP.z / rr, er, eg, eb, 1);
-      capPoint(n, ang, a1, rr); B.push(capP.x, capP.y, capP.z, capP.x / rr, capP.y / rr, capP.z / rr, er, eg, eb, 1);
+      B.push(capC.x, capC.y, capC.z, gn.x, gn.y, gn.z, cr, cg, cb);
+      for (const a of [a0, a1]) {
+        onGround(capPoint(n, ang, a, 1), lift);
+        B.push(capP.x, capP.y, capP.z, gn.x, gn.y, gn.z, er, eg, eb, 1);
+      }
     }
   }
 
   const glowList = [];   // { si, kind, m: Matrix4, off: Color, on: Color, delay }
-  const starList = [];   // 木の星 { si, m, off, on, shown }
   const ringList = [];   // 光の輪 { si, nx,ny,nz, rad, edge: Color }
   const hats = [];       // { id, base: Matrix4（ぼうしの付け根）, t }
   let bell = null;       // { base: Matrix4, t, geo }
@@ -457,19 +504,24 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     const nx = num(it.nx, 0), ny = num(it.ny, 1), nz = num(it.nz, 0);
     const fx = num(it.fx, 0), fy = num(it.fy, 0), fz = num(it.fz, 1);
     const rr = num(it.r, 0.3);
+    const g0 = Math.max(0, num(it.g, 0));   // 足もとの地面の高さ（第 4 版。村・道の物は 0）
     const ci = chunkOf(nx, ny, nz);
     itemCi[si] = ci;
     const itemM = new T.Matrix4();
-    const place = (geo) => basis(itemM, nx, ny, nz, fx, fy, fz, fitScale(geo, it.h), 0);
+    const place = (geo, k) => basis(itemM, nx, ny, nz, fx, fy, fz, (k || 1) * fitScale(geo, it.h / (k || 1)), g0);
     const shadow = (k) => {
       groundColorAt(nx, ny, nz, edgeC);
       shadeC.copy(edgeC).multiplyScalar(0.7);
       pushCap(chunkB[ci], nx, ny, nz, rr * k, shadeC.r, shadeC.g, shadeC.b, edgeC.r, edgeC.g, edgeC.b, 0.008, CAP_SEG);
     };
 
-    if (it.kind === 'house') {
-      const geo = M.house(num(it.v, 0) | 0);
-      place(geo);
+    if (it.kind === 'house' || it.kind === 'hut') {
+      // 山の家：家の形の HUT_SCALE 倍（M.hut があればそれ、無ければ house を render が縮める。決定 #74）
+      const hut = it.kind === 'hut';
+      const hasHut = hut && typeof M.hut === 'function';
+      const geo = hasHut ? M.hut(num(it.v, 0) | 0) : M.house(num(it.v, 0) | 0);
+      const k = hut && !hasHut ? HUT_SCALE : 1;
+      place(geo, k);
       addGeo(geo, itemM, false, ci);
       windowsOf(si, itemM, geo.userData && geo.userData.windows);
       geo.dispose();
@@ -478,7 +530,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       const a = (rr + 0.12) / R_P;
       vF.set(fx, fy, fz).normalize();
       tmpW.copy(tmpV).multiplyScalar(Math.cos(a)).addScaledVector(vF, Math.sin(a)).normalize();
-      ringList.push({ si, nx: tmpW.x, ny: tmpW.y, nz: tmpW.z, rad: 0.24 });
+      ringList.push({ si, nx: tmpW.x, ny: tmpW.y, nz: tmpW.z, rad: hut ? 0.24 * HUT_SCALE : 0.24 });
     } else if (it.kind === 'church') {
       const c = M.church();
       place(c.body);
@@ -497,7 +549,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     } else if (it.kind === 'tree') {
       const t = M.tree();
       const s = fitScale(t.body, it.h);
-      basis(itemM, nx, ny, nz, fx, fy, fz, s, 0);
+      basis(itemM, nx, ny, nz, fx, fy, fz, s, g0);
       addGeo(t.body, itemM, false, ci);
       t.body.dispose();
       const orns = (t.ornaments || []).slice().sort((a, b) => a.y - b.y);
@@ -506,9 +558,9 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
           0.12 + k * 0.09);
       });
       if (t.star) {
+        // 木の星は灯りの InstancedMesh へ（8 面を星の大きさに。描く回数 −1。決定 #76）
         const m = new T.Matrix4().makeTranslation(t.star.x, t.star.y, t.star.z).premultiply(itemM);
-        if (typeof M.star === 'function') starList.push({ si, m, off: STAR_OFF, on: STAR_ON, shown: -1 });
-        else { glowList.push({ si, kind: 'star', m: m.scale(tmpW.set(0.075, 0.075, 0.04)), on: STAR_ON, off: STAR_OFF, delay: 0 }); }
+        glowList.push({ si, kind: 'star', m: m.scale(tmpW.set(0.075, 0.075, 0.04)), on: STAR_ON, off: STAR_OFF, delay: 0 });
       }
       shadow(1.0);
     } else if (it.kind === 'lamp') {
@@ -564,25 +616,18 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   });
   chunkB.length = 0;
 
-  /* ---- ② 灯り：InstancedMesh 1 つ（形は 8 面） ---- */
+  /* ---- ② 灯り：InstancedMesh 1 つ（形は 8 面。窓・電球・飾り・木の星、最後に トナカイの赤い鼻 1 つ） ---- */
   const glowGeo = own(new T.OctahedronGeometry(1, 0));
-  const glow = new T.InstancedMesh(glowGeo, matGlow, Math.max(1, glowList.length));
-  glow.count = glowList.length;
+  const NOSE_I = glowList.length;   // 赤い鼻の番号（区画では隠さない。毎コマ鼻の位置へ置く）
+  const glow = new T.InstancedMesh(glowGeo, matGlow, glowList.length + 1);
+  glow.count = glowList.length + 1;
   glowList.forEach((g, i) => { glow.setMatrixAt(i, g.m); glow.setColorAt(i, g.off); });
+  glow.setMatrixAt(NOSE_I, new T.Matrix4().makeScale(0, 0, 0));
+  glow.setColorAt(NOSE_I, new T.Color(NOSE_C));
   glow.instanceMatrix.needsUpdate = true;
   if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
-  glow.computeBoundingSphere();
+  glow.boundingSphere = new T.Sphere(new T.Vector3(), R_GLASS);   // 鼻は星の上を飛び回るので、ガラスの球ぜんたい
   world.add(glow);
-  let starMesh = null;
-  if (starList.length) {
-    const sg = own(M.star());
-    starMesh = new T.InstancedMesh(sg, matGlow, starList.length);
-    starList.forEach((g, i) => { starMesh.setMatrixAt(i, g.m); starMesh.setColorAt(i, g.off); });
-    starMesh.instanceMatrix.needsUpdate = true;
-    starMesh.instanceColor.needsUpdate = true;
-    starMesh.computeBoundingSphere();
-    world.add(starMesh);
-  }
 
   /* ---- ② 動く小物：人・ぼうし・鐘・ペンギンのひれを 1 つの形に（毎コマ頂点を書きかえる） ---- */
   const pieces = [];   // { pos: Float32Array（元の形）, n, at（頂点の始まり） }
@@ -638,9 +683,54 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   let scaleK = CHICK_SCALE;
   let glideK = 0;          // 滑空の ひれの形へ 0..1
 
+  /* ---- サンタ（そり・サンタ・トナカイ 6・プレゼント 12）も動く小物に（描く回数 +0。決定 #85） ---- */
+  // 並べ方（そりの座標。原点＝そりの底の真ん中・前＝+z）：そりの前にトナカイ 2 列×3 頭、そりの後ろから先頭の鼻まで SANTA_LEN
+  const canSanta = !calm && typeof M.sleigh === 'function' &&
+    typeof M.santaMan === 'function' && typeof M.reindeer === 'function';
+  const santa = canSanta ? (() => {
+    const bb = (g) => { g.computeBoundingBox(); return g.boundingBox.clone(); };
+    const sg = M.sleigh(), sb = bb(sg);
+    const deer = [];
+    let db = null;
+    for (let j = 0; j < 6; j++) {
+      const g = M.reindeer(j === 4);   // 先頭の列の左（j＝4）が赤い鼻
+      if (!db) db = bb(g);
+      deer.push(g);
+    }
+    const Ls = sb.max.z - sb.min.z, Lr = db.max.z - db.min.z, gap = 0.03;
+    let pitch = (SANTA_LEN - Ls - gap - Lr) / 2;
+    let k = 1;
+    if (pitch < Lr * 1.1) { pitch = Lr * 1.1; k = SANTA_LEN / (Ls + gap + 2 * pitch + Lr); }
+    const colX = Math.max(0.045, (db.max.x - db.min.x) * 0.75);
+    const deerAt = [];
+    for (let j = 0; j < 6; j++) {
+      const row = j >> 1, side = j & 1 ? -1 : 1;
+      deerAt.push(new T.Vector3(side * colX, 0, sb.max.z + gap - db.min.z + row * pitch));
+    }
+    // 鼻：先頭の左のトナカイの、いちばん前の頂点（頭の先）
+    const dp = deer[4].getAttribute('position');
+    const nose = new T.Vector3(0, 0, -Infinity);
+    for (let v = 0; v < dp.count; v++) if (dp.getZ(v) > nose.z) nose.set(dp.getX(v), dp.getY(v), dp.getZ(v));
+    nose.add(deerAt[4]);
+    const o = {
+      k, deerAt, nose,
+      sleigh: addPiece(sg),
+      man: addPiece(M.santaMan()),
+      deer: deer.map((g) => addPiece(g)),
+      gifts: [],
+      giftC: new Int8Array(12).fill(-1),
+      out: { on: false, st: 'fly', x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0, mx: 0, my: 0, mz: 0, ms: 0 },
+      shown: 0,
+    };
+    if (typeof M.gift === 'function') for (let i = 0; i < 12; i++) o.gifts.push(addPiece(M.gift()));
+    return o;
+  })() : null;
+  const GIFT_LIN = GIFT_COLORS.map((h) => new T.Color(h));
+
   const moverGeo = own(moverB.build());
   moverGeo.getAttribute('position').setUsage(T.DynamicDrawUsage);
   moverGeo.getAttribute('normal').setUsage(T.DynamicDrawUsage);
+  moverGeo.getAttribute('color').setUsage(T.DynamicDrawUsage);
   moverGeo.boundingSphere = new T.Sphere(new T.Vector3(), R_GLASS);
   const movers = new T.Mesh(moverGeo, matLambert);
   movers.frustumCulled = false;
@@ -648,6 +738,8 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   world.add(movers);
   const moverPos = moverGeo.getAttribute('position');
   const moverNor = moverGeo.getAttribute('normal');
+  const moverCol = moverGeo.getAttribute('color');
+  const giftBase = santa && santa.gifts.length ? moverCol.array.slice(santa.gifts[0].at * 3, (santa.gifts[0].at + santa.gifts[0].n) * 3) : null;
 
   // 元の形を行列 m で置く（法線は m の 3×3 で回して長さ 1 に。大きさが一様なので正しい向き）
   function writePiece(pc, m) {
@@ -701,32 +793,36 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   const ringShown = new Float32Array(ringList.length).fill(-1);
 
   // 書き込み用の円（毎コマ。at は頂点の始まり）
+  const decalN = new T.Vector3(0, 1, 0);   // 書いている円の法線（地面の法線。円ごとに 1 つ）
   function writeVert(at, p, c) {
     dPos.array[at * 3] = p.x; dPos.array[at * 3 + 1] = p.y; dPos.array[at * 3 + 2] = p.z;
-    const l = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
-    dNor.array[at * 3] = p.x / l; dNor.array[at * 3 + 1] = p.y / l; dNor.array[at * 3 + 2] = p.z / l;
+    dNor.array[at * 3] = decalN.x; dNor.array[at * 3 + 1] = decalN.y; dNor.array[at * 3 + 2] = decalN.z;
     dCol.array[at * 3] = c.r; dCol.array[at * 3 + 1] = c.g; dCol.array[at * 3 + 2] = c.b;
   }
   const cCenter = new T.Color(), cEdge = new T.Color(), cMark = new T.Color();
   const MARK_C = new T.Color(1.0, 0.86, 0.35).multiplyScalar(1.6);
-  const capQ = new T.Vector3();
+  const capQ = new T.Vector3(), capR = new T.Vector3(), capS = new T.Vector3();
   const markRadii = new Float64Array(3);
+  // 地面（山の斜面）にそう円。ふちの点は 1 回だけ出して使い回す（seg ＋ 1 回の高さ）
+  const discRim = [];
   function writeDisc(at, nx, ny, nz, rad, lift, seg, cc, ce) {
+    groundNormal(nx, ny, nz, decalN);
     const n = tangents(nx, ny, nz);
-    const rr = R_P + lift, ang = rad / R_P;
-    capC.copy(n).multiplyScalar(rr);
+    const ang = rad / R_P;
+    while (discRim.length < seg) discRim.push(new T.Vector3());
+    for (let s = 0; s < seg; s++) discRim[s].copy(onGround(capPoint(n, ang, (s / seg) * Math.PI * 2, 1), lift));
+    onGround(capC.copy(n), lift);
     let v = at;
     for (let s = 0; s < seg; s++) {
-      const a0 = (s / seg) * Math.PI * 2, a1 = ((s + 1) / seg) * Math.PI * 2;
       writeVert(v++, capC, cc);
-      writeVert(v++, capPoint(n, ang, a0, rr), ce);
-      writeVert(v++, capPoint(n, ang, a1, rr), ce);
+      writeVert(v++, discRim[s], ce);
+      writeVert(v++, discRim[(s + 1) % seg], ce);
     }
   }
   // 目印の輪：内のふち（地面の色）→ 真ん中（目印の色）→ 外のふち（地面の色）
   function writeMark(nx, ny, nz, r0, r1, r2, lift, cm, cg) {
+    groundNormal(nx, ny, nz, decalN);
     const n = tangents(nx, ny, nz);
-    const rr = R_P + lift;
     let v = MK_AT;
     const radii = markRadii;
     radii[0] = r0; radii[1] = r1; radii[2] = r2;
@@ -735,13 +831,16 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       const ca = band === 0 ? cg : cm, cb = band === 0 ? cm : cg;
       for (let s = 0; s < MK_SEG; s++) {
         const a0 = (s / MK_SEG) * Math.PI * 2, a1 = ((s + 1) / MK_SEG) * Math.PI * 2;
-        capPoint(n, ia, a0, rr); capQ.copy(capP);
+        capQ.copy(onGround(capPoint(n, ia, a0, 1), lift));     // 地面（山の斜面）にそわせる
+        capR.copy(onGround(capPoint(n, ib, a0, 1), lift));
+        capS.copy(onGround(capPoint(n, ib, a1, 1), lift));
+        onGround(capPoint(n, ia, a1, 1), lift);
         writeVert(v++, capQ, ca);
-        writeVert(v++, capPoint(n, ib, a0, rr), cb);
-        writeVert(v++, capPoint(n, ib, a1, rr), cb);
+        writeVert(v++, capR, cb);
+        writeVert(v++, capS, cb);
         writeVert(v++, capQ, ca);
-        writeVert(v++, capPoint(n, ib, a1, rr), cb);
-        writeVert(v++, capPoint(n, ia, a1, rr), ca);
+        writeVert(v++, capS, cb);
+        writeVert(v++, capP, ca);
       }
     }
   }
@@ -814,12 +913,13 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   let markWas = false;
   let tNow = 0;
   let chunksVisible = 0;
+  let camDip = 0.8;
   const markP = new T.Vector3();
   const camOut = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, ux: 0, uy: 1, uz: 0 };
-  const camUc = new T.Vector3(), camFh = new T.Vector3(), camLh = new T.Vector3(), camUpV = new T.Vector3();
+  const camUc = new T.Vector3(), camUpV = new T.Vector3();
   const moonDir = skyU.uMoon.value;
   const wobAxis = new T.Vector3();
-  const projOut = { x: 0, y: 0 };
+  const projOut = { x: 0, y: 0, z: 0, front: true };
   const invWorld = new T.Matrix4();
   const ray = new T.Ray();
   const ndc = new T.Vector3();
@@ -876,15 +976,6 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       }
     }
     if (dirty && glow.instanceColor) glow.instanceColor.needsUpdate = true;
-    for (let i = 0; i < starList.length; i++) {
-      const g = starList[i];
-      const k = Math.round(lightShown[g.si] * 32) / 32;
-      if (k === g.shown) continue;
-      g.shown = k;
-      tmpC.copy(g.off).lerp(g.on, k);
-      starMesh.setColorAt(i, tmpC);
-      starMesh.instanceColor.needsUpdate = true;
-    }
     // 光の輪（中心の頂点の色。消えている輪は 1 点につぶす）
     let pdirty = false, cdirty = false;
     for (let r = 0; r < ringList.length; r++) {
@@ -941,7 +1032,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       writePiece(f.pc, mtx);
     }
     // 丸い影：足もとの星の表面。高いほど小さく・うすく
-    const alt = Math.max(0, num(k.alt, 0.8));
+    const alt = Math.max(0, num(k.alt, 0.8) - hAt(ux, uy, uz));   // 足もとの地面からの高さ
     const s = Math.max(0.4, 1 - alt * 0.4);
     groundColorAt(ux, uy, uz, cEdge);
     cCenter.copy(cEdge).multiplyScalar(0.55 + 0.25 * (1 - s));
@@ -1030,6 +1121,84 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     moverNor.needsUpdate = true;
   }
 
+  // サンタ：logic の santa(state) の そりの場所・前・上と、サンタ（人）の場所・大きさ。箱は state.santa.gifts をそのまま読む
+  const santaM = new T.Matrix4();
+  const noseP = new T.Vector3();
+  const noseM = new T.Matrix4();
+  let giftsShown = 0;
+  function hideSanta() {
+    writePiece(santa.sleigh, ZERO_M);
+    writePiece(santa.man, ZERO_M);
+    for (const d of santa.deer) writePiece(d, ZERO_M);
+    for (const g of santa.gifts) writePiece(g, ZERO_M);
+    glow.setMatrixAt(NOSE_I, ZERO_M);
+    glow.instanceMatrix.needsUpdate = true;
+    giftsShown = 0;
+  }
+  function updateSanta(state) {
+    if (!santa) return;
+    const o = santa.out;
+    let on = false;
+    if (typeof L.santa === 'function' && state.santa) {
+      const r = L.santa(state, o);
+      on = !!(r && r.on) && Number.isFinite(o.x + o.y + o.z + o.fx + o.fy + o.fz + o.ux + o.uy + o.uz);
+    }
+    if (!on) {
+      if (santa.shown) { hideSanta(); santa.shown = 0; }
+      return;
+    }
+    santa.shown = 1;
+    basis(santaM, o.ux, o.uy, o.uz, o.fx, o.fy, o.fz, santa.k, 0);
+    santaM.setPosition(o.x, o.y, o.z);
+    writePiece(santa.sleigh, santaM);
+    const flying = o.st === 'fly';
+    for (let j = 0; j < 6; j++) {
+      const at = santa.deerAt[j];
+      const bob = flying ? DEER_BOB * Math.sin(tNow * 5.5 + j * 1.1) : 0;
+      mtx.copy(santaM).multiply(mtx2.makeTranslation(at.x, at.y + bob, at.z));
+      writePiece(santa.deer[j], mtx);
+      if (j === 4) noseP.copy(santa.nose).setY(santa.nose.y + bob).applyMatrix4(santaM);
+    }
+    // 赤い鼻：灯りの InstancedMesh（MeshBasic＝色そのまま）の 1 つを鼻の位置へ。光は足さない
+    noseM.makeScale(NOSE_R, NOSE_R, NOSE_R).setPosition(noseP);
+    glow.setMatrixAt(NOSE_I, noseM);
+    glow.instanceMatrix.needsUpdate = true;
+    // サンタ（人）：大きさ ms（0 で消える＝煙突の中）
+    const ms = Math.max(0, Math.min(1, num(o.ms, 0)));
+    if (ms > 0 && Number.isFinite(o.mx + o.my + o.mz)) {
+      basis(mtx, o.mx, o.my, o.mz, o.fx, o.fy, o.fz, santa.k * ms, 0);
+      mtx.setPosition(o.mx, o.my, o.mz);
+      writePiece(santa.man, mtx);
+    } else writePiece(santa.man, ZERO_M);
+    // プレゼント：gifts の先頭 n 個（家の前の地面の上。色は c）
+    const gs = state.santa.gifts;
+    const n = gs && Number.isFinite(gs.n) ? Math.max(0, Math.min(santa.gifts.length, gs.n | 0)) : 0;
+    let cnt = 0, cdirty = false;
+    for (let i = 0; i < santa.gifts.length; i++) {
+      const pc = santa.gifts[i];
+      const gx = i < n && gs.x ? gs.x[i] : NaN, gy = i < n && gs.y ? gs.y[i] : NaN, gz = i < n && gs.z ? gs.z[i] : NaN;
+      if (!Number.isFinite(gx + gy + gz) || gx * gx + gy * gy + gz * gz < 1) { writePiece(pc, ZERO_M); continue; }
+      const hk = gs.k ? gs.k[i] : -1;
+      const hi = hk >= 0 && hk < SCENE.length ? SCENE[hk] : null;
+      basis(mtx, gx, gy, gz, hi ? num(hi.fx, 1) : 1, hi ? num(hi.fy, 0) : 0, hi ? num(hi.fz, 0) : 0, 1, 0);
+      mtx.setPosition(gx, gy, gz).multiply(mtx2.makeRotationY(i * 0.7));
+      writePiece(pc, mtx);
+      cnt++;
+      const c = gs.c ? ((gs.c[i] % 4) + 4) % 4 : i % 4;
+      if (c !== santa.giftC[i] && giftBase) {
+        santa.giftC[i] = c;
+        const col = GIFT_LIN[c], arr = moverCol.array;
+        for (let v = 0; v < pc.n; v++) {
+          const o3 = (pc.at + v) * 3, b3 = v * 3;
+          arr[o3] = giftBase[b3] * col.r; arr[o3 + 1] = giftBase[b3 + 1] * col.g; arr[o3 + 2] = giftBase[b3 + 2] * col.b;
+        }
+        cdirty = true;
+      }
+    }
+    if (cdirty) moverCol.needsUpdate = true;
+    giftsShown = cnt;
+  }
+
   function updateSnow(state) {
     const sn = state.snow;
     if (!sn || !(sn.pos instanceof Float32Array)) { snow.visible = false; return; }
@@ -1050,52 +1219,71 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     camera.lookAt(c.tx, c.ty, c.tz);
     camera.updateMatrixWorld();
     fitFov();
-    // カメラの場所の上 Ûc・水平の前 Fh・左 Lh（月の向き・地平線の高さ）
+    // カメラの場所の上 Ûc（地平線の高さ・区画・半球の光）
     const dist = camera.position.length() || 1;
     camUc.copy(camera.position).divideScalar(dist);
-    camFh.set(c.tx - c.x, c.ty - c.y, c.tz - c.z);
-    camFh.addScaledVector(camUc, -camFh.dot(camUc));
-    if (camFh.lengthSq() < 1e-12) camFh.set(num(c.ux, 0), num(c.uy, 1), num(c.uz, 0)).addScaledVector(camUc, -camUc.dot(camFh));
-    camFh.normalize();
-    camLh.crossVectors(camUc, camFh);
     const dip = Math.acos(Math.min(1, R_P / Math.max(R_P, dist)));
     horizonU.uUp.value.copy(camUc);
     horizonU.uDip.value = dip;
-    const h = MOON_H - dip;
-    moonDir.copy(camFh).multiplyScalar(Math.cos(MOON_AZ)).addScaledVector(camLh, Math.sin(MOON_AZ))
-      .multiplyScalar(Math.cos(h)).addScaledVector(camUc, Math.sin(h)).normalize();
-    moon.position.copy(camera.position).addScaledVector(moonDir, 20);
+    camDip = dip;
+    // 月：世界の 1 点 M（logic の moon）。空の uMoon ＝ M − カメラの向き・月の光は M から星の中心へ（決定 #82）
+    moonOf(state, moonW);
+    moonDir.copy(moonW).sub(camera.position).normalize();
+    moon.position.copy(moonW);
+    const mh = moonW.lengthSq() > 0 ? moonW.dot(camUc) / moonW.length() : 0;
+    hemi.intensity = HEMI_I + HEMI_ADD * (1 - smoothS((mh + 0.1) / 0.35));   // 月が地平線の下ほど半球の光を強く
     camUpV.setFromMatrixColumn(camera.matrixWorld, 1);
     hemi.position.copy(camUpV);
     snowU.uCam.value.copy(camera.position);
     if (!calm) skyU.uT.value = tNow;
-    updateChunks(dist, dip);
+  }
+
+  // 月の世界の位置（logic の moon。§3.12）。読めないコマは前の位置のまま
+  const moonW = new T.Vector3(0, 26, 0);
+  const moonOut = { x: 0, y: 0, z: 0 };
+  function moonOf(state, out) {
+    const m = typeof L.moon === 'function' ? L.moon(state, moonOut) : null;
+    if (m && Number.isFinite(m.x + m.y + m.z)) out.set(m.x, m.y, m.z);
+    return out;
   }
 
   // 区画 d の灯り・木の星を出す／隠す（InstancedMesh 1 つのまま。隠すときは大きさ 0 の行列）
   const ZERO_M = new T.Matrix4().makeScale(0, 0, 0);
   function showGlows(d, vis) {
-    let a = false, b = false;
+    let a = false;
     for (let i = 0; i < glowList.length; i++) {
       if (itemCi[glowList[i].si] !== d) continue;
       glow.setMatrixAt(i, vis ? glowList[i].m : ZERO_M); a = true;
     }
-    for (let i = 0; i < starList.length; i++) {
-      if (itemCi[starList[i].si] !== d) continue;
-      starMesh.setMatrixAt(i, vis ? starList[i].m : ZERO_M); b = true;
-    }
     if (a) glow.instanceMatrix.needsUpdate = true;
-    if (b) starMesh.instanceMatrix.needsUpdate = true;
   }
 
-  // 地平線の向こう（カメラの足もとの向きから 地平線の角＋CHUNK_PAD より外）の区画は描かない
-  function updateChunks(dist, dip) {
-    const lim = Math.cos(Math.min(Math.PI, dip + CHUNK_PAD));
+  // 地平線の向こう（カメラの足もとの向きから 地平線の角＋CHUNK_PAD より外）の区画と、視錐台の外の区画は描かない
+  // （visible にする区画の数 ＝ 区画を描く回数。描く回数 ＝ 8 ＋ chunksVisible ≦ 16）
+  const frustum = new T.Frustum();
+  const projScreen = new T.Matrix4();
+  const chSphere = new T.Sphere();
+  const chunkDot = new Float64Array(12), chunkSort = new Float64Array(12);
+  function updateChunks() {
+    const lim = Math.cos(Math.min(Math.PI, camDip + CHUNK_PAD));
     const u = camUc;
-    let n = 0;
+    world.updateMatrixWorld();
+    projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(projScreen);
+    // ① 地平線＋PAD の中で視錐台に入る区画を、カメラの足もとに近い順に CHUNK_MAX まで（描く回数 16 以下を必ず守る）
+    let cand = 0;
+    chunkDot.fill(-9);
     for (let i = 0; i < chunks.length; i++) {
       const c = chunkC[i];
-      const vis = c[0] * u.x + c[1] * u.y + c[2] * u.z >= lim;
+      const dd = c[0] * u.x + c[1] * u.y + c[2] * u.z;
+      chunkDot[i] = dd >= lim && frustum.intersectsSphere(chSphere.copy(chunks[i].geometry.boundingSphere).applyMatrix4(world.matrixWorld)) ? dd : -9;
+      if (chunkDot[i] > -9) cand++;
+    }
+    let cut = -9;   // 多すぎるときは、遠い方から外す（CHUNK_MAX 番目の内積より小さい物）
+    if (cand > CHUNK_MAX) { chunkSort.set(chunkDot); chunkSort.sort(); cut = chunkSort[chunkSort.length - CHUNK_MAX]; }
+    let n = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const vis = chunkDot[i] > -9 && chunkDot[i] >= cut && n < CHUNK_MAX;
       chunks[i].visible = vis;
       const d = chunkDir[i], on = vis ? 1 : 0;
       if (chunkOn[d] !== on) { chunkOn[d] = on; showGlows(d, vis); }
@@ -1145,10 +1333,12 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     }
     updateCamera(state);
     updateWobble(state);
+    updateChunks();
     updatePenguin(state, dt);
     updateLights(state, dt);
     updateMark(state, dt);
     updateMovers(state, dt);
+    updateSanta(state);
     updateSnow(state);
     const t0 = performance.now();
     renderer.render(scene, camera);
@@ -1171,8 +1361,8 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     ray.applyMatrix4(invWorld);
     const o = ray.origin, d = ray.direction;
     if (typeof L.raySphere !== 'function') return null;
-    const tg = L.raySphere(o.x, o.y, o.z, d.x, d.y, d.z, R_P + 0.02);
-    // 物（家・教会・木など）の球：中心 n·(R_P + h/2)・半径 max(r, h/2)。地面より手前で当たったら その物の足もと
+    const tg = L.rayGround(o.x, o.y, o.z, d.x, d.y, d.z);   // 地面（山の斜面も。決定 #68）
+    // 物（家・教会・木など）の球：中心 n·(R_P + g + h/2)・半径 max(r, h/2)。地面より手前で当たったら その物の足もと
     let best = tg >= 0 ? tg : Infinity, bk = -1;
     for (let k = 0; k < SCENE.length; k++) {
       if (!chunkOn[itemCi[k]]) continue;   // 隠れている区画の物は当たらない（見えない家へ向かわない）
@@ -1180,7 +1370,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       const h = num(it.h, 0), rr = Math.max(num(it.r, 0), h / 2);
       if (!(rr > 0)) continue;
       const nx = num(it.nx, 0), ny = num(it.ny, 0), nz = num(it.nz, 0);
-      const cr = R_P + h / 2;
+      const cr = R_P + Math.max(0, num(it.g, 0)) + h / 2;
       const t = L.raySphere(o.x - nx * cr, o.y - ny * cr, o.z - nz * cr, d.x, d.y, d.z, rr);
       if (t >= 0 && t < best) { best = t; bk = k; }
     }
@@ -1201,8 +1391,13 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   function project(x, y, z) {
     world.updateMatrixWorld();
     camera.updateMatrixWorld();
-    tmpW.set(num(x, 0), num(y, 0), num(z, 0)).applyMatrix4(world.matrixWorld).project(camera);
-    projOut.x = tmpW.x; projOut.y = tmpW.y;
+    tmpW.set(num(x, 0), num(y, 0), num(z, 0)).applyMatrix4(world.matrixWorld);
+    // カメラの前か（見る向きとの内積が正）。後ろの点の NDC は裏返るので、画面の中かどうかは front と合わせて見る
+    tmpV.copy(tmpW).sub(camera.position);
+    camUpV.setFromMatrixColumn(camera.matrixWorld, 2);   // カメラの +z（見る向きの逆）
+    projOut.front = tmpV.dot(camUpV) < 0;
+    tmpW.project(camera);
+    projOut.x = tmpW.x; projOut.y = tmpW.y; projOut.z = tmpW.z;
     return projOut;
   }
 
@@ -1230,6 +1425,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       chunksVisible,
       glows: glowList.length,
       movers: people.length,
+      gifts: giftsShown,
     };
   }
 
@@ -1255,7 +1451,6 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     if (snowGeo) snowGeo.dispose();
     for (const d of disposables) { try { d.dispose(); } catch (e) { /* 続ける */ } }
     glow.dispose();
-    if (starMesh) starMesh.dispose();
     renderer.dispose();
   }
 
@@ -1294,7 +1489,23 @@ uniform vec3 uSnowC;
 uniform vec3 uStreetC;
 uniform vec3 uPlazaC;
 uniform vec3 uPondC;
-vec3 groundCol(vec3 p) {
+uniform vec3 uRockC;
+uniform float uRP;
+uniform float uSnowLine;
+varying vec3 vObjN;
+float hash13(vec3 p3) {
+  p3 = fract(p3 * 0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+vec3 groundCol(vec3 q, vec3 qn) {
+  vec3 p = normalize(q);
   float ds = 10.0;
   for (int i = 0; i < 3; i++) {
     if (dot(uSt[i], uSt[i]) > 0.5) ds = min(ds, asin(clamp(abs(dot(p, uSt[i])), 0.0, 1.0)));
@@ -1308,6 +1519,22 @@ vec3 groundCol(vec3 p) {
   vec3 c = mix(uSnowC, uStreetC, 1.0 - smoothstep(uW - as, uW + as, ds));
   c = mix(c, uPlazaC, 1.0 - smoothstep(uPR - ap, uPR + ap, dp));
   if (uPond.w > 0.0) c = mix(c, uPondC, 1.0 - smoothstep(uPond.w - aq, uPond.w + aq, dq));
+  // 山（第 4 版・PM 決定）：岩は輪でなく「ノイズのすじ」。坂の急な所（k < 0.8）に、落ちる向き（下り坂の向き g）に
+  // 沿った不規則な縦すじで出す。g が同じ線（谷・尾根の筋）では模様が同じ → 縦に伸びる。雪線より上は白のまま
+  float hh = length(q) - uRP;
+  if (hh > 0.02) {
+    vec3 n = normalize(qn);
+    float k = dot(n, p);
+    float steep = 1.0 - smoothstep(0.72, 0.82, k);
+    if (steep > 0.0) {
+      vec3 g = normalize(n - p * k);
+      float s = vnoise(g * 9.0 + p * 6.0) * 0.7 + vnoise(g * 17.0 + p * 14.0) * 0.3;
+      float streak = smoothstep(0.58, 0.68, s);
+      float rock = steep * streak * (1.0 - smoothstep(uSnowLine - 0.12, uSnowLine - 0.02, hh))
+                 * smoothstep(0.04, 0.12, hh);
+      c = mix(c, uRockC, rock * 0.9);
+    }
+  }
   return c;
 }
 `;
@@ -1338,16 +1565,27 @@ void main() {
   float e = asin(clamp(dot(d, uUp), -1.0, 1.0)) + uDip;   // 地平線からの高さ（rad）
   // 夜空：地平線の近くは少し明るい紺 → 上は こい紺
   vec3 col = mix(C_HOR, C_TOP, smoothstep(0.0, 0.75, e));
-  // オーロラ（地平線から ${(10).toFixed(0)}〜${(30).toFixed(0)}°）：世界の向きの波 3 つ。空の色に足す
-  float h = (e - ${AURORA_LO.toFixed(5)}) / ${(AURORA_HI - AURORA_LO).toFixed(5)};
-  if (h > -0.05 && h < 1.05) {
-    float band = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.65, 1.0, h));
-    float w = sin(dot(d, vec3(4.1, 1.3, -2.2)) + 0.03 * uT) * sin(dot(d, vec3(-1.2, 2.3, 5.1)))
-            + 0.8 * sin(dot(d, vec3(-3.3, 2.0, 3.6)) + 0.03 * uT) * sin(dot(d, vec3(2.6, -4.4, 0.9)))
-            + 0.6 * sin(dot(d, vec3(1.7, -2.9, -4.0)) + 0.03 * uT) * sin(dot(d, vec3(-5.0, -0.8, 2.1)));
-    float a = band * (0.3 + 0.7 * smoothstep(-0.3, 1.2, w));
-    a *= 0.75 + 0.25 * sin(dot(d, vec3(23.0, 9.0, -17.0)));   // 縦の すじ
-    col += mix(C_AUR, C_AUR2, smoothstep(0.55, 0.95, h)) * a * 0.42;
+  // オーロラ（第 4 版：世界に固定。決定 #80）：原点中心・半径 ${AURORA_SHELL} の殻とカメラからの光線の交点 X。
+  // X と北極 AURORA_N の角が ${(AURORA_B0 / DEG).toFixed(0)}〜${(AURORA_B1 / DEG).toFixed(0)}° の輪に、世界の向き X の波 3 つ。空の色に足す（不透明のまま）
+  {
+    float b = dot(cameraPosition, d);
+    float c = dot(cameraPosition, cameraPosition) - ${(AURORA_SHELL * AURORA_SHELL).toFixed(1)};
+    float disc = b * b - c;
+    if (disc > 0.0) {
+      vec3 X = normalize(cameraPosition + (-b + sqrt(disc)) * d);   // カメラは殻の中なので遠い方の根
+      float ang = acos(clamp(dot(X, vec3(${AURORA_N.map((v) => v.toFixed(6)).join(', ')})), -1.0, 1.0));
+      float h = (ang - ${AURORA_B0.toFixed(5)}) / ${(AURORA_B1 - AURORA_B0).toFixed(5)};
+      if (h > -0.05 && h < 1.05) {
+        float band = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.7, 1.0, h));
+        float w = sin(dot(X, vec3(4.1, 1.3, -2.2)) * 2.0 + 0.03 * uT) * sin(dot(X, vec3(-1.2, 2.3, 5.1)) * 2.0)
+                + 0.8 * sin(dot(X, vec3(-3.3, 2.0, 3.6)) * 2.0 + 0.03 * uT) * sin(dot(X, vec3(2.6, -4.4, 0.9)) * 2.0)
+                + 0.6 * sin(dot(X, vec3(1.7, -2.9, -4.0)) * 2.0 + 0.03 * uT) * sin(dot(X, vec3(-5.0, -0.8, 2.1)) * 2.0);
+        float a = band * (0.3 + 0.7 * smoothstep(-0.3, 1.2, w));
+        a *= 0.75 + 0.25 * sin(dot(X, vec3(23.0, 9.0, -17.0)) * 2.0);   // 縦の すじ
+        a *= smoothstep(-0.02, 0.06, e);                                // 地平線の下（空の雪山の裏）には出さない
+        col += mix(C_AUR, C_AUR2, smoothstep(0.6, 0.95, h)) * a * 0.45;   // 北極から遠いふちだけ うすい紫
+      }
+    }
   }
   // 三日月：光る円 − 少しずらした円。まわりに うすい光
   float cm = dot(d, uMoon);

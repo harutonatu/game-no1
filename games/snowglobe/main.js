@@ -292,10 +292,36 @@
       D.command("snow", (a) => { if (typeof L.setSnowCount !== "function") throw new Error("setSnowCount が logic にない"); L.setSnowCount(state, Math.min(3000, Math.max(0, Number(a && a.n) | 0))); return { n: state.snow.n }; }, { desc: "雪の数（測るためだけ。上限 3000）", args: "{ n }" });
       D.command("goto", (a) => {
         if (typeof L.placeChick !== "function") throw new Error("placeChick が logic にない");
-        const ok = L.placeChick(state, Number(a && a.x), Number(a && a.y), Number(a && a.z));
+        let x = Number(a && a.x), y = Number(a && a.y), z = Number(a && a.z);
+        if (a && (a.peak !== undefined || a.hut !== undefined)) {
+          // 第 4 版：peak 0〜11（WORLD.peaks[p].n）・hut 0〜9（SCENE の id "hut<i>" の n）。範囲の外・数でないは何もせず false
+          let n = null;
+          if (a.peak !== undefined) {
+            const p = Number(a.peak), pk = L.WORLD && L.WORLD.peaks;
+            if (Number.isInteger(p) && pk && p >= 0 && p < pk.length) n = pk[p].n;
+          } else {
+            const h = Number(a.hut), it = Number.isInteger(h) && h >= 0 && h <= 9 && L.SCENE ? L.SCENE.find((o) => o && o.id === "hut" + h) : null;
+            if (it) n = it.n;
+          }
+          if (!n) { const c0 = state.chick; return { ok: false, x: c0.x, y: c0.y, z: c0.z }; }
+          x = n.x !== undefined ? n.x : n[0]; y = n.y !== undefined ? n.y : n[1]; z = n.z !== undefined ? n.z : n[2];
+        }
+        const ok = L.placeChick(state, x, y, z);
         const c = state.chick;
         return { ok: !!ok, x: c.x, y: c.y, z: c.z };
-      }, { desc: "ペンギンを その向きの上空へ置く", args: "{ x, y, z }" });
+      }, { desc: "ペンギンを その向きの上空へ置く", args: "{ x, y, z } か { peak: 0〜11 } か { hut: 0〜9 }" });
+      D.command("tour", () => {
+        const t = state.tour;
+        if (!t) throw new Error("tour が state にない（logic が第 4 版でない）");
+        return { lap: t.lap, i: t.i, n: t.n, way: Array.prototype.slice.call(t.way || [], 0, t.n) };
+      }, { desc: "今の旅（lap・i・n・way）", args: "なし" });
+      D.command("santa", () => {
+        if (typeof L.santa !== "function") throw new Error("santa が logic にない");
+        const r = L.santa(state), o = {};
+        Object.keys(r).forEach((k) => { o[k] = r[k]; });
+        o.gifts = state.santa ? state.santa.gifts : 0;
+        return o;
+      }, { desc: "サンタの今（on・st・位置…）と gifts", args: "なし" });
       D.command("tap", (a) => { setTap(Number(a && a.x) || 0, Number(a && a.y) || 0, Number(a && a.z) || 0); return { ok: true }; }, { desc: "星の その向きの点をタップしたことにする（次のコマで行く）", args: "{ x, y, z }" });
       D.command("cam", (a) => {
         const bk = Number(a && a.back), up = Number(a && a.up), pt = Number(a && a.pitch), cm = state.cam;
@@ -329,9 +355,17 @@
     const fl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; dx /= fl; dy /= fl; dz /= fl;
     const th = Math.acos(Math.min(1, R / pl)), ct = Math.cos(th), st = Math.sin(th);
     const P = (x, y, z) => { const q = renderer.project(x, y, z); return { x: q.x, y: q.y }; };
+    const pt = (fn) => {
+      if (typeof L[fn] !== "function") return null;
+      const w = L[fn](state), q = renderer.project(w.x, w.y, w.z), on = isFinite(q.x) && isFinite(q.y) && Math.abs(q.x) <= 1 && Math.abs(q.y) <= 1 && (q.front === undefined || !!q.front);
+      return { x: q.x, y: q.y, on: on, w: w };
+    };
+    const mo = pt("moon"), sa = pt("santa");
     return {
       chick: P(c.x + c.ux * h, c.y + c.uy * h, c.z + c.uz * h),
-      horizon: P(R * (ct * ux + st * dx), R * (ct * uy + st * dy), R * (ct * uz + st * dz))
+      horizon: P(R * (ct * ux + st * dx), R * (ct * uy + st * dy), R * (ct * uz + st * dz)),
+      moon: mo ? { x: mo.x, y: mo.y, on: mo.on } : { x: 0, y: 0, on: false },
+      santa: sa ? { x: sa.x, y: sa.y, on: sa.on && !!(sa.w && sa.w.on) } : { x: 0, y: 0, on: false }
     };
   }
 

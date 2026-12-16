@@ -213,7 +213,7 @@
     // ぼくのまち：しさくちゅう（試作）の札つき（tag）。ベストは最大人口（machi.best。machiBest で「N にん」）
     { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true },
     // ペンギンの スノードーム：3D。ベストは無い（noBest。カードに Best の行を出さない）。しさくちゅう の札つき（12/23 に外す）
-    { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" }
+    { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちと やまを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" }
   ];
 
   // ===== 小さな絵（Canvas で描く。画像ファイルは使わない） =====
@@ -785,6 +785,7 @@
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();                          // ガラスの球
       ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
       ctx.strokeStyle = "rgba(90,230,160,0.75)"; ctx.lineWidth = Math.max(2, u * 0.035); ctx.beginPath(); ctx.arc(cx - R * 0.1, cy + R * 0.6, R * 0.95, Math.PI * 1.15, Math.PI * 1.55); ctx.stroke();   // オーロラ
+      ctx.fillStyle = "#c9d4f0"; ctx.beginPath(); ctx.moveTo(cx - R, cy + R * 0.5); ctx.lineTo(cx - R * 0.55, cy + R * 0.1); ctx.lineTo(cx - R * 0.3, cy + R * 0.32); ctx.lineTo(cx + R * 0.1, cy - R * 0.05); ctx.lineTo(cx + R * 0.5, cy + R * 0.3); ctx.lineTo(cx + R, cy + R * 0.5); ctx.closePath(); ctx.fill();   // 山の稜線
       ctx.fillStyle = "#f4f6ff"; ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2); ctx.fill();                  // 雪の星（上の方だけ見える）
       const top = py - pr;
       ctx.fillStyle = "#3a4a7a";

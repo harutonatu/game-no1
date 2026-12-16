@@ -1,5 +1,5 @@
 // models.js（ペンギンの スノードーム）部品の形。外部のモデルは使わず、球・円錐・箱・円柱の組み立て。
-// 約束：docs/snowglobe-contract.md §4.4（第 3 版）。BufferGeometry は position・normal・color の 3 つだけ・index なし。
+// 約束：docs/snowglobe-contract.md §4.4（第 4 版）。BufferGeometry は position・normal・color の 3 つだけ・index なし。
 // 向き：前＝+z、y が上。単位は logic.js の SCENE（§3.5）と同じ u。
 // 物の原点は足もと（y=0）。planet() だけは星の中心が原点。
 import * as THREE from "./vendor/three.module.min.js";
@@ -87,7 +87,7 @@ function prism(w, h, len, color, pos) {
 // ---------------------------------------------------------------- ペンギン（泳ぐ姿勢）
 // 原点＝お腹のいちばん下・前＝+z・背＝+y・左＝+x。ひれ 2 枚は別の形（付け根が原点。flipL は +x・flipR は −x へ伸びる）。
 export function penguin() {
-  const BK = 0x34466e, EY = 0x1d2330, WH = 0xf4f6fb, OR = 0xf39a2b, GR = 0x5a6070;
+  const BK = 0x34405c, EY = 0x1d2330, WH = 0xf4f6fb, OR = 0xf39a2b, GR = 0x5a6070;
   const recolor = (g, fn) => {
     const p = g.attributes.position, c = g.attributes.color;
     for (let v = 0; v < p.count; v++) {
@@ -170,8 +170,10 @@ export function house(i) {
       parts.push(part(pl, C.snow, { pos: [0, h + cy, cz], rot: [sg > 0 ? -(Math.PI / 2 - ang) : -(Math.PI / 2 + ang), 0, 0] }));
     }
   }
-  parts.push(part(box(0.09, 0.2, 0.09), C.stone, { pos: [H.chim, h + rh * 0.62, -0.06] }));
-  parts.push(part(box(0.1, 0.025, 0.1), C.snow, { pos: [H.chim, h + rh * 0.62 + 0.11, -0.06] }));
+  // 煙突（第 4 版）：箱 0.11×0.26×0.11・てっぺん ＝ 棟より 0.06 上・雪の板 0.12×0.025×0.12。煙は作らない。
+  const CZ = -0.08, ctopBox = h + rh + 0.06;
+  parts.push(part(box(0.11, 0.26, 0.11), C.stone, { pos: [H.chim, ctopBox - 0.13, CZ] }));
+  parts.push(part(box(0.12, 0.025, 0.12), C.snow, { pos: [H.chim, ctopBox + 0.0125, CZ] }));
   parts.push(part(box(0.11, 0.22, 0.02), C.woodD, { pos: [0, 0.11, d / 2 + 0.005] }));
   const wx = w * 0.3, wy = h * 0.58, ws = 0.1;
   const windows = [];
@@ -186,8 +188,80 @@ export function house(i) {
   const K = 0.8;
   const g = scaled(merge(parts), K);
   g.userData.windows = windows.map((q) => Object.assign(sc3(q, K), q.side ? { side: true } : {}));
-  g.userData.height = (h + rh) * K;
+  g.userData.height = (ctopBox + 0.025) * K; // 煙突の雪の板のてっぺんまで
+  g.userData.ridge = { y: (h + rh) * K };
+  g.userData.chimney = { x: H.chim * K, y: (ctopBox + 0.025) * K, z: CZ * K };
   return g;
+}
+
+// 山の家：家の形の 0.8 倍（約束 HUT_SCALE）。userData（窓・高さ・棟・煙突）も 0.8 倍。
+export const HUT_SCALE = 0.8;
+export function hut(i) {
+  const g = house(i), u = g.userData, k = HUT_SCALE;
+  g.scale(k, k, k);
+  g.userData = {
+    windows: u.windows.map((q) => Object.assign(sc3(q, k), q.side ? { side: true } : {})),
+    height: u.height * k,
+    ridge: { y: u.ridge.y * k },
+    chimney: sc3(u.chimney, k)
+  };
+  return g;
+}
+
+// ---------------------------------------------------------------- サンタ（約束 §4.4・第 4 版）
+// 底なしの箱（下の面を省く。見えないので三角形を 12 → 10）。
+function boxU(x, y, z) {
+  const g = new THREE.BoxGeometry(x, y, z).toNonIndexed();
+  const p = g.attributes.position, nr = g.attributes.normal;
+  const keep = [];
+  for (let t = 0; t < p.count / 3; t++) if (nr.getY(t * 3) > -0.5) keep.push(t);
+  const out = new THREE.BufferGeometry();
+  for (const name of ["position", "normal"]) {
+    const a = g.attributes[name].array, b = new Float32Array(keep.length * 9);
+    keep.forEach((t, j) => b.set(a.subarray(t * 9, t * 9 + 9), j * 9));
+    out.setAttribute(name, new THREE.BufferAttribute(b, 3));
+  }
+  return out;
+}
+const santaCol = { red: 0xb8322e, gold: 0xe0b040, skin: 0xf3cdb0, white: 0xffffff, antler: 0x6b4a32, nose: 0xff2a2a };
+
+// そり：原点＝底の真ん中・前＝+z。約 40 三角形。
+export function sleigh() {
+  const p = [];
+  p.push(part(boxU(0.12, 0.05, 0.15), santaCol.red, { pos: [0, 0.045, -0.01] }));
+  p.push(part(boxU(0.12, 0.07, 0.016), santaCol.red, { pos: [0, 0.06, 0.075] }));
+  for (const sx of [-1, 1]) p.push(part(boxU(0.012, 0.02, 0.2), santaCol.gold, { pos: [sx * 0.05, 0.01, 0.0] }));
+  return merge(p);
+}
+
+// サンタ（小さな人形）：原点＝足もと・高さ約 0.12。約 41 三角形。
+export function santaMan() {
+  return merge([
+    part(new THREE.ConeGeometry(0.03, 0.06, 6, 1, true), santaCol.red, { pos: [0, 0.03, 0] }),
+    part(sphere(0.02, 5, 3), santaCol.skin, { pos: [0, 0.075, 0] }),
+    part(boxU(0.02, 0.014, 0.01), santaCol.white, { pos: [0, 0.066, 0.016] }),
+    part(new THREE.ConeGeometry(0.022, 0.045, 5, 1, true), santaCol.red, { pos: [0, 0.105, 0] })
+  ]);
+}
+
+// トナカイ：原点＝足もと・前＝+z。約 19 三角形。lead が真なら鼻（頭の先）を赤 `#ff2a2a` に（頂点の色）。
+export function reindeer(lead) {
+  const head = part(new THREE.ConeGeometry(0.02, 0.04, 3, 1, true), santaCol.antler, { pos: [0, 0.075, 0.08], rot: [Math.PI / 2, 0, 0] });
+  if (lead) {
+    const p = head.attributes.position, c = head.attributes.color;
+    let zmax = -1e9;
+    for (let v = 0; v < p.count; v++) zmax = Math.max(zmax, p.getZ(v));
+    _c.setHex(santaCol.nose);
+    for (let v = 0; v < p.count; v++) if (p.getZ(v) > zmax - 1e-6) c.setXYZ(v, _c.r, _c.g, _c.b);
+  }
+  const p = [part(boxU(0.04, 0.05, 0.11), santaCol.antler, { pos: [0, 0.035, 0] }), head];
+  for (const sx of [-1, 1]) p.push(part(new THREE.ConeGeometry(0.006, 0.05, 3, 1, true), santaCol.antler, { pos: [sx * 0.012, 0.115, 0.065], rot: [0, 0, -sx * 0.4] }));
+  return merge(p);
+}
+
+// プレゼントの箱：小さい箱 1 つ（12 三角形）。色は白で作り、render が塗る。原点＝底の真ん中。
+export function gift() {
+  return part(box(0.05, 0.05, 0.05), santaCol.white, { pos: [0, 0.025, 0] });
 }
 
 // ---------------------------------------------------------------- 教会
@@ -351,12 +425,57 @@ export function planet(o) {
   const streets = o.streets || [], plazas = o.plazas || [];
   const width = o.width != null ? o.width : 0.07, plazaRad = o.plazaRad != null ? o.plazaRad : 0.2;
   const pond = o.pond || null;
-  let g = new THREE.IcosahedronGeometry(R, 14);
+  const height = typeof o.height === "function" ? o.height : null;
+  let g = new THREE.IcosahedronGeometry(R, 16);
   if (g.index) g = g.toNonIndexed();
   g.deleteAttribute("uv");
-  const pa = g.attributes.position.array;
-  const n = g.attributes.position.count;
-  const nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const pa0 = g.attributes.position.array;
+  // 頂点 ＝ { x, y, z（球の向きを決める点）, fix（中点だけ：元の 2 頂点を結ぶ線の上の位置）}
+  const verts = [];
+  const hOf = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return height ? height(x / l, y / l, z / l) : 0; };
+  const dispOf = (v) => {
+    if (v.fix) return v.fix;
+    const l = Math.hypot(v.x, v.y, v.z) || 1, r = R + hOf(v.x, v.y, v.z);
+    return [v.x / l * r, v.y / l * r, v.z / l * r];
+  };
+  if (height && o.refine) {
+    // 山の所（3 頂点のどれかで h > 0）の三角形の辺を全部「分ける辺」にする。分けない側の三角形も、
+    // 分ける辺をもつなら中点を頂点に足して 2〜3 つに分け、境目で頂点を共有する（T 字の割れ目なし）。
+    const key = (a, b) => { const f = (v) => v.x.toFixed(4) + "," + v.y.toFixed(4) + "," + v.z.toFixed(4); const A = f(a), B = f(b); return A < B ? A + "|" + B : B + "|" + A; };
+    const nt = pa0.length / 9, tris = [], split = new Set(), mids = new Map();
+    for (let t = 0; t < nt; t++) {
+      const V = [0, 1, 2].map((k) => ({ x: pa0[t * 9 + k * 3], y: pa0[t * 9 + k * 3 + 1], z: pa0[t * 9 + k * 3 + 2], fix: null }));
+      tris.push(V);
+      if (V.some((v) => hOf(v.x, v.y, v.z) > 0)) for (let k = 0; k < 3; k++) split.add(key(V[k], V[(k + 1) % 3]));
+    }
+    const mid = (a, b) => {
+      const k = key(a, b);
+      if (!split.has(k)) return null;
+      let m = mids.get(k);
+      if (!m) {
+        const da = dispOf(a), db = dispOf(b);
+        m = { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, fix: [(da[0] + db[0]) / 2, (da[1] + db[1]) / 2, (da[2] + db[2]) / 2] };
+        const l = Math.hypot(m.x, m.y, m.z) || 1; m.x *= R / l; m.y *= R / l; m.z *= R / l;
+        mids.set(k, m);
+      }
+      return m;
+    };
+    for (const V of tris) {
+      const M = [mid(V[0], V[1]), mid(V[1], V[2]), mid(V[2], V[0])];
+      const cnt = M.filter(Boolean).length;
+      if (cnt === 0) verts.push(V[0], V[1], V[2]);
+      else if (cnt === 3) verts.push(V[0], M[0], M[2], M[0], V[1], M[1], M[2], M[1], V[2], M[0], M[1], M[2]);
+      else {
+        for (let k = 0; k < 3; k++) {
+          const A = V[k], B = V[(k + 1) % 3], Cc = V[(k + 2) % 3], mAB = M[k], mBC = M[(k + 1) % 3], mCA = M[(k + 2) % 3];
+          if (cnt === 1 && mAB) { verts.push(A, mAB, Cc, mAB, B, Cc); break; }
+          if (cnt === 2 && mAB && mBC && !mCA) { verts.push(mAB, B, mBC, A, mAB, mBC, A, mBC, Cc); break; }
+        }
+      }
+    }
+  } else for (let i = 0; i < pa0.length; i += 3) verts.push({ x: pa0[i], y: pa0[i + 1], z: pa0[i + 2], fix: null });
+  const n = verts.length;
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3);
   const snow = new THREE.Color(C.snow), street = new THREE.Color(C.street), plaza = new THREE.Color(C.plaza), pondC = new THREE.Color(C.pond);
   const tmp = new THREE.Color();
   const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -364,11 +483,39 @@ export function planet(o) {
   const pl = plazas.map((s) => { const l = Math.hypot(s[0], s[1], s[2]) || 1; return [s[0] / l, s[1] / l, s[2] / l]; });
   let pn = null;
   if (pond && pond.n) { const l = Math.hypot(pond.n[0], pond.n[1], pond.n[2]) || 1; pn = [pond.n[0] / l, pond.n[1] / l, pond.n[2] / l]; }
+  // 表面の位置 P(d) ＝ (R + h(d))·d
+  const surf = (x, y, z, out) => {
+    const l = Math.hypot(x, y, z) || 1, ux = x / l, uy = y / l, uz = z / l, r = R + height(ux, uy, uz);
+    out[0] = ux * r; out[1] = uy * r; out[2] = uz * r;
+  };
+  const EPS = 0.002, P1 = [0, 0, 0], P2 = [0, 0, 0], P3 = [0, 0, 0], P4 = [0, 0, 0];
   for (let v = 0; v < n; v++) {
-    const x = pa[v * 3], y = pa[v * 3 + 1], z = pa[v * 3 + 2];
+    const vt = verts[v], x = vt.x, y = vt.y, z = vt.z;
     const l = Math.hypot(x, y, z) || 1;
     const ux = x / l, uy = y / l, uz = z / l;
-    nor[v * 3] = ux; nor[v * 3 + 1] = uy; nor[v * 3 + 2] = uz;
+    let nx = ux, ny = uy, nz = uz, hh = 0;
+    if (height) {
+      hh = height(ux, uy, uz);
+      if (hh > 0 || o.refine) {
+        // 表面にそった ±0.002 u の差分で法線（山の無い所は球と同じ向き）
+        const ax = Math.abs(ux) < 0.9 ? 1 : 0, ay = ax ? 0 : 1;
+        let t1x = ay * uz - 0 * uy, t1y = 0 * ux - ax * uz, t1z = ax * uy - ay * ux; // a × u
+        const tl = Math.hypot(t1x, t1y, t1z) || 1; t1x /= tl; t1y /= tl; t1z /= tl;
+        const t2x = uy * t1z - uz * t1y, t2y = uz * t1x - ux * t1z, t2z = ux * t1y - uy * t1x;
+        const e = EPS / (R + hh);
+        surf(ux + t1x * e, uy + t1y * e, uz + t1z * e, P1); surf(ux - t1x * e, uy - t1y * e, uz - t1z * e, P2);
+        surf(ux + t2x * e, uy + t2y * e, uz + t2z * e, P3); surf(ux - t2x * e, uy - t2y * e, uz - t2z * e, P4);
+        const d1x = P1[0] - P2[0], d1y = P1[1] - P2[1], d1z = P1[2] - P2[2];
+        const d2x = P3[0] - P4[0], d2y = P3[1] - P4[1], d2z = P3[2] - P4[2];
+        let cx = d1y * d2z - d1z * d2y, cy = d1z * d2x - d1x * d2z, cz = d1x * d2y - d1y * d2x;
+        if (cx * ux + cy * uy + cz * uz < 0) { cx = -cx; cy = -cy; cz = -cz; }
+        const cl = Math.hypot(cx, cy, cz);
+        if (cl > 0) { nx = cx / cl; ny = cy / cl; nz = cz / cl; }
+      }
+    }
+    if (vt.fix) { pos[v * 3] = vt.fix[0]; pos[v * 3 + 1] = vt.fix[1]; pos[v * 3 + 2] = vt.fix[2]; }
+    else { pos[v * 3] = ux * (R + hh); pos[v * 3 + 1] = uy * (R + hh); pos[v * 3 + 2] = uz * (R + hh); }
+    nor[v * 3] = nx; nor[v * 3 + 1] = ny; nor[v * 3 + 2] = nz;
     tmp.copy(snow);
     let sw = 0;
     for (const s of sn) {
@@ -389,6 +536,7 @@ export function planet(o) {
     }
     col[v * 3] = tmp.r; col[v * 3 + 1] = tmp.g; col[v * 3 + 2] = tmp.b;
   }
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   return g;
