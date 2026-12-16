@@ -6,7 +6,7 @@
  *   const r = SnowRender.create(canvas, { calm });         // 作れないときは throw（main が案内を出す）
  *   r.resize(cssW, cssH)                                   // ピクセル比は端末のまま（第 1 段階）
  *   r.frame(state, events, dt)                             // 毎コマ
- *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 地面（山の斜面も。rayGround）の向き × R_P。空・空の雪山・ガラスは null
+ *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 地面（山の斜面も。rayGround）の向き × R_P。空・ガラスは null
  *   r.project(x, y, z) → { x, y, z, front }                // logic の座標 → NDC（ゆれ込み。作り置きを返す）。front＝カメラの前
  *   r.stats() → { calls, triangles, points, transparent, lights, pointLights, shadow, dpr, drawMs,
  *                 snow, geometries, textures, chunks, chunksVisible, glows, movers, gifts }
@@ -48,8 +48,7 @@ const STAR_PX = 2.2;       // 夜空の星の点の大きさ（CSS の px。× �
 const SKY_R = 32;          // 空の球の半径（中心は原点）
 const CHUNK_MAX = 8;       // 描く区画の上限（描く回数 ＝ 8 ＋ 区画 ≦ 16。約束 決定 #95⑤。実測も PAD 67° で最大 8）
 const CHUNK_PAD = 67 * DEG; // 区画の半径の余り（地平線の向こうの山・家・木が出入りしない。約束 決定 #78・#90）
-const STAR_CUT = 8 * DEG;  // 地平線からこの高さより下の夜空の星は描かない（雪山・オーロラの下）
-const MOUNT_MAX = 7 * DEG; // 空の雪山のいちばん高い所（地平線から）
+const STAR_CUT = 2 * DEG;  // 地平線からこの高さより下の夜空の星は描かない（地平線のすぐ上の にじみを避ける。v102・決定 #101：空の雪山を消したので 8° → 2°）
 // オーロラ：世界に固定の殻（半径 AURORA_SHELL）の上の輪。北極 AURORA_N（山脈 0 の向こう）からの角 AURORA_BAND（決定 #80）
 const AURORA_N = (() => { const l = Math.hypot(1, -0.3, 1); return [1 / l, -0.3 / l, 1 / l]; })();
 const AURORA_SHELL = 16;
@@ -932,7 +931,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   bindSnow(new Float32Array(3), 0);
   world.add(snow);
 
-  /* ---- 空の球（不透明・1 回。夜空のグラデーション・雪山・オーロラ・三日月）。scene に直接・中心は原点 ---- */
+  /* ---- 空の球（不透明・1 回。夜空のグラデーション・オーロラ・三日月。空の雪山は v102 で消した（決定 #101））。scene に直接・中心は原点 ---- */
   const skyGeo = own(new T.SphereGeometry(SKY_R, 24, 12));
   const sky = new T.Mesh(skyGeo, matSky);
   sky.renderOrder = 5;   // 不透明の最後（深さの判定はそのまま。ガラスは半透明列で必ずあと）
@@ -1774,8 +1773,6 @@ uniform float uT;
 varying vec3 vWorld;
 const vec3 C_HOR = vec3(0.102, 0.165, 0.353);   // #1a2a5a
 const vec3 C_TOP = vec3(0.027, 0.051, 0.141);   // #070d24
-const vec3 C_SNOW = vec3(0.875, 0.902, 0.949);  // #dfe6f2
-const vec3 C_ROCK = vec3(0.165, 0.208, 0.314);  // #2a3550
 const vec3 C_AUR = vec3(0.302, 1.0, 0.659);     // #4dffa8
 const vec3 C_AUR2 = vec3(0.62, 0.42, 1.0);      // うすい紫（帯の上のふち）
 void main() {
@@ -1800,7 +1797,7 @@ void main() {
                 + 0.6 * sin(dot(X, vec3(1.7, -2.9, -4.0)) * 2.0 + 0.03 * uT) * sin(dot(X, vec3(-5.0, -0.8, 2.1)) * 2.0);
         float a = band * (0.3 + 0.7 * smoothstep(-0.3, 1.2, w));
         a *= 0.75 + 0.25 * sin(dot(X, vec3(23.0, 9.0, -17.0)) * 2.0);   // 縦の すじ
-        a *= smoothstep(-0.02, 0.06, e);                                // 地平線の下（空の雪山の裏）には出さない
+        a *= smoothstep(-0.02, 0.06, e);                                // 地平線の下には出さない
         col += mix(C_AUR, C_AUR2, smoothstep(0.6, 0.95, h)) * a * 0.45;   // 北極から遠いふちだけ うすい紫
       }
     }
@@ -1818,22 +1815,6 @@ void main() {
     float lit = (1.0 - smoothstep(rm - aa, rm + aa, r1)) * smoothstep(rm * 0.92 - aa, rm * 0.92 + aa, r2);
     col += vec3(0.85, 0.85, 0.75) * 0.22 * exp(-r1 / 0.07);
     col = mix(col, vec3(1.0, 0.97, 0.86), lit);
-  }
-  // 雪山（地平線から ${(7).toFixed(0)}° まで）：決まった向きの波 4 つ（低い周波数 3〜9 で山なみの高さ、高い周波数で峰）。上 3 割は雪の白
-  float m = 0.5 + 0.5 * (0.45 * sin(dot(d, vec3(3.0, 1.2, -2.1)) + 0.3)
-                       + 0.25 * sin(dot(d, vec3(-4.4, 2.9, 3.3)) + 1.7));
-  float rg = 0.6 * (1.0 - abs(sin(dot(d, vec3(11.0, -7.0, 9.0)) + 2.9)))
-           + 0.4 * (1.0 - abs(sin(dot(d, vec3(-13.0, -15.0, 8.0)) + 4.1)));
-  m = clamp(0.15 + 0.85 * m * (0.35 + 0.65 * rg), 0.0, 1.0);
-  float top = m * ${MOUNT_MAX.toFixed(5)};
-  float ae = max(fwidth(e), 1e-5);
-  float mt = (1.0 - smoothstep(top - ae, top + ae, e)) * step(-0.02, e);
-  if (mt > 0.0) {
-    float sl = max(0.70 * top, ${(0.4 * MOUNT_MAX).toFixed(5)});   // 高い峰の上だけ白く（低い尾根は青灰のまま）
-    float sn = smoothstep(sl - ae, sl + ae, e);
-    vec3 mc = mix(C_ROCK, C_SNOW, sn);
-    mc *= 0.85 + 0.15 * clamp(e / max(top, 1e-4), 0.0, 1.0);
-    col = mix(col, mc, mt);
   }
   gl_FragColor = vec4(col, 1.0);
 }`;

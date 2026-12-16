@@ -25,8 +25,9 @@
 <!-- デバッグ表示（?debug=1 のときだけ動く。読めなくてもゲームは動く） -->
 <script src="../../common/debug.js"></script>
 <style>
-  /* 配置（約束 docs/snowglobe-contract.md 第 3 版 §4.6）
-     3D の canvas（#dome）は #topBar の下から画面の下端まで全面。［ゆらす］（#shakeBtn）だけをその上の右下に重ねる。 */
+  /* 配置（約束 docs/snowglobe-contract.md §4.6・決定 #101）
+     3D の canvas（#dome）は画面の上端から下端まで全面（v102。眺めるモードで上に帯が残らない）。
+     #topBar は背景なしで canvas の上に重ね、［ゆらす］（#shakeBtn）・［ながめる］はその上の下の角に重ねる。 */
   :root {
     --bg: #0b1530;
     --panel: rgba(10, 20, 48, 0.82);
@@ -111,7 +112,7 @@
   /* ===== 場 ===== */
   #stage {
     position: absolute; left: 0; right: 0; bottom: 0;
-    top: calc(var(--top-h) + var(--sa-t));
+    top: 0;
     overflow: hidden;
     background: var(--bg);
   }

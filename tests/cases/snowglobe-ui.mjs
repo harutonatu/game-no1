@@ -99,6 +99,38 @@ const edgeRows = (p) => p.evaluate(() => {
   }
   return { top, bot };
 });
+// GW14（決定 #101）：地平線のすぐ上（0.3°・0.6°・0.9°）の空の色。空の雪山（青灰の帯・雪の白）を消したので、ここは夜空の紺（青 − 赤 ≧ 50・明るさ 0.85 未満）。
+//   向きは project() の 2 点（ペンギンの体の真ん中・地平線の点）で画面の NDC と合わせる（slopePoint と同じ）。地面・物に当たる点（pick）は除く
+const skyBand = (p) => p.evaluate(() => {
+  const S = window.__snow, L = S.logic, R = L.CONST.R_P, r = document.getElementById('dome').getBoundingClientRect();
+  S.advance(0.1);
+  const st = S.state(), cm = L.camera(st), P = [cm.x, cm.y, cm.z], c = st.chick, pj = S.project();
+  const nrm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const fwd = nrm([cm.tx - P[0], cm.ty - P[1], cm.tz - P[2]]), right = nrm(crs(fwd, [cm.ux, cm.uy, cm.uz])), up = crs(right, fwd);
+  const C = L.CONST, hh = 0.5 * C.CHICK_H * C.CHICK_SCALE, B = [c.x + c.ux * hh, c.y + c.uy * hh, c.z + c.uz * hh];
+  const pl = Math.hypot(P[0], P[1], P[2]), U0 = P.map((v) => v / pl), F = nrm(fwd.map((v, i) => v - dot(fwd, U0) * U0[i])), Rt = crs(F, U0);
+  const th = Math.acos(Math.min(1, R / pl));
+  const hor = (phi) => { const Fp = F.map((v, i) => Math.cos(phi) * v + Math.sin(phi) * Rt[i]); return U0.map((u, i) => R * (Math.cos(th) * u + Math.sin(th) * Fp[i])); };
+  const yz = (D) => [dot(D, right) / dot(D, fwd), dot(D, up) / dot(D, fwd)];
+  const q1 = yz(B.map((v, i) => v - P[i])), q2 = yz(hor(0).map((v, i) => v - P[i])), aspect = r.width / r.height;
+  const bY = (pj.chick.y - pj.horizon.y) / (q1[1] - q2[1]), sY = pj.chick.y - bY * q1[1], aX = bY / aspect;
+  const gl = document.getElementById('dome').getContext('webgl2');
+  if (!gl) return { err: 'webgl2 の文脈が取れない', n: 0, sky: 0 };
+  const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, buf = new Uint8Array(4);
+  let n = 0, sky = 0; const bad = [];
+  for (let k = -12; k <= 12; k++) for (const e of [0.3, 0.6, 0.9]) {   // 地平線にそって ±18°（1.5° ごと）× 高さ 3 つ
+    const dH = nrm(hor(k * 1.5 * Math.PI / 180).map((v, i) => v - P[i])), nn = nrm(U0.map((u, i) => u - dot(U0, dH) * dH[i]));
+    const ER = e * Math.PI / 180, q = yz(dH.map((v, i) => Math.cos(ER) * v + Math.sin(ER) * nn[i]));
+    const nx = q[0] * aX, ny = sY + bY * q[1];
+    if (Math.abs(nx) > 0.95 || Math.abs(ny) > 0.95) continue;
+    if (S.pick(r.left + (nx + 1) / 2 * r.width, r.top + (1 - ny) / 2 * r.height)) continue;   // 地面・山・物の前
+    gl.readPixels(Math.floor((nx + 1) / 2 * W), Math.floor((ny + 1) / 2 * H), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); n++;
+    if (buf[2] - buf[0] >= 50 && Math.max(buf[0], buf[1], buf[2]) < 0.85 * 255) sky++; else if (bad.length < 4) bad.push([e, buf[0], buf[1], buf[2]]);
+  }
+  return { n, sky, bad };
+});
 // タップを受けたとき 星のどこに当たったか（pick）を、同じ作業のうちに記録する（カメラが動く前の値。ゴールとの比べ用）
 const hookPick = (p) => p.evaluate(() => {
   const cv = document.getElementById('dome');
@@ -391,8 +423,9 @@ export const tests = [
     },
   },
   {
-    id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で、ループを止めて時刻を決め（5・7.3・20・41 秒）、さらに峰の上（goto { peak: 0 }・advance(2)）で __snow.project() の chick・horizon：地平線とペンギンの y・x が B の実測に余りを足した範囲・上の行が空の色（月とサンタの点は除く）・下の行が地面か物',
+    id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で、ループを止めて時刻を決め（5・7.3・20・41 秒）、さらに峰の上（goto { peak: 0 }・advance(2)）で __snow.project() の chick・horizon：地平線とペンギンの y・x が B の実測に余りを足した範囲・ペンギンの頭が上の帯（44px＋safe-area）より下（決定 #101）・上の行が空の色（月とサンタの点は除く）・下の行が地面か物',
     async run({ browser, check }) {
+      // v102（決定 #101。canvas を画面の上端から全面に。レンズ 0.30 のまま。同じ時点の実測：縦 地平線 −0.063〜0.046・ペンギン x −0.232〜0.144・y 0.043〜0.155・頭のてっぺん 最大 0.204〔上の帯の下端 NDC 0.758〕／横 地平線 −0.343〜−0.150・ペンギン x −0.088〜0.054・y −0.155〜0.043・頭 最大 0.131〔帯 0.776〕）も下の範囲の中。
       // v99 レビュー後（決定 #96。PORT_SHIFT・LAND_SHIFT 0.30。start・5・7.3・20・41 秒・峰 0・3・6・9 の実測：縦 地平線 −0.112〜0.014・ペンギン x −0.075〜0.236・y −0.022〜0.166／横 地平線 −0.342〜−0.150・ペンギン y −0.201〜0.089）に余りを足した。以前の B の実測（縦：地平線 y −0.122〜0.002・ペンギン x −0.074〜0.269・y 0.026〜0.237／横：地平線 −0.391〜−0.185・ペンギン y −0.143〜0.212）に余りを足した物。
       // 約束 §8.2 の第 4 版の外枠（縦の地平線 [−0.2, 0.35]・ペンギン y [0.0, 0.6]・横の地平線 [−0.45, 0.15]・ペンギン y [−0.2, 0.55]）の内側に収める
       const RANGE = {
@@ -411,6 +444,15 @@ export const tests = [
           const H = pj.horizon, C = pj.chick;
           check(`${lb}：地平線の y が ${R.hor[0]}〜${R.hor[1]}（${H.y.toFixed(3)}）`, H.y >= R.hor[0] && H.y <= R.hor[1], pj);
           check(`${lb}：ペンギンの y が ${R.penY[0]}〜${R.penY[1]}（${C.y.toFixed(3)}）・x が ${R.penX[0]}〜${R.penX[1]}（${C.x.toFixed(3)}）`, C.y >= R.penY[0] && C.y <= R.penY[1] && C.x >= R.penX[0] && C.x <= R.penX[1], pj);
+          // 決定 #101：canvas が上の帯（44px＋safe-area）の下にも広がるので、ペンギンの頭のてっぺん（体の真ん中＋高さの半分）が帯より 0.1（NDC）以上 下
+          const hd = await page.evaluate(() => {
+            const S = window.__snow, Cn = S.logic.CONST, c = S.state().chick, hh = 0.5 * Cn.CHICK_H * Cn.CHICK_SCALE, o = [c.x, c.y, c.z];
+            c.x += c.ux * hh; c.y += c.uy * hh; c.z += c.uz * hh;
+            const top = S.project().chick.y; c.x = o[0]; c.y = o[1]; c.z = o[2];
+            const cv = document.getElementById('dome').getBoundingClientRect(), tb = document.getElementById('topBar').getBoundingClientRect();
+            return { top, bar: 1 - 2 * (tb.bottom - cv.top) / cv.height };
+          });
+          check(`${lb}：ペンギンの頭（${hd.top.toFixed(3)}）が上の帯（メニュー・？・♪。下端 NDC ${hd.bar.toFixed(3)}）より 0.1 以上 下（ボタンに隠れない）`, hd.top <= hd.bar - 0.1, hd);
           const rows = await edgeRows(page);
           check(`${lb}：画面のいちばん上の行が空の色（${rows.top ? rows.top.sky : '?'}/${rows.top ? rows.top.n : '?'} 点。月・サンタの近くは除く。読んだ色 ${JSON.stringify(rows.top && rows.top.seen)}）`, !rows.err && rows.top.sky >= rows.top.n * 0.9, rows);
           check(`${lb}：画面のいちばん下の行の真ん中の半分が地面か物（pick が当たる ${rows.bot ? rows.bot.ground : '?'}/${rows.bot ? rows.bot.n : '?'} 点。外れ ${JSON.stringify(rows.bot && rows.bot.miss)}）`, !rows.err && rows.bot.ground === rows.bot.n, rows);
@@ -539,15 +581,16 @@ export const tests = [
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
   },
   {
-    id: 'GW10', tier: 'full', title: 'スノードーム 画面に収まる：iPhone 15（393×852・852×393）・15 Pro Max（430×932・932×430）の縦横で、ゆらす・メニュー・？・♪ が画面内（safe-area の内側）・44px 以上・重ならない・横スクロール無し・canvas が全面・あそびかたの［はじめる］へ届く',
+    id: 'GW10', tier: 'full', title: 'スノードーム 画面に収まる：iPhone 15（393×852・852×393）・15 Pro Max（430×932・932×430）の縦横で、ゆらす・メニュー・？・♪ が画面内（safe-area の内側）・44px 以上・重ならない・横スクロール無し・canvas が画面の上端から下端まで全面（上の帯は背景なしで重なる。決定 #101）・あそびかたの［はじめる］へ届く',
     async run({ browser, check }) {
       for (const v of [...PORTRAITS(), ...LANDSCAPES()]) {
         const { ctx, page } = await openG(browser, 'GW10', { v });
         const sel = '#backBtn, [data-cmd="help"], #soundBtn, #shakeBtn';
         const probe = await layoutProbe(page, sel, v.safe, { overlapSel: '#topBar .btn, #shakeBtn', minSel: sel });
         check(`${v.label}：4 つの操作が見えていて、画面内（safe-area の内側）・44px 以上・重ならない・横スクロールなし（外 ${probe.outside.join('・') || 'なし'}／重なり ${probe.overlaps.join('・') || 'なし'}／小さい ${probe.small.join('・') || 'なし'}）`, probe.n === 4 && probe.outside.length === 0 && probe.overlaps.length === 0 && probe.small.length === 0 && !probe.hscroll, probe);
-        const cv = await page.evaluate(() => { const c = document.getElementById('dome').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(); return { cw: c.width, ch: c.height, sw: s.width, sh: s.height, w: innerWidth, bottom: s.bottom, h: innerHeight }; });
-        check(`${v.label}：canvas が #stage いっぱい（${Math.round(cv.cw)}×${Math.round(cv.ch)}）・#stage は画面の幅いっぱいで下端まで`, Math.abs(cv.cw - cv.sw) < 1 && Math.abs(cv.ch - cv.sh) < 1 && Math.abs(cv.sw - cv.w) < 1 && Math.abs(cv.bottom - cv.h) < 1, cv);
+        const cv = await page.evaluate(() => { const c = document.getElementById('dome').getBoundingClientRect(), s = document.getElementById('stage').getBoundingClientRect(), tb = getComputedStyle(document.getElementById('topBar')); return { cw: c.width, ch: c.height, ctop: c.top, sw: s.width, sh: s.height, stop: s.top, w: innerWidth, bottom: s.bottom, h: innerHeight, barBg: tb.backgroundColor, barImg: tb.backgroundImage }; });
+        check(`${v.label}：canvas が #stage いっぱい（${Math.round(cv.cw)}×${Math.round(cv.ch)}）・#stage は画面の幅いっぱいで上端（${Math.round(cv.stop)}px）から下端まで（決定 #101）`, Math.abs(cv.cw - cv.sw) < 1 && Math.abs(cv.ch - cv.sh) < 1 && Math.abs(cv.sw - cv.w) < 1 && Math.abs(cv.bottom - cv.h) < 1 && Math.abs(cv.stop) < 1 && Math.abs(cv.ctop) < 1 && Math.abs(cv.ch - cv.h) < 1, cv);
+        check(`${v.label}：上の帯（#topBar）は背景なしで canvas の上に重なる（背景 ${cv.barBg}・${cv.barImg}）`, /rgba\(0, 0, 0, 0\)|transparent/.test(cv.barBg) && cv.barImg === 'none', cv);
         const titleBox = await page.evaluate(() => { const h = document.querySelector('#topBar h1').getBoundingClientRect(); const bs = [...document.querySelectorAll('#topBar .btn')].map((b) => b.getBoundingClientRect()); return { ok: bs.every((b) => b.right <= h.left + 0.5 || b.left >= h.right - 0.5), h: [h.left, h.right], bs: bs.map((b) => [b.left, b.right]) }; });
         check(`${v.label}：上の帯の題名がボタンと重ならない`, titleBox.ok, titleBox);
         // あそびかたを開いて、［はじめる］へ届く
@@ -709,11 +752,20 @@ export const tests = [
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
   },
   {
-    id: 'GW14', tier: 'full', title: 'スノードーム 空（オーロラと月が世界に固定）：峰の上で北（AURORA_N）を向くと上のほうにオーロラの緑の点がある／反対側（−AURORA_N の上空）では無い・ペンギンが向きを変えると project().moon が画面の中を動く（月がカメラに付いていない）',
+    id: 'GW14', tier: 'full', title: 'スノードーム 空（オーロラと月が世界に固定・空の雪山なし）：はじめ・5・20・41 秒で地平線のすぐ上（0.3〜0.9°）が夜空の紺（空の雪山の青灰・白の帯が無い。決定 #101）／峰の上で北（AURORA_N）を向くと上のほうにオーロラの緑の点がある／反対側（−AURORA_N の上空）では無い・ペンギンが向きを変えると project().moon が画面の中を動く（月がカメラに付いていない）',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW14');
       await setHidden(page, true);   // 実時間のループを止める（向きと時刻を決めて測る）
       const AN = (() => { const l = Math.hypot(1, -0.3, 1); return [1 / l, -0.3 / l, 1 / l]; })();   // オーロラの北極（約束 §4.3・決定 #80）
+      // 空の雪山なし（決定 #101。v101 までは地平線から 1〜7° に青灰の帯〔読む色 約 (39, 49, 73)〕と雪の白があり、小さな星のふちの輪＝雲に見えた）
+      //   はじめ・5・20・41 秒（GW6 と同じ時点。地平線の先が開けていて、空の点が多い）で読む。雪・星・遠くの物の点が混じるので 8 割以上
+      const bands = [];
+      for (const T of [0, 5, 20, 41]) {
+        await page.evaluate((T) => { const s = window.__snow.state(); window.__snow.advance(Math.max(0, T - s.t)); }, T);
+        bands.push(await skyBand(page));
+      }
+      const bn = bands.reduce((a, x) => a + x.n, 0), bs = bands.reduce((a, x) => a + x.sky, 0);
+      check(`はじめ・5・20・41 秒で、地平線のすぐ上（0.3・0.6・0.9°）の空が夜空の紺（${bs}／${bn} 点が 青−赤 ≧ 50。空の雪山の帯が無い。外れ ${JSON.stringify(bands.map((x) => x.bad))}）`, bn >= 20 && bs >= bn * 0.8, bands);
       // ペンギンを at の向きの上空へ置き、前を want（接平面へ直す）へ向けて、1 回描いた画面の緑の点（オーロラ）を数える。placeChick は今の前を残すので、前を先に書く
       const look = (at, want) => page.evaluate(([at, want]) => {
         const S = window.__snow, L = S.logic, s = S.state(), c = s.chick;
@@ -815,7 +867,7 @@ export const tests = [
     },
   },
   {
-    id: 'GW17', tier: 'full', cdp: 'CDP のタッチ操作（もどすタップ）', title: 'スノードーム ずっと眺めるモード（決定 #94）：［ながめる］44px 以上 → body.watching・state().watching・メニュー・？・♪・ゆらすが見えない・旅が進む・タップでもどる（そのタップは行き先にしない。0.3 秒あとは使える）・Wake Lock を取る・離す・無い／断られても #watchNote を出して落ちない・モード中は描くのが半分（watchSkips）',
+    id: 'GW17', tier: 'full', cdp: 'CDP のタッチ操作（もどすタップ）', title: 'スノードーム ずっと眺めるモード（決定 #94）：［ながめる］44px 以上 → body.watching・state().watching・メニュー・？・♪・ゆらすが見えない・上端に帯が残らない（決定 #101）・旅が進む・タップでもどる（そのタップは行き先にしない。0.3 秒あとは使える）・Wake Lock を取る・離す・無い／断られても #watchNote を出して落ちない・モード中は描くのが半分（watchSkips）',
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
     async run({ browser, check }) {
       const WL = () => {   // navigator.wakeLock の差し替え（呼ばれた回数と離した回数を記録）
@@ -833,6 +885,9 @@ export const tests = [
       await sleep(600);   // 0.4 秒の消える動きのあと
       const hid = await page.evaluate(() => ['topBar', 'shakeBtn', 'watchBtn'].map((id) => { const e = document.getElementById(id); const cs = getComputedStyle(e); return { id, op: +cs.opacity, pe: cs.pointerEvents, aria: e.getAttribute('aria-hidden') }; }));
       check('メニュー・？・♪（topBar）・ゆらす・ながめるが見えない（opacity 0・pointer-events none・aria-hidden）', hid.every((h) => h.op < 0.05 && h.pe === 'none' && h.aria === 'true'), hid);
+      // 決定 #101：上端に暗い帯が残らない（canvas が画面の上端から。上端の行の点がどこも canvas）
+      const topEdge = await page.evaluate(() => { const c = document.getElementById('dome').getBoundingClientRect(), xs = [0.1, 0.3, 0.5, 0.7, 0.9].map((f) => innerWidth * f), hits = xs.map((x) => { const e = document.elementFromPoint(x, 1); return e ? e.id || e.tagName : null; }); return { ctop: c.top, ch: c.height, h: innerHeight, hits }; });
+      check(`眺めるモードで上端に帯が残らない：canvas が画面の上端から下端まで（top ${topEdge.ctop}・高さ ${Math.round(topEdge.ch)}／${topEdge.h}）・上端の点がどこも canvas（${topEdge.hits.join('・')}）`, Math.abs(topEdge.ctop) < 1 && Math.abs(topEdge.ch - topEdge.h) < 1 && topEdge.hits.every((x) => x === 'dome'), topEdge);
       check('実時間：Wake Lock が screen で取られた（navigator.wakeLock.request が呼ばれた）', await until(page, () => window.__wl.req.length >= 1 && window.__wl.req[0] === 'screen', null, 3000), await page.evaluate(() => window.__wl));
       // 旅が進み続ける
       const adv = await page.evaluate(() => { const S = window.__snow; const T0 = S.state().tour.i, c0 = { ...S.state().chick }; S.advance(40); const s = S.state(), c = s.chick; return { i0: T0, i1: s.tour.i, moved: Math.hypot(c.x - c0.x, c.y - c0.y, c.z - c0.z), watching: s.watching }; });
