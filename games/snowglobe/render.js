@@ -64,8 +64,8 @@ const NOSE_C = 0xff2a2a;      // 先頭のトナカイの赤い鼻（灯りの I
 const NOSE_R = 0.02;
 const GIFT_COLORS = [0xd23a3a, 0x2f9e4f, 0x3a6fd2, 0xe0b84a]; // プレゼントの箱：赤・緑・青・金（gifts.c）
 const SANTA_LEN = 0.6;        // そりの後ろからトナカイの先まで（u。SANTA_K を掛ける前）
-const SANTA_K = 1.6;          // そり・サンタ・トナカイ 6 頭の全体の倍率（約束 決定 #95③）
-const GIFT_K = 1.5;           // プレゼントの箱の倍率（決定 #95③）
+// そり・サンタ・トナカイの倍率 SANTA_K は logic の CONST.SANTA_K を読む（決定 #99。logic がそりの長さで降りる点をずらすので、数を 1 つにする）
+const GIFT_PER_SANTA = 3.0 / 3.2;   // 箱の倍率 ＝ SANTA_K × これ（決定 #95③・#98 の比を保つ）
 const GIFT_GLOW = 0.5;        // 箱を置いた家の窓の灯りを (1 ＋ 0.5) 倍に（決定 #95③）
 const GIFT_GLOW_S = 3;        // …3 秒でもどる
 const DEER_BOB = 0.02;        // fly の間のトナカイの上下
@@ -188,7 +188,9 @@ function createRenderer(canvas, opts) {
   const SCENE = L.SCENE;
   const R_P = num(WORLD.R_P, num(CONST.R_P, 6));
   const R_GLASS = num(CONST.R_GLASS, 12);
-  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.8);
+  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.5);
+  const SANTA_K = num(CONST.SANTA_K, 3.2), GIFT_K = SANTA_K * GIFT_PER_SANTA;
+  let santaHalf = 0;   // そりの長さの半分（u。stats で出し、GW15 が CONST.SANTA_HALF_U と比べる）
   const HUT_SCALE = num(CONST.HUT_SCALE, num(M.HUT_SCALE, 0.8));
   const SNOWLINE = num(CONST.MTN_SNOWLINE, 0.75);
   // 地面の高さ・地面へ当てる（logic にだけある。式を写さない。決定 #65・#68）
@@ -727,7 +729,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     for (let v = 0; v < dp.count; v++) if (dp.getZ(v) > nose.z) nose.set(dp.getX(v), dp.getY(v), dp.getZ(v));
     nose.add(deerAt[4]);
     const o = {
-      k: k * SANTA_K, deerAt, nose,
+      k: k * SANTA_K, deerAt, nose, half: (santaHalf = (sb.max.z - sb.min.z) / 2 * k * SANTA_K),
       sleigh: addPiece(sg),
       man: addPiece(M.santaMan()),
       deer: deer.map((g) => addPiece(g)),
@@ -1454,6 +1456,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       glows: glowList.length,
       movers: people.length,
       gifts: giftsShown,
+      santaHalf,
     };
   }
 

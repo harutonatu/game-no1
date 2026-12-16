@@ -705,7 +705,7 @@ const M = [
   ['MG37 ペンギンの スノードーム：タップを無視する（見つける：GL4・GW4）', 'ルール', 'games/snowglobe/logic.js', 'if (inp.tap === true) tapTo(s, inp.tx, inp.ty, inp.tz, events);', 'void 0;'],
   ['MG38 ペンギンの スノードーム：ドラッグもタップにする（TAP_SLOP 9999。見つける：GW4）', 'タッチ操作', 'games/snowglobe/input.js', 'var TAP_SLOP = 12;', 'var TAP_SLOP = 9999;'],
   ['MG39 ペンギンの スノードーム：高さの上限が低すぎる（ALT_MAX 1.30 → 1.00。教会・木の上で h＋0.2 を守れず めり込む。見つける：GL6）', 'ルール', 'games/snowglobe/logic.js', 'ALT_MIN: 0.45, ALT_MAX: 1.30,', 'ALT_MIN: 0.45, ALT_MAX: 1.00,'],
-  ['MG40 ペンギンの スノードーム：着いたと見なす距離が 0.05（つかまらない回り。見つける：GL4）', 'ルール', 'games/snowglobe/logic.js', 'ARRIVE: 0.45,', 'ARRIVE: 0.05,'],
+  ['MG40 ペンギンの スノードーム：着いたと見なす距離が 0.05（つかまらない回り。見つける：GL4）', 'ルール', 'games/snowglobe/logic.js', 'ARRIVE: 0.75,', 'ARRIVE: 0.05,'],
   ['MG41 ペンギンの スノードーム：物の上の余白 ALT_FLOOR が 0（物の上で h＋0.2 を守れずめり込む。見つける：GL6。ALT_CLEAR → 0 は v98 から floor が守るので見つからない）', 'ルール', 'games/snowglobe/logic.js', 'ALT_FLOOR: 0.20,', 'ALT_FLOOR: 0,'],
   ['MG42 ペンギンの スノードーム：滑空しない（GLIDE_EVERY が 10 億秒。見つける：GL14）', 'ルール', 'games/snowglobe/logic.js', 'GLIDE_EVERY: Object.freeze([6, 11]),', 'GLIDE_EVERY: Object.freeze([1e9, 1e9]),'],
   ['MG43 ペンギンの スノードーム：ひれのリズムが速さで変わらない（STROKE_K を 0 に。見つける：GL14）', 'ルール', 'games/snowglobe/logic.js', 'STROKE_K: 0.9,', 'STROKE_K: 0,'],
@@ -729,6 +729,14 @@ const M = [
   ['MG60 ペンギンの スノードーム：眺めるモード中も「？」キーであそびかたが開く（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'onHelp() { if (watching) return; toggleHelp(); }', 'onHelp() { toggleHelp(); }'],
   ['MG61 ペンギンの スノードーム：消したボタンに inert を付けない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'e.inert = on; ', ''],
   ['MG62 ペンギンの スノードーム：入った直後の #watchHint を出さない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'hint.hidden = !on;', 'hint.hidden = true;'],
+  // v100（決定 #98）：回る速さを約 6 割・カメラの追従 4 倍遅く（ずれの上限・circle の U の寄せ）
+  ['MG63 ペンギンの スノードーム：カメラの前とペンギンの前のずれに上限をかけない（見つける：GL7）', 'ルール', 'games/snowglobe/logic.js', "if (s.mode !== 'circle') { capLag(s, Ux, Uy, Uz, Fx, Fy, Fz); Fx = camF[0]; Fy = camF[1]; Fz = camF[2]; }", ''],
+  ['MG64 ペンギンの スノードーム：circle のカメラの U を主役の方へ寄せない（見つける：GL7）', 'ルール', 'games/snowglobe/logic.js', 'CAM_CIRC_MIX: 0.4,', 'CAM_CIRC_MIX: 0,'],
+  ['MG65 ペンギンの スノードーム：手前で速さを落とし始める距離が 1.0（go で目当てのまわりを回り続ける。見つける：GL4）', 'ルール', 'games/snowglobe/logic.js', 'V_TAU: 0.6, SLOW_D: 1.8,', 'V_TAU: 0.6, SLOW_D: 1.0,'],
+  ['MG66 ペンギンの スノードーム：回る速さの上限が v99 の 1.3（見つける：GL3）', 'ルール', 'games/snowglobe/logic.js', 'TURN_MAX: 0.78, TURN_TAU: 0.5, K_STEER: 1.5,', 'TURN_MAX: 1.3, TURN_TAU: 0.5, K_STEER: 1.5,'],
+  // v100（決定 #99）：そりは棟にそって煙突と反対へずらして降りる（煙突がそりの下に埋まらない）
+  ['MG67 ペンギンの スノードーム：そりの降りる点をずらさない（棟の真ん中に降りて煙突がそりの下に埋まる。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const sh = Math.max(0, C.SANTA_HALF_U + C.SANTA_CHIM_GAP - Math.abs(cx));', 'const sh = 0;'],
+  ['MG68 ペンギンの スノードーム：SANTA_K だけ変えて SANTA_HALF_U を直さない（描くそりと降りる点の計算が食い違う。見つける：GW15）', '画面', 'games/snowglobe/logic.js', 'SANTA_K: 3.2, SANTA_HALF_U: 0.2645,', 'SANTA_K: 2.4, SANTA_HALF_U: 0.2645,'],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;

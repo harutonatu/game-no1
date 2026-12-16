@@ -24,7 +24,7 @@
     DT_MAX: 0.1,
     R_P: 6.0,
     R_GLASS: 12.0,
-    CHICK_SCALE: 1.8, CHICK_H: 0.22,   // chick＝主役のペンギン（名前は据え置き）
+    CHICK_SCALE: 1.5, CHICK_H: 0.22,   // chick＝主役のペンギン（名前は据え置き）
     ALT_CRUISE: 0.80,
     ALT_MIN: 0.45, ALT_MAX: 1.30,
     ALT_CLEAR: 0.35,
@@ -43,12 +43,12 @@
     GLIDE_V: 0.85, GLIDE_SWIM: 0.3,
     PITCH_MAX: 0.35, PITCH_TAU: 0.15,
     V_CRUISE: 0.75, V_GO: 1.25, V_CIRCLE: 0.55,
-    V_TAU: 0.6, SLOW_D: 1.0,
-    TURN_MAX: 1.3, TURN_TAU: 0.35, K_STEER: 2.5,
-    WANDER_A: 0.22,
+    V_TAU: 0.6, SLOW_D: 1.8,
+    TURN_MAX: 0.78, TURN_TAU: 0.5, K_STEER: 1.5,   // v100：回る速さを約 6 割に（乗り物酔い対策。約束 決定 #98）
+    WANDER_A: 0.13,
     CIRC_K: 2.0,
-    ARRIVE: 0.45,
-    CIRCLE_R: 0.60,
+    ARRIVE: 0.75,
+    CIRCLE_R: 1.0,
     CIRCLE_T_TAP: 6, CIRCLE_T_POI: Object.freeze([3, 5]),
     CIRCLE_T_PEAK: Object.freeze([9, 11]),
     POI_RECENT: 4,
@@ -68,15 +68,17 @@
     HUT_RHO_U: Object.freeze([1.8, 2.3, 2.8, 3.3]), HUT_RHO_MAX_U: 3.8, HUT_DIRS: 12,
     HUT_H: Object.freeze([0.10, 0.80]), HUT_SLOPE: 0.65, HUT_PEAK_U: 0.9, HUT_ROAD_U: 1.0, HUT_GAP_U: 1.2,
     FIR_SLOPE: 0.8, FIR_H: 1.0,
-    // 月（§3.12）。ψ(t) = MOON_W·t + MOON_PH0 + MOON_SWAY·sin(MOON_W·t + MOON_PH1)。A が GL17 で選んだ：低め（−25°）・t＝0 ごろ（ψ≒140°＝−x−z の空。山脈 0 からの帰り道・山脈 2 への行き道の前）でゆっくり
+    // 月（§3.12）。ψ(t) = MOON_W·t + MOON_PH0 + MOON_SWAY·sin(MOON_W·t + MOON_PH1)。A が GL17 で選んだ：低め（−25°）・t＝0 ごろ（ψ≒110°〔v99 は 140°。v100 で道すじとカメラが変わり選び直した。決定 #98〕＝−x−z の空。山脈 0 からの帰り道・山脈 2 への行き道の前）でゆっくり
     MOON_R: 26, MOON_W: 0.01,
-    MOON_AXIS: Object.freeze([0, 1, 0]), MOON_LAT: -25 * DEG, MOON_PH0: 140 * DEG, MOON_SWAY: 0.7, MOON_PH1: 180 * DEG,
+    MOON_AXIS: Object.freeze([0, 1, 0]), MOON_LAT: -25 * DEG, MOON_PH0: 110 * DEG, MOON_SWAY: 0.7, MOON_PH1: 180 * DEG,
     // サンタ（§3.13）
     SANTA_V: 0.35, SANTA_ALT: 1.6, SANTA_CLEAR: 1.0,
     SANTA_LAND_T: 3, SANTA_ENTER_T: 1.5, SANTA_INSIDE_T: Object.freeze([3, 5]), SANTA_EXIT_T: 1.5, SANTA_UP_T: 3,
     SANTA_WALK_T: 0.9, SANTA_SHRINK_T: 0.6,
-    SANTA_DIST_U: Object.freeze([7, 14]), SANTA_AWAY_U: 4, SANTA_TURN_U: 1.5,
+    SANTA_DIST_U: Object.freeze([11, 20]), SANTA_AWAY_U: 4, SANTA_TURN_U: 1.5,
     SANTA_RECENT: 6, SANTA_SEED: 0x5A17A,
+    // そりの大きさ（render も SANTA_K を読む）・そりの長さの半分（u。render の stats().santaHalf と GW15 が比べる）・煙突とそりの後ろのすき間（決定 #99）
+    SANTA_K: 3.2, SANTA_HALF_U: 0.2645, SANTA_CHIM_GAP: 0.06,
     GIFT_MAX: 12, GIFT_T: 90, GIFT_N: Object.freeze([3, 4]),
     GIFT_FRONT: 0.10, GIFT_SIDE: 0.07,
     // 家の棟と煙突のてっぺん（作り 0〜2。×0.8 済み。models の userData と同じ数。§4.4）
@@ -94,7 +96,9 @@
     P_STOP: 1.0,
     WOB_A: 0.05, WOB_HZ: 2.2, WOB_T: 0.9,
     CAM_BACK: 2.6, CAM_UP: 2.8, CAM_PITCH: 40 * DEG,
-    CAM_TAU_UP: 0.5, CAM_TAU_FWD: 1.2, CAM_TAU_ALT: 1.0,
+    CAM_TAU_UP: 0.5, CAM_TAU_FWD: 4.8, CAM_TAU_ALT: 1.0,
+    CAM_LAG_MAX: 90 * DEG, CAM_LAG_W: 0.5,   // カメラの前とペンギンの前のずれの上限・こえた分を戻す速さ rad/s（circle 以外。決定 #98）
+    CAM_CIRC_MIX: 0.4,   // circle のカメラの U の目当てを、目当ての点から主役の方へ寄せる割合（決定 #98）
     CAM_SHAKE_T: 0.4, CAM_SHAKE_A: 0.06,
     N_SNOW: 1400, N_SNOW_CALM: 560, N_SNOW_MAX: 3000,
     SNOW_FALL: Object.freeze([0.12, 0.30]), SNOW_SWAY: 0.05, K_SNOW: 1.2, SNOW_REST: Object.freeze([3, 6]),
@@ -494,6 +498,21 @@
     if (o.kind === 'hut') HUTS_OF[o.range].push(k);
     if (o.kind === 'house' || o.kind === 'hut') SANTA_HOUSES.push(k);
   }
+  // そりの降りる向き（家ごと。決定 #99）：棟の真ん中から棟にそって煙突と反対の側へ
+  // ずらす量 ＝ max(0, SANTA_HALF_U ＋ SANTA_CHIM_GAP − 煙突までの棟にそった距離)。前（そりの向き）も煙突と反対＝煙突はそりの後ろ
+  const SANTA_LN = new Float64Array(NS * 3), SANTA_LF = new Float64Array(NS * 3), SANTA_SHIFT = new Float64Array(NS);
+  for (const k of SANTA_HOUSES) {
+    const o = SCENE[k], n = [o.nx, o.ny, o.nz], L = o.rl;
+    const cx = o.chim[0] * L[0] + o.chim[1] * L[1] + o.chim[2] * L[2];   // 煙突の棟にそった位置（符号つき）
+    const away = cx >= 0 ? L.map((x) => -x) : L.slice();
+    const sh = Math.max(0, C.SANTA_HALF_U + C.SANTA_CHIM_GAP - Math.abs(cx));
+    const p = along(n, away, sh);
+    // 前 ＝ 降りる点での away の向き（接平面へ写す）
+    const d = away[0] * p[0] + away[1] * p[1] + away[2] * p[2];
+    let fx = away[0] - d * p[0], fy = away[1] - d * p[1], fz = away[2] - d * p[2];
+    const fl = Math.hypot(fx, fy, fz);
+    SANTA_LN.set(p, k * 3); SANTA_LF.set([fx / fl, fy / fl, fz / fl], k * 3); SANTA_SHIFT[k] = sh;
+  }
   const STREET_N = WORLD.streets.map((s) => s.n), STREET_E1 = WORLD.streets.map((s) => s.e1), STREET_E2 = WORLD.streets.map((s) => s.e2);
 
   // 主役の始めの形：教会の上空・前は大きな もみの木の方へ
@@ -514,6 +533,7 @@
   const A_UP = 1 - Math.exp(-STEP / C.CAM_TAU_UP);
   const A_FWD = 1 - Math.exp(-STEP / C.CAM_TAU_FWD);
   const COS_ARRIVE = Math.cos(C.ARRIVE / R_P);
+  const COS_LAG = Math.cos(C.CAM_LAG_MAX), LAG_STEP = C.CAM_LAG_W * STEP;
   // 先読みの点（前へ j·MTN_LOOK_U。j = 0〜4）
   const LOOK_C = new Float64Array(5), LOOK_S = new Float64Array(5);
   for (let j = 0; j < 5; j++) { LOOK_C[j] = Math.cos(j * C.MTN_LOOK_U / R_P); LOOK_S[j] = Math.sin(j * C.MTN_LOOK_U / R_P); }
@@ -846,7 +866,8 @@
     const sa = s.santa, G = sa.gifts, u = sa.u, f = sa.f, k = sa.k;
     // 箱の時間（GIFT_T 秒で消える）
     for (let i = G.n - 1; i >= 0; i--) { G.t[i] -= STEP; if (G.t[i] <= 0) dropGift(G, i); }
-    const o = SCENE[k], nx = o.nx, ny = o.ny, nz = o.nz;
+    const nx = SANTA_LN[k * 3], ny = SANTA_LN[k * 3 + 1], nz = SANTA_LN[k * 3 + 2];   // 降りる向き（棟の真ん中から煙突と反対へずらした点。決定 #99）
+    const lfx = SANTA_LF[k * 3], lfy = SANTA_LF[k * 3 + 1], lfz = SANTA_LF[k * 3 + 2];
     if (sa.st === 'fly') {
       // 屋根（棟の真ん中＝家の n の向き）の真上へ大円で進む
       const d = u[0] * nx + u[1] * ny + u[2] * nz;
@@ -860,15 +881,17 @@
       const ux = ca * u[0] + sn * tx, uy = ca * u[1] + sn * ty, uz = ca * u[2] + sn * tz;
       const ul = Math.hypot(ux, uy, uz);
       u[0] = ux / ul; u[1] = uy / ul; u[2] = uz / ul;
-      // 着く SANTA_TURN_U 手前から、前を棟の向き rl（±の近い方）へ回す
+      // 着く SANTA_TURN_U 手前から、前を降りる向き LF（棟にそって煙突と反対。決定 #99）へ、u のまわりに回す
       const km = mx * u[0] + my * u[1] + mz * u[2];
       mx -= km * u[0]; my -= km * u[1]; mz -= km * u[2];
       const ml = Math.hypot(mx, my, mz) || 1;
       mx /= ml; my /= ml; mz /= ml;
-      const rl = o.rl, sg = mx * rl[0] + my * rl[1] + mz * rl[2] >= 0 ? 1 : -1;
       const left = (ang - a) * R_P;
       const w = sstep(1 - left / C.SANTA_TURN_U);
-      let fx = mx + (sg * rl[0] - mx) * w, fy = my + (sg * rl[1] - my) * w, fz = mz + (sg * rl[2] - mz) * w;
+      // b ＝ u × m（m の左）。目当て LF の角 th ＝ atan2(LF·b, LF·m)
+      const bx = u[1] * mz - u[2] * my, by = u[2] * mx - u[0] * mz, bz = u[0] * my - u[1] * mx;
+      const th = Math.atan2(lfx * bx + lfy * by + lfz * bz, lfx * mx + lfy * my + lfz * mz) * w, ct = Math.cos(th), st = Math.sin(th);
+      let fx = ct * mx + st * bx, fy = ct * my + st * by, fz = ct * mz + st * bz;
       const kf = fx * u[0] + fy * u[1] + fz * u[2];
       fx -= kf * u[0]; fy -= kf * u[1]; fz -= kf * u[2];
       const fl = Math.hypot(fx, fy, fz);
@@ -880,7 +903,7 @@
       seatInto(sa, SEAT); setMan(sa, SEAT, SEAT, 0, 1);
       if (u[0] * nx + u[1] * ny + u[2] * nz >= COS_SANTA_LAND) {   // 真上から 0.02 以内 → 屋根へ降りる
         sa.st = 'land'; sa.T = C.SANTA_LAND_T;
-        f[0] = sg * rl[0]; f[1] = sg * rl[1]; f[2] = sg * rl[2];
+        f[0] = lfx; f[1] = lfy; f[2] = lfz;
       }
       return;
     }
@@ -1192,6 +1215,33 @@
   }
 
   // ---------------- カメラ（§3.10。飛行視点） ----------------
+  // カメラの前 F を、主役の前（U に直交させた物）から CAM_LAG_MAX 以内へ寄せる（結果は camF。決定 #98）
+  const camF = new Float64Array(3);
+  function capLag(s, Ux, Uy, Uz, Fx, Fy, Fz) {
+    const c = s.chick;
+    let px = c.fx, py = c.fy, pz = c.fz;
+    const k = px * Ux + py * Uy + pz * Uz;
+    px -= k * Ux; py -= k * Uy; pz -= k * Uz;
+    let pl = Math.hypot(px, py, pz);
+    camF[0] = Fx; camF[1] = Fy; camF[2] = Fz;
+    if (pl < 1e-9) return;
+    px /= pl; py /= pl; pz /= pl;
+    const k2 = Fx * Ux + Fy * Uy + Fz * Uz;
+    let qx = Fx - k2 * Ux, qy = Fy - k2 * Uy, qz = Fz - k2 * Uz;
+    const ql = Math.hypot(qx, qy, qz);
+    if (ql < 1e-9) return;
+    qx /= ql; qy /= ql; qz /= ql;
+    const cth = px * qx + py * qy + pz * qz;
+    if (cth >= COS_LAG) return;
+    // 上限をこえた分を、1 刻みに LAG_STEP（CAM_LAG_W rad/s）までだけ戻す（急に向きを変えない）
+    const th = Math.acos(cth < -1 ? -1 : cth), tn = Math.max(C.CAM_LAG_MAX, th - LAG_STEP), ct = Math.cos(tn), st = Math.sin(tn);
+    // 横の向き w：F の側（F が真後ろなら U × p の向き）
+    let wx = qx - cth * px, wy = qy - cth * py, wz = qz - cth * pz;
+    let wl = Math.hypot(wx, wy, wz);
+    if (wl < 1e-6) { wx = Uy * pz - Uz * py; wy = Uz * px - Ux * pz; wz = Ux * py - Uy * px; wl = Math.hypot(wx, wy, wz) || 1; }
+    wx /= wl; wy /= wl; wz /= wl;
+    camF[0] = ct * px + st * wx; camF[1] = ct * py + st * wy; camF[2] = ct * pz + st * wz;
+  }
   function stepCam(s) {
     const m = s.cam, c = s.chick;
     // 前の刻みのカメラの足もとの向き Ûc（§3.10.3 の式。ゆれなし）
@@ -1210,7 +1260,13 @@
     let tUx = c.ux, tUy = c.uy, tUz = c.uz;
     if (s.mode === 'circle') {
       const g = s.goal, gl = Math.hypot(g.x, g.y, g.z);
-      if (gl > 1e-9) { tUx = g.x / gl; tUy = g.y / gl; tUz = g.z / gl; }
+      if (gl > 1e-9) {
+        // 目当ての点から主役の方へ CAM_CIRC_MIX だけ寄せる（回る半径が大きいので、ペンギンが画面のふちへ行かない。決定 #98）
+        const w = C.CAM_CIRC_MIX;
+        tUx = g.x / gl + (c.ux - g.x / gl) * w; tUy = g.y / gl + (c.uy - g.y / gl) * w; tUz = g.z / gl + (c.uz - g.z / gl) * w;
+        const tl = Math.hypot(tUx, tUy, tUz);
+        if (tl > 1e-9) { tUx /= tl; tUy /= tl; tUz /= tl; } else { tUx = c.ux; tUy = c.uy; tUz = c.uz; }
+      }
     }
     let Ux = m.Ux + (tUx - m.Ux) * A_UP, Uy = m.Uy + (tUy - m.Uy) * A_UP, Uz = m.Uz + (tUz - m.Uz) * A_UP;
     let l = Math.hypot(Ux, Uy, Uz);
@@ -1221,6 +1277,7 @@
       l = Math.hypot(Fx, Fy, Fz);
       if (l < 1e-9) { Fx = c.fx; Fy = c.fy; Fz = c.fz; } else { Fx /= l; Fy /= l; Fz /= l; }
     }
+    if (s.mode !== 'circle') { capLag(s, Ux, Uy, Uz, Fx, Fy, Fz); Fx = camF[0]; Fy = camF[1]; Fz = camF[2]; }
     const k = Fx * Ux + Fy * Uy + Fz * Uz;
     Fx -= k * Ux; Fy -= k * Uy; Fz -= k * Uz;
     l = Math.hypot(Fx, Fy, Fz);

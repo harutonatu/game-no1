@@ -71,6 +71,15 @@ const swimOf = (c) => c.swA * Math.sin(c.sw);
 const wayDir = (L, v) => (v >= 0 ? nOf(L.SCENE[v]) : L.WORLD.peaks[-2 - v].n);
 // 足もとの h と、先読み Gq（§3.3.2：前 f の方へ j·MTN_LOOK_U、j = 0〜4 の h の最大）
 const hAt = (L, p) => L.height(p[0], p[1], p[2]);
+// サンタの降りる点（決定 #99。テストの側で計算する）：棟の真ん中から棟にそって煙突と反対へ max(0, SANTA_HALF_U＋SANTA_CHIM_GAP−|煙突の棟にそった位置|)
+function santaLand(L, o) {
+  const C = L.CONST, n = [o.nx, o.ny, o.nz], rl = o.rl;
+  const cx = dot(o.chim, rl), away = cx >= 0 ? rl.map((x) => -x) : rl.slice();
+  const sh = Math.max(0, C.SANTA_HALF_U + C.SANTA_CHIM_GAP - Math.abs(cx)), a = sh / C.R_P;
+  const p = unit([0, 1, 2].map((i) => Math.cos(a) * n[i] + Math.sin(a) * away[i]));
+  const d = dot(away, p), f = unit([0, 1, 2].map((i) => away[i] - d * p[i]));
+  return { p, f, sh, cx, rr: len(...o.roof) + 0.02 };
+}
 function gqOf(L, c) {
   const C = L.CONST; let m = 0;
   for (let j = 0; j < 5; j++) { const a = j * C.MTN_LOOK_U / C.R_P; m = Math.max(m, L.height(Math.cos(a) * c.ux + Math.sin(a) * c.fx, Math.cos(a) * c.uy + Math.sin(a) * c.fy, Math.cos(a) * c.uz + Math.sin(a) * c.fz)); }
@@ -229,13 +238,13 @@ export const tests = [
         if (!near(len(c.x, c.y, c.z), C.R_P + c.alt, 1e-6)) bad.r.length < 3 && bad.r.push([q.t, len(c.x, c.y, c.z), c.alt]);
         if (Math.abs(dot(U(c), F(c))) > 1e-9 || !near(len(...U(c)), 1, 1e-9) || !near(len(...F(c)), 1, 1e-9)) bad.uf.length < 3 && bad.uf.push([q.t]);
         const p = [c.x, c.y, c.z];
-        if (len(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) > 0.1) bad.jump.length < 3 && bad.jump.push([q.t]);
+        if (len(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2]) > 0.15) bad.jump.length < 3 && bad.jump.push([q.t]);
         prev = p;
       });
       check('10 分で |q| ＝ 1 ± 1e-9', bad.q.length === 0, bad.q);
       check('|足もと| ＝ R_P ＋ alt（± 1e-6）', bad.r.length === 0, bad.r);
       check('u・f は単位で直交', bad.uf.length === 0, bad.uf);
-      check('1/60 秒で 0.1 より飛ばない（とびはねない）', bad.jump.length === 0, bad.jump);
+      check('1/60 秒で 0.15 より飛ばない（とびはねない。go〔1.25 u/s〕で高い物の上を通るときの床の押し上げ 約 0.10 は入れる。決定 #98）', bad.jump.length === 0, bad.jump);
       // 極（±x・±y・±z の上）を通る：その点へ行かせ、真上を通る
       const poles = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
       const pb = [];
@@ -266,11 +275,11 @@ export const tests = [
       L.step(yr, tapIn(tr), 0);
       run(L, yr, 0.5, {}, 1 / 120);
       check('目当てが右 → yawRate < 0・前が右へ・tiltT > 0', yr.chick.yawRate < 0 && dot(F(yr.chick), l0) < -0.05 && yr.chick.tiltT > 0, [yr.chick.yawRate, yr.chick.tiltT]);
-      check('回る速さは TURN_MAX（1.3）をこえない', (() => { const z = L.create(4, { snow: 0 }); const rr = lcg(8); let m = 0; run(L, z, 60, (q, i) => (i % 120 === 0 ? tapIn(randDir(rr)) : {}), 1 / 60, (q) => { m = Math.max(m, Math.abs(q.chick.yawRate)); }); return m <= C.TURN_MAX + 1e-9 && m > 1.0; })(), null);
+      check(`回る速さは TURN_MAX（${C.TURN_MAX}）と 0.8 rad/s をこえない（乗り物酔い対策。決定 #98）・その 9 割以上まで回る`, (() => { const z = L.create(4, { snow: 0 }); const rr = lcg(8); let m = 0; run(L, z, 60, (q, i) => (i % 120 === 0 ? tapIn(randDir(rr)) : {}), 1 / 60, (q) => { m = Math.max(m, Math.abs(q.chick.yawRate)); }); return m <= Math.min(C.TURN_MAX, 0.8) + 1e-9 && m > 0.9 * C.TURN_MAX; })(), null);
     },
   },
   {
-    id: 'GL4', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：タップ（go 1 回・表面の距離÷V_GO＋5 秒以内に着く・6 秒 circle で目当てから 1.25 以内・そのあと wander で旅の way[i] へ戻る〔i は変わらない〕・途中のタップで上書き・真下ならすぐ circle・NaN と長さ 0 は無視・家の吸い付き・種 50 通りで全部着く・next で経由点が 1 つ進む）',
+    id: 'GL4', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：タップ（go 1 回・表面の距離÷V_GO＋π÷TURN_MAX＋2.6 秒以内に着く・6 秒 circle で目当てから CIRCLE_R＋0.65 以内・そのあと wander で旅の way[i] へ戻る〔i は変わらない〕・途中のタップで上書き・真下ならすぐ circle・NaN と長さ 0 は無視・家の吸い付き・種 50 通りで全部着く・next で経由点が 1 つ進む）',
     run({ check, root }) {
       const L = load(root);
       const C = L.CONST;
@@ -293,8 +302,10 @@ export const tests = [
         if (arrT === null && q.mode === 'circle' && same) arrT = q.t - t0;
         if (arrT !== null && circleEnd === null) { if (q.mode === 'circle' && same) inCircle.push(sd(L, U(q.chick), P)); else { circleEnd = q.t - t0 - arrT; backAt = { mode: q.mode, i: q.tour.i, w: q.tour.way[q.tour.i], tap: q.tour.tap, a: ang(goalV(q), wayDir(L, q.tour.way[q.tour.i])), k: q.goal.k }; } }
       });
-      check(`② 表面の距離 ÷ V_GO ＋ 5 秒以内に着く（距離 ${D.toFixed(2)}）`, arrT !== null && arrT <= D / C.V_GO + 5, { arrT, lim: D / C.V_GO + 5 });
-      check(`③ 着いたら 6 秒 circle・その間 目当てから 1.25 以内（最大 ${Math.max(...inCircle).toFixed(3)}）`, circleEnd !== null && near(circleEnd, 6, 0.03) && Math.max(...inCircle) <= 1.25, { circleEnd, max: Math.max(...inCircle) });
+      // 着くまでの余り：U ターン（π ÷ TURN_MAX 秒）＋ 2.6 秒（v99 までの「＋5 秒」＝ π÷1.3＋2.6 と同じ考え。決定 #98）
+      const SLACK = Math.PI / C.TURN_MAX + 2.6, RIN = C.CIRCLE_R + 0.65;
+      check(`② 表面の距離 ÷ V_GO ＋ ${SLACK.toFixed(2)} 秒以内に着く（距離 ${D.toFixed(2)}）`, arrT !== null && arrT <= D / C.V_GO + SLACK, { arrT, lim: D / C.V_GO + SLACK });
+      check(`③ 着いたら 6 秒 circle・その間 目当てから CIRCLE_R＋0.65（${RIN.toFixed(2)}）以内（最大 ${Math.max(...inCircle).toFixed(3)}）`, circleEnd !== null && near(circleEnd, 6, 0.03) && Math.max(...inCircle) <= RIN, { circleEnd, max: Math.max(...inCircle) });
       check('④ circle のあと wander・旅に戻る（tour.i が tap の前と同じ・目当ては way[i]・tap 0）', !!backAt && backAt.mode === 'wander' && backAt.i === i0 && backAt.w === w0 && backAt.a < 1e-6 && backAt.tap === 0 && (w0 >= 0 ? backAt.k === w0 : backAt.k === -1), { i0, w0, backAt });
       // ⑤ 途中のタップで目当てが変わる
       const m = L.create(2, { snow: 0 });
@@ -328,6 +339,8 @@ export const tests = [
       check('⑧ 家の r ＋ TAP_SNAP の中のタップは その家が目当て（goal.k・家の点・recent・go の k）・外なら k＝−1 でタップの点', inK === hi && inPt && inRecent && goK === hi && outP && w.goal.k === -1 && ang(goalV(w), outP) < 1e-7, { inK, hi, inPt, inRecent, goK, k: w.goal.k });
       // ⑨ 種 50 通り×ランダムな点で全部着く
       check(`⑨ 回れる半径の保証：V_CIRCLE ÷ TURN_MAX（${(C.V_CIRCLE / C.TURN_MAX).toFixed(3)}）≦ ARRIVE（${C.ARRIVE}）`, C.V_CIRCLE / C.TURN_MAX <= C.ARRIVE, C.V_CIRCLE / C.TURN_MAX);
+      // 目当てのまわりを回り続けない保証：手前で落とす速さの回る半径 d·V_GO÷(SLOW_D·TURN_MAX) が d より小さい（決定 #98）
+      check(`⑨ 回り続けない保証：V_GO ÷ TURN_MAX（${(C.V_GO / C.TURN_MAX).toFixed(3)}）< SLOW_D（${C.SLOW_D}）`, C.V_GO / C.TURN_MAX < C.SLOW_D, C.V_GO / C.TURN_MAX);
       const miss = [], never = [];
       let worst = 0;
       for (let k = 1; k <= 50; k++) {
@@ -340,12 +353,12 @@ export const tests = [
         let at = null;
         if (q.mode === 'circle') at = 0;
         else run(L, q, 40, {}, 1 / 60, (x) => { if (at === null && x.mode === 'circle') at = x.t - tt; });
-        const lim = dd / C.V_GO + 5;
+        const lim = dd / C.V_GO + SLACK;
         if (at === null) never.push([k, dd]);
         else { worst = Math.max(worst, at - dd / C.V_GO); if (at > lim) miss.push([k, +dd.toFixed(2), +at.toFixed(2), +lim.toFixed(2)]); }
       }
       check('⑨ 種 50 通り × ランダムな点：全部着く（40 秒以内。つかまらない回りが無い）', never.length === 0, never);
-      check(`⑨ ② そのどれも 表面の距離 ÷ V_GO ＋ 5 秒以内に着く（いちばん遅れた分 ${worst.toFixed(2)} 秒）`, miss.length === 0, { miss: miss.slice(0, 5), worst });
+      check(`⑨ ② そのどれも 表面の距離 ÷ V_GO ＋ ${SLACK.toFixed(2)} 秒以内に着く（いちばん遅れた分 ${worst.toFixed(2)} 秒）`, miss.length === 0, { miss: miss.slice(0, 5), worst });
       // ⑩ next
       const n = L.create(6, { snow: 0 });
       const ni = n.tour.i;
@@ -518,9 +531,28 @@ export const tests = [
       L.placeChick(c5, 0.01, -1, 0.02);   // 目当てから遠い所（6 秒で着かない）
       c5.cam.Fx = -c5.chick.fx; c5.cam.Fy = -c5.chick.fy; c5.cam.Fz = -c5.chick.fz;
       c5.cam.Fx += 0.3 * tl[0]; c5.cam.Fy += 0.3 * tl[1]; c5.cam.Fz += 0.3 * tl[2];
-      run(L, c5, 6);
-      check('wander の間は F が ペンギンの f を追う（6 秒で 30° 以内へ）', c5.mode !== 'circle' && ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) < 30 * DEG, ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) / DEG);
-      check('cam.alt は altBase へ近づく（うねりにはついていかない）', (() => { const z = L.create(4, { snow: 0 }); let m2 = 0; run(L, z, 20, {}, 1 / 60, (q) => { m2 = Math.max(m2, Math.abs(q.cam.alt - q.chick.altBase)); }); return m2 < 0.4 && Math.abs(z.cam.alt - z.chick.alt) > 0 && near(z.cam.alt, z.chick.altBase, 0.4); })(), null);
+      // CAM_TAU_FWD 4.8（決定 #98）：上限 CAM_LAG_MAX をこえた分は CAM_LAG_W で戻すので 2 秒で上限の中、9 秒で 30° 以内
+      run(L, c5, 2);
+      const lag2 = ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick));
+      run(L, c5, 7);
+      check(`wander の間は F が ペンギンの f を追う（真後ろ近くから 2 秒で CAM_LAG_MAX 以内〔${(lag2 / DEG).toFixed(1)}°〕・9 秒で 30° 以内）`, c5.mode !== 'circle' && lag2 <= C.CAM_LAG_MAX + 1 * DEG && ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) < 30 * DEG, [lag2 / DEG, ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) / DEG]);
+      // ずれの上限（決定 #98）：circle 以外で、上限の中に入ったあとは 回り続けても CAM_LAG_MAX＋25° をこえない
+      {
+        let mx = 0, nIn = 0;
+        for (let k = 1; k <= 6; k++) {
+          const q0 = L.create(k, { snow: 0 }), rr = lcg(k * 7);
+          let inCap = false;
+          run(L, q0, 120, () => (rr() < 0.003 ? tapIn(randDir(rr)) : {}), 1 / 60, (q) => {
+            if (q.mode === 'circle') { inCap = false; return; }
+            const m = q.cam, Uc = [m.Ux, m.Uy, m.Uz], f = F(q.chick), kk = dot(f, Uc);
+            const a = ang([m.Fx, m.Fy, m.Fz], [f[0] - kk * Uc[0], f[1] - kk * Uc[1], f[2] - kk * Uc[2]]);
+            if (a <= C.CAM_LAG_MAX + 1e-6) inCap = true;
+            if (inCap) { nIn++; mx = Math.max(mx, a); }
+          });
+        }
+        check(`カメラの前とペンギンの前のずれ：circle 以外で上限の中に入ったあとは CAM_LAG_MAX＋25° 以下（最大 ${(mx / DEG).toFixed(1)}°・刻み ${nIn}）`, mx <= C.CAM_LAG_MAX + 25 * DEG && nIn > 10000, mx / DEG);
+      }
+      check('cam.alt は altBase へ近づく（うねりにはついていかない）', (() => { const z = L.create(4, { snow: 0 }); let m2 = 0; run(L, z, 20, {}, 1 / 60, (q) => { m2 = Math.max(m2, Math.abs(q.cam.alt - q.chick.altBase)); }); return m2 < 0.5 && Math.abs(z.cam.alt - z.chick.alt) > 0 && near(z.cam.alt, z.chick.altBase, 0.4); })(), null);
       // §3.10.3 の式
       const z = L.create(1, { snow: 0 });
       run(L, z, 3);
@@ -864,9 +896,10 @@ export const tests = [
       // サンタが灯した家：exit の終わりの刻みで lights[k].t ＝ LIGHT_HOLD・出来事なし。そのあとペンギンが入れば light 1 回
       const sz = L.create(3, { snow: 0 });
       let lit = null, evAt = null;
+      const hold3 = holdAt(sz);   // ペンギンを はじめの所に止める（毎刻み holdAt を作り直すと止まらない。v100 で道すじが変わり、山の家の そばを通って見つかった）
       for (let i = 0; i < 120 * 120 && lit === null; i++) {
         const st0 = sz.santa.st, k0 = sz.santa.k;
-        const ev = L.step(sz, holdAt(sz)(sz), 1 / 120);
+        const ev = L.step(sz, hold3(sz), 1 / 120);
         if (st0 === 'exit' && sz.santa.st === 'takeoff') { lit = k0; evAt = ev.filter((e) => e.id === S[k0].id); evAt.t = sz.lights[k0].t; }
       }
       let pe = [];
@@ -1200,14 +1233,15 @@ export const tests = [
         let prevMode = s.mode, prevI = s.tour.i;
         run(L, s, 400, {}, 1 / 30, (q) => {
           const T = q.tour, c = q.chick, u = U(c);
-          if (q.mode === 'circle' && (prevMode !== 'circle' || T.i !== prevI)) lastArr = { v: T.way[T.i], i: T.i, n: T.n, d: sd(L, u, wayDir(L, T.way[T.i])) };
-          prevMode = q.mode; prevI = T.i;
+          // 周の変わり目を先に見る（ARRIVE 0.75 では、教会の circle が終わった同じ 1/30 秒で次の周の way[0] に着くことがある。決定 #98）
           if (T.lap !== lap) {
             laps.push([sd0, lap, q.t - lapStart]);
             if (!lastArr || lastArr.v !== CH || lastArr.i !== lastArr.n - 1 || lastArr.d > 1.25) bad.end.push([sd0, lap, lastArr]);
             lap = T.lap; lapStart = q.t;
             ways.push(J(Array.from(T.way.slice(0, T.n))));
           }
+          if (q.mode === 'circle' && (prevMode !== 'circle' || T.i !== prevI)) lastArr = { v: T.way[T.i], i: T.i, n: T.n, d: sd(L, u, wayDir(L, T.way[T.i])) };
+          prevMode = q.mode; prevI = T.i;
           if (T.way[1] !== (T.lap % 2 === 0 ? -2 : -8) || T.way[T.n - 1] !== CH) bad.par.length < 3 && bad.par.push([sd0, T.lap, Array.from(T.way)]);
           for (let i = 0; i < T.n; i++) { const v = T.way[i]; if (!(v >= 0 ? S[v].light : v <= -2 && v >= -13)) { bad.way.length < 3 && bad.way.push([sd0, Array.from(T.way)]); break; } }
           const hf = hAt(L, u);
@@ -1316,7 +1350,7 @@ export const tests = [
       const gone = [];
       for (const sd0 of [3, 4, 5]) {
         const s = L.create(sd0, { snow: 0 });
-        let st = s.santa.st, t0 = 0, flyD = null, prevAlt = s.santa.alt;
+        let st = s.santa.st, t0 = 0, flyD = null, flyDh = null, prevAlt = s.santa.alt;
         const pending = [];
         for (let i = 0; i < 300 * 120; i++) {
           const k0 = s.santa.k, g0 = s.santa.gifts.n;
@@ -1336,11 +1370,11 @@ export const tests = [
               flyN++;
               const want = flyD !== null ? (flyD - 0.02) / C.SANTA_V : null;
               if (want !== null && !near(dur, want, 3 * STEP + 0.02 / C.SANTA_V)) bad.fly.length < 3 && bad.fly.push([sd0, s.t, dur, want]);
-              if (flyD !== null && flyD >= C.SANTA_DIST_U[0] && flyD <= C.SANTA_DIST_U[1]) { flyIn++; if (dur < 20 - 0.1 || dur > 40 + 0.1) bad.fly.length < 3 && bad.fly.push([sd0, s.t, dur, flyD]); }
+              if (flyDh !== null && flyDh >= C.SANTA_DIST_U[0] && flyDh <= C.SANTA_DIST_U[1]) { flyIn++; const SH = C.SANTA_HALF_U + C.SANTA_CHIM_GAP; if (dur < (C.SANTA_DIST_U[0] - SH - 0.02) / C.SANTA_V - 0.1 || dur > (C.SANTA_DIST_U[1] + SH) / C.SANTA_V + 0.1) bad.fly.length < 3 && bad.fly.push([sd0, s.t, dur, flyD]); }
             } else if (LEN[st] && !(dur >= LEN[st][0] - STEP - 1e-6 && dur <= LEN[st][1] + STEP + 1e-6)) bad.len.length < 3 && bad.len.push([sd0, s.t, st, dur]);
-            if (st === 'land') {   // land の終わり：そりが roof から 0.03 以内
-              const rf = S[sa.k].roof, d = len(out.x - rf[0], out.y - rf[1], out.z - rf[2]);
-              if (d > 0.03) bad.land.length < 3 && bad.land.push([sd0, s.t, d]);
+            if (st === 'land') {   // land の終わり：そりが 降りる点（棟の高さ＋0.02・煙突と反対へずらした所。決定 #99）から 0.03 以内・前が煙突と反対
+              const ld = santaLand(L, S[sa.k]), d = len(out.x - ld.rr * ld.p[0], out.y - ld.rr * ld.p[1], out.z - ld.rr * ld.p[2]);
+              if (d > 0.03 || dot([out.fx, out.fy, out.fz], ld.f) < 0.999) bad.land.length < 3 && bad.land.push([sd0, s.t, d, dot([out.fx, out.fy, out.fz], ld.f)]);
             }
             if (st === 'exit') {   // exit の終わりの刻み：箱 3〜4・家の前・灯り・出来事なし
               visits++;
@@ -1358,7 +1392,7 @@ export const tests = [
             }
             if (sa.st === 'fly') {   // 次の家：サンタから距離・ペンギンの目当てから 4 u 以上
               const h = nOf(S[sa.k]);
-              flyD = sd(L, sa.u, h);
+              flyD = sd(L, sa.u, santaLand(L, S[sa.k]).p); flyDh = sd(L, sa.u, h);
               const v = s.tour.way[s.tour.i], wd = wayDir(L, v);
               awayN++; if (sd(L, h, wd) >= C.SANTA_AWAY_U) awayOk++;
               if (!(S[sa.k].kind === 'house' || S[sa.k].kind === 'hut')) bad.order.push([sd0, 'kind', S[sa.k].kind]);
@@ -1378,9 +1412,31 @@ export const tests = [
       }
       check(`状態が fly → land → enter → inside → exit → takeoff → fly の順（3 種 × 300 秒で 家 ${visits} 軒）`, bad.order.length === 0 && visits >= 12, bad.order.slice(0, 3));
       check('長さ：land 3・enter 1.5・inside 3〜5・exit 1.5・takeoff 3 秒（1 刻みの誤差まで）', bad.len.length === 0, bad.len);
-      check(`fly は距離 ÷ 0.35 秒・距離の条件（7〜14 u）を満たす家なら 20〜40 秒（fly ${flyN} 回・条件の中 ${flyIn} 回）`, bad.fly.length === 0 && flyIn >= 8, bad.fly);
+      check(`fly は距離 ÷ 0.35 秒・距離の条件（${C.SANTA_DIST_U[0]}〜${C.SANTA_DIST_U[1]} u）を満たす家なら ${(C.SANTA_DIST_U[0] / C.SANTA_V).toFixed(0)}〜${(C.SANTA_DIST_U[1] / C.SANTA_V).toFixed(0)} 秒（fly ${flyN} 回・条件の中 ${flyIn} 回）`, bad.fly.length === 0 && flyIn >= 8, bad.fly);
       check(`fly の間 alt ≧ height(足もと) ＋ 0.9（最小 ${minClr.toFixed(3)}）・1 刻みの高さの差 ≦ 0.02（最大 ${maxDA.toFixed(4)}）`, bad.alt.length === 0 && bad.dAlt.length === 0, [bad.alt, bad.dAlt]);
-      check('land の終わりに そりが roof から 0.03 以内（地面でなく屋根）', bad.land.length === 0, bad.land);
+      check('land の終わりに そりが 降りる点（棟の高さ＋0.02・棟にそって煙突と反対へずらした所）から 0.03 以内・前が煙突と反対（地面でなく屋根）', bad.land.length === 0, bad.land);
+      // 降りる点（決定 #99）：家と山の家の全部で、煙突がそりの後ろ（後ろの端から SANTA_CHIM_GAP 以上）・そりの前後の端と真ん中が地面より 0.03 以上上
+      {
+        const bl = [];
+        let nH = 0, nSh = 0, minGap = Infinity, minClr = Infinity;
+        for (const o of S) {
+          if (!(o.kind === 'house' || o.kind === 'hut')) continue;
+          nH++;
+          const ld = santaLand(L, o), P = ld.p.map((x) => x * ld.rr);
+          if (ld.sh > 0) nSh++;
+          // 煙突の、そりの前の向きにそった位置（後ろが負）。後ろの端 −SANTA_HALF_U から GAP 以上うしろ
+          const gap = -dot([o.chim[0] - P[0], o.chim[1] - P[1], o.chim[2] - P[2]], ld.f) - C.SANTA_HALF_U;
+          minGap = Math.min(minGap, gap);
+          if (gap < C.SANTA_CHIM_GAP - 0.01) bl.length < 3 && bl.push([o.id, 'gap', gap]);
+          for (const e of [-1, 0, 1]) {
+            const a = e * C.SANTA_HALF_U / R, q = unit([0, 1, 2].map((i) => Math.cos(a) * ld.p[i] + Math.sin(a) * ld.f[i]));
+            const clr = ld.rr - R - hAt(L, q);
+            minClr = Math.min(minClr, clr);
+            if (clr < 0.03) bl.length < 3 && bl.push([o.id, 'ground', e, clr]);
+          }
+        }
+        check(`降りる点：煙突がそりの後ろ（後ろの端から ${C.SANTA_CHIM_GAP} 以上。最小 ${minGap.toFixed(3)}）・そりの前後と真ん中が地面より 0.03 以上上（最小 ${minClr.toFixed(3)}）・ずらした家 ${nSh}/${nH}`, bl.length === 0 && nH === 58 && nSh > 0, bl);
+      }
       check('enter の終わりと inside の間 ms ＝ 0・人の場所が chim から 0.05 以内', bad.man.length === 0, bad.man);
       check('exit の終わりの刻みで 箱が 3〜4 増え、どれも家の前（n から f の方へ r＋0.10±0.1・高さ R_P＋g±0.02）', bad.gift.length === 0, bad.gift);
       check('その家の lights[k].t が LIGHT_HOLD・その刻みに その家の出来事が出ない', bad.light.length === 0 && bad.ev.length === 0, [bad.light, bad.ev]);

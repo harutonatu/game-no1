@@ -751,7 +751,7 @@ export const tests = [
     },
   },
   {
-    id: 'GW15', tier: 'full', title: 'スノードーム サンタ：飛ぶ → 降りる → 入る → 中 → 出る → 飛び立つ の順・中の間は人の大きさ 0・出たあとにプレゼント 3〜4 個（stats().gifts）・その家の窓が灯る・描く回数 16 以下／動きを減らす（calm）では出ない・gifts 0',
+    id: 'GW15', tier: 'full', title: 'スノードーム サンタ：飛ぶ → 降りる → 入る → 中 → 出る → 飛び立つ の順・中の間は人の大きさ 0・出たあとにプレゼント 3〜4 個（stats().gifts）・その家の窓が灯る・描く回数 16 以下・そりの長さの半分が CONST.SANTA_HALF_U と同じ／動きを減らす（calm）では出ない・gifts 0',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW15');
       await setHidden(page, true);   // 実時間のループを止め、advance だけで進める（決定的）
@@ -773,7 +773,8 @@ export const tests = [
           }
           prev = sa;
         }
-        return { seq, insideMs, maxCalls, done, on: L.santa(S.state()).on };
+        const st2 = S.stats();
+        return { seq, insideMs, maxCalls, done, on: L.santa(S.state()).on, half: st2 && st2.santaHalf, halfU: L.CONST.SANTA_HALF_U };
       });
       const want = ['fly', 'land', 'enter', 'inside', 'exit', 'takeoff'];
       check(`状態の順が ${want.join(' → ')}（見えた順：${r.seq.join(' → ')}）・はじめから on`, r.on !== false && want.every((w, i) => r.seq[i] === w), r);
@@ -781,6 +782,8 @@ export const tests = [
       check(`exit の終わりに、プレゼントが 3〜4 個（stats().gifts ${r.done && r.done.gifts}・state ${r.done && r.done.n}）`, !!r.done && r.done.gifts >= 3 && r.done.gifts <= 4 && r.done.n >= 3 && r.done.n <= 4, r.done);
       check(`その家（k ${r.done && r.done.k}）の窓が灯る（lights.t ${r.done && r.done.lightT.toFixed(2)} が LIGHT_HOLD ${r.done && r.done.hold} の近く）`, !!r.done && r.done.lightT >= r.done.hold - 1, r.done);
       check(`配達のあいだ描く回数が 16 以下（最大 ${r.maxCalls}）`, r.maxCalls > 0 && r.maxCalls <= 16, r);
+      // そりの長さの半分：render が描く大きさ（CONST.SANTA_K から）と、logic が降りる点をずらすのに使う CONST.SANTA_HALF_U が同じ（決定 #99。SANTA_K だけ変えて HALF を忘れると落ちる）
+      check(`そりの長さの半分 stats().santaHalf（${r.half}）が CONST.SANTA_HALF_U（${r.halfU}）と 0.003 以内`, typeof r.half === 'number' && Math.abs(r.half - r.halfU) <= 0.003, [r.half, r.halfU]);
       await ctx.close();
       // 動きを減らす
       const k = await openG(browser, 'GW15 calm', { opts: { reducedMotion: 'reduce' } });

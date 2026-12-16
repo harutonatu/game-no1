@@ -967,13 +967,13 @@ ONLY=CL22,CW17 M=MC62,MC63,MC64,MC65,MC66,MC67 PORT=8987 node tests/mutants/muta
 | MC60 ぼくのまち：表に戻ったとき、ほかで書き換わったかを見ない（古いページが書き戻す。X-20） | —（full だけ） | 検出（CW15） |
 | MC61 ぼくのまち：開き直しの知らせ（X-24）の目印を付けない | 見逃し（full だけで確かめる） | 検出（CW15） |
 
-### ペンギンの スノードームの変異テスト（MG1〜MG62。2026-12-16。約束 docs/snowglobe-contract.md §8・§10.1）
+### ペンギンの スノードームの変異テスト（MG1〜MG68。2026-12-16。約束 docs/snowglobe-contract.md §8・§10.1）
 
 ペンギンの スノードーム（`games/snowglobe/`）の中身の仕組みを変えたときだけ、この分だけ流します。
 
 ```sh
 # ロジック分（logic.js の MG）は GL だけで見つかる。画面側の MG は GW も足す（WORKERS=2）
-ONLY=GL1,GL2,…,GL18,GW1,…,GW17 M=MG1,MG2,…,MG62 PORT=8900 node tests/mutants/mutate.mjs full
+ONLY=GL1,GL2,…,GL18,GW1,…,GW17 M=MG1,MG2,…,MG68 PORT=8900 node tests/mutants/mutate.mjs full
 ```
 
-v99 の MG47〜MG55：道のそばの平ら（FLAT_IN_U）／山の先読み（MTN_LOOK_U）／周の最後に教会へ戻る／タップのあと旅へ戻る／月が時刻を見る／サンタが煙突に入る／タップが山の斜面に当たる（rayGround。GW4）／サンタが state.rng を使わない／そりが屋根へ降りる。MG56〜MG62（眺めるモード。GW17）：描くのを半分にする（watchSkips）／タップでもどる／Wake Lock を取る／指を離してから見張りを入れ直す／モード中は「？」を無効に／消したボタンの inert／入った直後の #watchHint。MG41 は `ALT_FLOOR: 0.20,`→`0,`、MG45 は render.js の `const vis = true;`。
+v99 の MG47〜MG55：道のそばの平ら（FLAT_IN_U）／山の先読み（MTN_LOOK_U）／周の最後に教会へ戻る／タップのあと旅へ戻る／月が時刻を見る／サンタが煙突に入る／タップが山の斜面に当たる（rayGround。GW4）／サンタが state.rng を使わない／そりが屋根へ降りる。MG56〜MG62（眺めるモード。GW17）：描くのを半分にする（watchSkips）／タップでもどる／Wake Lock を取る／指を離してから見張りを入れ直す／モード中は「？」を無効に／消したボタンの inert／入った直後の #watchHint。MG41 は `ALT_FLOOR: 0.20,`→`0,`、MG45 は render.js の `const vis = true;`。v100（決定 #98）の MG63〜MG66：カメラの前とペンギンの前のずれに上限をかけない（GL7）／circle のカメラの U を主役へ寄せない（GL7）／手前で速さを落とし始める距離が 1.0（GL4）／回る速さの上限が v99 の 1.3（GL3）。決定 #99 の MG67・MG68：そりの降りる点をずらさない（GL18）／SANTA_K だけ変えて SANTA_HALF_U を直さない（GW15）。MG40 の置換元は `ARRIVE: 0.75,`。
