@@ -706,12 +706,25 @@ const M = [
   ['MG38 ペンギンの スノードーム：ドラッグもタップにする（TAP_SLOP 9999。見つける：GW4）', 'タッチ操作', 'games/snowglobe/input.js', 'var TAP_SLOP = 12;', 'var TAP_SLOP = 9999;'],
   ['MG39 ペンギンの スノードーム：高さの上限が低すぎる（ALT_MAX 1.30 → 1.00。教会・木の上で h＋0.2 を守れず めり込む。見つける：GL6）', 'ルール', 'games/snowglobe/logic.js', 'ALT_MIN: 0.45, ALT_MAX: 1.30,', 'ALT_MIN: 0.45, ALT_MAX: 1.00,'],
   ['MG40 ペンギンの スノードーム：着いたと見なす距離が 0.05（つかまらない回り。見つける：GL4）', 'ルール', 'games/snowglobe/logic.js', 'ARRIVE: 0.45,', 'ARRIVE: 0.05,'],
-  ['MG41 ペンギンの スノードーム：物の上の余白 ALT_CLEAR が 0（物に近づきすぎる。見つける：GL6）', 'ルール', 'games/snowglobe/logic.js', 'ALT_CLEAR: 0.35,', 'ALT_CLEAR: 0,'],
+  ['MG41 ペンギンの スノードーム：物の上の余白 ALT_FLOOR が 0（物の上で h＋0.2 を守れずめり込む。見つける：GL6。ALT_CLEAR → 0 は v98 から floor が守るので見つからない）', 'ルール', 'games/snowglobe/logic.js', 'ALT_FLOOR: 0.20,', 'ALT_FLOOR: 0,'],
   ['MG42 ペンギンの スノードーム：滑空しない（GLIDE_EVERY が 10 億秒。見つける：GL14）', 'ルール', 'games/snowglobe/logic.js', 'GLIDE_EVERY: Object.freeze([6, 11]),', 'GLIDE_EVERY: Object.freeze([1e9, 1e9]),'],
   ['MG43 ペンギンの スノードーム：ひれのリズムが速さで変わらない（STROKE_K を 0 に。見つける：GL14）', 'ルール', 'games/snowglobe/logic.js', 'STROKE_K: 0.9,', 'STROKE_K: 0,'],
   ['MG44 ペンギンの スノードーム：雪がカメラについてこない（遠い粒を置き直さない。見つける：GL9）', 'ルール', 'games/snowglobe/logic.js', 'if (far) { placeSnow(s, i, true); continue; }', 'if (false) { placeSnow(s, i, true); continue; }'],
-  ['MG45 ペンギンの スノードーム：区画を全部見せる（地平線の向こうも描く。見つける：GW11 の chunksVisible）', '性能', 'games/snowglobe/render.js', 'const vis = c[0] * u.x + c[1] * u.y + c[2] * u.z >= lim;', 'const vis = true;'],
+  ['MG45 ペンギンの スノードーム：区画を全部見せる（視錐台・地平線で絞らず 12 区画ぜんぶ描く。見つける：GW11 の chunksVisible・描く回数）', '性能', 'games/snowglobe/render.js', 'const vis = chunkDot[i] > -9 && chunkDot[i] >= cut && n < CHUNK_MAX;', 'const vis = true;'],
   ['MG46 ペンギンの スノードーム：カメラの高さに CAM_UP を足さない（見下ろせない・家にめり込む。見つける：GL7）', 'ルール', 'games/snowglobe/logic.js', 'const rc = R_P + alt + up;', 'const rc = R_P + alt;'],
+  // 第 4 版（v99。山・旅・月・サンタ。約束 §8.3・決定 #93）
+  ['MG47 ペンギンの スノードーム：道のそばの平らが無い（FLAT_IN_U 0.9 → 0。道のすぐそばまで山が来る。見つける：GL15）', 'ルール', 'games/snowglobe/logic.js', 'FLAT_IN_U: 0.9,', 'FLAT_IN_U: 0,'],
+  ['MG48 ペンギンの スノードーム：山の先読みをしない（MTN_LOOK_U 0.4 → 0。峰の手前で上がれずめり込む。見つける：GL14・GL16）', 'ルール', 'games/snowglobe/logic.js', 'MTN_LOOK_U: 0.4,', 'MTN_LOOK_U: 0,'],
+  ['MG49 ペンギンの スノードーム：周の最後に元の街（教会）へ戻らない（way の最後を乱数の家に。見つける：GL16）', 'ルール', 'games/snowglobe/logic.js', 'way[n++] = CHURCH_I;', 'way[n++] = HOME_HOUSES[Math.floor(rnd(s) * HOME_HOUSES.length)];'],
+  ['MG50 ペンギンの スノードーム：タップ（go）のあと旅に戻らず最初へ戻る（tour.i = 0。見つける：GL16）', 'ルール', 'games/snowglobe/logic.js', 'if (s.tour.tap === 1) { s.tour.tap = 0; backToWay(s); }', 'if (s.tour.tap === 1) { s.tour.tap = 0; s.tour.i = 0; backToWay(s); }'],
+  ['MG51 ペンギンの スノードーム：月が時刻を見ない（いつも同じ所。カメラに付いたように見える。見つける：GL17）', 'ルール', 'games/snowglobe/logic.js', 'const tm = s && fin(s.t) ? s.t : 0;', 'const tm = 0;'],
+  ['MG52 ペンギンの スノードーム：サンタが煙突に入らず そのまま飛び立つ（land の次を takeoff へ。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', "if (end) { sa.st = 'enter'; sa.T = C.SANTA_ENTER_T; }", "if (end) { sa.st = 'takeoff'; sa.T = C.SANTA_UP_T; }"],
+  ['MG53 ペンギンの スノードーム：タップが山を通りぬけて球（R_P）に当たる（rayGround が raySphere を返す。見つける：GL15・GW4）', 'ルール', 'games/snowglobe/logic.js', 'function rayGround(ox, oy, oz, dx, dy, dz) {', 'function rayGround(ox, oy, oz, dx, dy, dz) {\n    return raySphere(ox, oy, oz, dx, dy, dz, R_P);'],
+  ['MG54 ペンギンの スノードーム：サンタが state.rng を使う（ペンギンの動きがサンタで変わる。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const santaRnd = (s) => rnd(s.santa);', 'const santaRnd = (s) => rnd(s);'],
+  ['MG55 ペンギンの スノードーム：そりが屋根でなく地面へ降りる（land の目当ての高さを roof でなく g に。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const aEnd = roofAlt(k) + 0.02;', 'const aEnd = SCENE[k].g + 0.02;'],
+  ['MG56 ペンギンの スノードーム：眺めるモードで描くのを半分にしない（watchSkips が増えない。見つける：GW17）', '画面', 'games/snowglobe/main.js', 'watchSkipFlag = watching ? !watchSkipFlag : false;', 'watchSkipFlag = false;'],
+  ['MG57 ペンギンの スノードーム：眺めるモードがタップでもどらない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'if (watching && e.isTrusted !== false) setWatching(false); }, true);', 'if (false) setWatching(false); }, true);'],
+  ['MG58 ペンギンの スノードーム：眺めるモードで Wake Lock を取らない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'if (on) requestWake(); else releaseWake();', 'if (on) { } else releaseWake();'],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;

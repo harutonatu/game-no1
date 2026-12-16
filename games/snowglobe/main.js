@@ -65,7 +65,52 @@
   let fpsCount = 0, fpsSince = 0;
   let bench = null;
 
-  function newState() { return L.create(seed, { calm }); }
+  function newState() { const s = L.create(seed, { calm }); s.watching = watching; return s; }
+
+  // ===== ずっと眺めるモード（決定 #94）：表示を消す・Wake Lock・描くのを半分・もどすタップは行き先に使わない =====
+  let watching = false, watchSkips = 0, watchSkipFlag = false, watchGuardUntil = 0, wakeLock = null, noteTimer = 0, noteShown = false;
+  const nowMs = () => (window.performance && performance.now) ? performance.now() : Date.now();
+  const guarded = () => watching || nowMs() < watchGuardUntil;     // モード中と、入った・出た 0.3 秒は、行き先・ゆらす・つぎへに使わない
+  function showWatchNote() {
+    const n = $("watchNote");
+    if (!n || noteShown) return;
+    noteShown = true; n.hidden = false;
+    clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 5000);
+  }
+  function releaseWake() {
+    const w = wakeLock; wakeLock = null;
+    if (w) safe(() => { const r = w.release(); if (r && r.catch) r.catch(() => {}); }, null);
+  }
+  function requestWake() {
+    if (!watching || wakeLock) return;
+    try {
+      if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") { showWatchNote(); return; }
+      const pr = navigator.wakeLock.request("screen");
+      if (!pr || typeof pr.then !== "function") { showWatchNote(); return; }
+      pr.then((w) => {
+        if (!watching) { safe(() => w.release(), null); return; }
+        wakeLock = w;
+        safe(() => w.addEventListener("release", () => { if (wakeLock === w) wakeLock = null; }), null);
+      }, () => { showWatchNote(); });
+    } catch (e) { showWatchNote(); }
+  }
+  function setWatching(on) {
+    on = !!on;
+    if (on === watching) return watching;
+    watching = on;
+    watchGuardUntil = nowMs() + 300;
+    tapPending = false; shakePending = false; nextPending = false;
+    if (state) state.watching = on;
+    document.body.classList.toggle("watching", on);
+    ["topBar", "shakeBtn", "watchBtn"].forEach((id) => { const e = $(id); if (!e) return; if (on) e.setAttribute("aria-hidden", "true"); else e.removeAttribute("aria-hidden"); });
+    watchSkipFlag = false;
+    if (on) requestWake(); else releaseWake();
+    return watching;
+  }
+  document.addEventListener("pointerdown", (e) => { if (watching && e.isTrusted !== false) setWatching(false); }, true);
+  document.addEventListener("keydown", (e) => { if (watching && e.key === "Escape") setWatching(false); });
+  document.addEventListener("click", (e) => { const b = e.target && e.target.closest ? e.target.closest("#watchBtn") : null; if (b && !watching && !paused()) setWatching(true); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) releaseWake(); else if (watching) requestWake(); });
 
   // ===== 音：logic が返す知らせに合わせて鳴らす（間引きは sfx 側の GAP_SNOW） =====
   function evName(e) {
@@ -128,6 +173,7 @@
     inp.tap = tapPending; inp.tx = tapPt.x; inp.ty = tapPt.y; inp.tz = tapPt.z;
     inp.shake = shakePending; inp.next = nextPending;
     tapPending = false; shakePending = false; nextPending = false;
+    if (watching) { inp.tap = false; inp.shake = false; inp.next = false; }   // 眺めるモード中は行き先・ゆらす・つぎへを使わない
   }
   function stepOnce(dt) {
     const ev = L.step(state, inp, dt);
@@ -147,7 +193,9 @@
     if (wasHelp) { inp.tap = false; inp.shake = false; inp.next = false; dt = 0; lastEvents = EMPTY; }
     else stepOnce(dt);
     // あそびかたを開いている間は、最初の 1 回だけ描く（画面は動かないので、あとは描かない）
-    if (!(wasHelp && helpDrawn)) safe(() => renderer.frame(state, lastEvents, dt), null);
+    watchSkipFlag = watching ? !watchSkipFlag : false;
+    if (watchSkipFlag) watchSkips++;                           // 眺めるモードは 1 回おきに描く（step は毎フレーム）
+    else if (!(wasHelp && helpDrawn)) safe(() => renderer.frame(state, lastEvents, dt), null);
     helpDrawn = wasHelp;
     frames++;
     fpsCount++;
@@ -206,13 +254,13 @@
       { canvas: el.canvas, shakeBtn: el.shakeBtn },
       {
         onTap(cx, cy) {
-          if (paused() || !renderer || typeof renderer.pick !== "function") return;
+          if (paused() || guarded() || !renderer || typeof renderer.pick !== "function") return;
           const p = safe(() => renderer.pick(cx, cy), null);
           if (!p || !isFinite(p.x) || !isFinite(p.y) || !isFinite(p.z)) return;   // 空・ガラスは何もしない
           setTap(p.x, p.y, p.z);
         },
-        onShake() { if (paused()) return false; shakePending = true; return true; },
-        onNext() { if (!paused()) nextPending = true; },
+        onShake() { if (paused() || guarded()) return false; shakePending = true; return true; },
+        onNext() { if (!paused() && !guarded()) nextPending = true; },
         onHelp() { toggleHelp(); }
       }), null);
   }
@@ -226,7 +274,7 @@
     const rs = renderer ? safe(() => renderer.stats(), null) : null;
     const avg = fpsLog.length ? fpsLog.reduce((a, b) => a + b, 0) / fpsLog.length : 0;
     return {
-      glOk, noGl: noGlShown, t: state ? state.t : 0, frames, helpOpen, sleeping, calm, render: rs,
+      glOk, noGl: noGlShown, watching, watchSkips, t: state ? state.t : 0, frames, helpOpen, sleeping, calm, render: rs,
       fps: { last: fpsLog.length ? fpsLog[fpsLog.length - 1] : 0, avg: Math.round(avg * 10) / 10, min: fpsLog.length ? Math.min.apply(null, fpsLog) : 0, p5: pct(fpsLog, 0.05) },
       snow: state && state.snow ? state.snow.n : 0
     };
@@ -301,7 +349,7 @@
             if (Number.isInteger(p) && pk && p >= 0 && p < pk.length) n = pk[p].n;
           } else {
             const h = Number(a.hut), it = Number.isInteger(h) && h >= 0 && h <= 9 && L.SCENE ? L.SCENE.find((o) => o && o.id === "hut" + h) : null;
-            if (it) n = it.n;
+            if (it) n = it.n || (it.nx !== undefined ? { x: it.nx, y: it.ny, z: it.nz } : null);   // SCENE の項目は nx,ny,nz
           }
           if (!n) { const c0 = state.chick; return { ok: false, x: c0.x, y: c0.y, z: c0.z }; }
           x = n.x !== undefined ? n.x : n[0]; y = n.y !== undefined ? n.y : n[1]; z = n.z !== undefined ? n.z : n[2];
@@ -335,6 +383,7 @@
         const k = Math.min(2, Math.max(0.8, Number(a && a.k) || 1));
         renderer.setScale(k); return { k };
       }, { desc: "ペンギンの見た目の倍率（測るためだけ。0.8〜2.0）", args: "{ k }" });
+      D.command("watch", (a) => { setWatching(!!(a && a.on)); return { watching, watchSkips }; }, { desc: "ずっと眺めるモードに入る・出る", args: "{ on: true/false }" });
       D.command("lightall", () => { const h = (L.CONST && L.CONST.LIGHT_HOLD) || 30; state.lights.forEach((l) => { l.t = h; }); return { n: state.lights.length }; }, { desc: "灯りを全部つける", args: "なし" });
       D.command("shake", () => { shakePending = true; return { ok: true }; }, { desc: "ゆらす", args: "なし" });
       D.command("seed", (a) => { seed = (Number(a && a.n) | 0) || 1; state = newState(); return { seed }; }, { desc: "種を変えて最初から", args: "{ n }" });
@@ -373,7 +422,7 @@
   window.__snow = {
     state() { return state; },
     input() { return window.SnowInput && window.SnowInput.state ? safe(() => window.SnowInput.state(), null) : null; },
-    stats() { return renderer ? safe(() => renderer.stats(), null) : null; },
+    stats() { const r = renderer ? safe(() => renderer.stats(), null) : null; if (r && typeof r === "object") r.watchSkips = watchSkips; return r; },
     logic: L,
     get glOk() { return glOk; },
     get noGl() { return noGlShown; },

@@ -558,3 +558,14 @@ v31 のレビュー後の直し（MH28・MP13・MP14）：MH28（cancelHold で�
 - **AL17**：180 面の nekohoshizorahon の古い保存は絵が変わって目印が合わないので、見本の表（OLDSAVES）から外し、別の確かめ（validateSave で読める・saveFits が false・createLevel が落ちない。課題 AM-18）にした。ほかの 7 つは前のまま。
 - 変異 MA144（pictures-d.js の 102 面の 1 行を直す前に戻す。見つける：AL34・AL29）。
 
+## 10.8 ペンギンの スノードーム：山・旅・サンタ（v99。GW14〜16・MG47〜55）
+
+- **GW4（斜面）**：pick は今も「方向×R_P」を返す。山の斜面を押したときは、project() の 2 点（ペンギンと地平線）から画面と世界の対応を求め、`L.height` だけで光線を進めた最初の地面と比べる（rayGround を使わない別の道）。ずれが大きい点が 1 割を超えたら不合格。MG53（rayGround が球に当たる）を見つける。
+- **GW6（構図）**：時刻を止め（`setHidden`）、5・7.3・20・41 秒と峰の上で測る。範囲は B の実測に余りを足し、約束の外枠の中に収める。
+- **GW11**：13 か所（村 6・森 2・峰 4・山の家 1）で、三角形 5 万（最大 4.65 万）・描く回数 16・chunksVisible 10・gifts 12・半透明 1・光 2 を測る。
+- **GW14**：北向きで緑（オーロラ）が空に出る・反対向きでは出ない・向きで月の位置が動く（月・サンタの近くは縁の確認から外す）。
+- **GW15**：時間を止めて 0.25 秒ずつ進め、サンタの状態の順と、入っている間は動かないこと、出るときの灯り（gifts 3〜4）、ゆったりでは出ないことを見る。
+- **GW16**：models.js を動的に読み、家 0〜2 の屋根の棟と煙突が `CONST.HOUSE_TOP` と 0.005 以内で、煙突の先が棟より上。
+- **変異 MG47〜MG55**：README の節のとおり（MG56〜58 は眺めるモード）。MG34 は置換元が 2 か所あり先頭だけ置き換わる（GL4・GL8・GL16 が見つける）。
+- 気づいた点（games/ は触らない）：main.js の debug 命令 `goto {hut}` が SCENE の項目に `n` が無く `ok:false` になる（GW11 は nx・ny・nz で置く）。
+- **GW17（ずっと眺めるモード。決定 #94）**：`navigator.wakeLock` を initScript で差し替え（request の引数と release の回数を記録）、無い場合・断られる場合も別のページで確かめる。押す→`body.watching`・`state().watching`・topBar／ゆらす／ながめるが opacity 0・pointer-events none・aria-hidden。`advance(40)` で旅が進む（tour.i か距離）。実時間で watchSkips が増える。もどすタップのあと `tour.tap` が 0（行き先にしない）・ゆらさない、0.5 秒あとのタップは `tour.tap` 1。実時間の項目は `flaky`。MG56（描くのを半分）・MG57（タップでもどる）・MG58（Wake Lock）を見つける。

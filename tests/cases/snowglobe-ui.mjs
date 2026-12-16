@@ -83,7 +83,9 @@ const edgeRows = (p) => p.evaluate(() => {
   if (!gl) return { err: 'webgl2 の文脈が取れない' };
   const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, buf = new Uint8Array(4);
   const top = { sky: 0, n: 0, seen: [] }, bot = { ground: 0, n: 0, miss: [] };
+  const pj = window.__snow.project(), near = (o, nx, ny) => !!o && o.on && Math.hypot(o.x - nx, o.y - ny) < 0.08;   // 月・サンタの点の近くは、空の色の確かめから除く
   for (let i = 1; i < 40; i++) for (const dy of [2, 5]) {
+    if (pj && (near(pj.moon, i / 20 - 1, 1 - 2 * (dy + 0.5) / h) || near(pj.santa, i / 20 - 1, 1 - 2 * (dy + 0.5) / h))) continue;
     gl.readPixels(Math.floor(w * i / 40), h - 1 - dy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); top.n++;
     const mx = Math.max(buf[0], buf[1], buf[2]);
     if (mx < 0.85 * 255 && buf[2] > buf[0]) top.sky++;
@@ -101,7 +103,7 @@ const edgeRows = (p) => p.evaluate(() => {
 const hookPick = (p) => p.evaluate(() => {
   const cv = document.getElementById('dome');
   window.__pk = null;
-  cv.addEventListener('pointerup', (e) => { window.__pk = { cx: e.clientX, cy: e.clientY, p: window.__snow.pick(e.clientX, e.clientY) }; });
+  cv.addEventListener('pointerup', (e) => { const cm = window.__snow.logic.camera(window.__snow.state()); window.__pk = { cx: e.clientX, cy: e.clientY, p: window.__snow.pick(e.clientX, e.clientY), cam: [cm.x, cm.y, cm.z] }; });
 });
 // 星の見えている所のタップの候補（画面の座標）。地平線より下の地面で、ペンギンから表面の距離がいちばん遠い点を選ぶ
 async function farTapPoint(page) {
@@ -132,6 +134,45 @@ const skyPoint = (page) => page.evaluate(() => {
     if (S.pick(cx, cy) === null && el && el.id === 'dome') return { cx, cy };
   }
   return null;
+});
+// 峰の上から見える斜面の点：画面の格子で pick を取り、その向きの地面の高さ（logic.height）が高い点を選ぶ（平らな球に当てただけなら h はほぼ 0）
+const slopePoint = (page) => page.evaluate(() => {
+  const S = window.__snow, L = S.logic, C = L.CONST, R = C.R_P, r = document.getElementById('dome').getBoundingClientRect();
+  S.advance(0.01);
+  const st = S.state(), cm = L.camera(st), P = [cm.x, cm.y, cm.z], c = st.chick, pj = S.project();
+  // カメラの向き（右・上・前）。画面の NDC と 世界の点の対応を、project() の 2 点（ペンギンの体の真ん中・地平線の点）から合わせる（独立の確かめ：pick・rayGround を使わない）
+  const nrm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const crs = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const fwd = nrm([cm.tx - P[0], cm.ty - P[1], cm.tz - P[2]]), right = nrm(crs(fwd, [cm.ux, cm.uy, cm.uz])), up = crs(right, fwd);
+  const hh = 0.5 * C.CHICK_H * C.CHICK_SCALE, B = [c.x + c.ux * hh, c.y + c.uy * hh, c.z + c.uz * hh];
+  const pl = Math.hypot(P[0], P[1], P[2]), U0 = [P[0] / pl, P[1] / pl, P[2] / pl];
+  let F = [fwd[0] - dot(fwd, U0) * U0[0], fwd[1] - dot(fwd, U0) * U0[1], fwd[2] - dot(fwd, U0) * U0[2]]; F = nrm(F);
+  const th = Math.acos(Math.min(1, R / pl)), Hp = [R * (Math.cos(th) * U0[0] + Math.sin(th) * F[0]), R * (Math.cos(th) * U0[1] + Math.sin(th) * F[1]), R * (Math.cos(th) * U0[2] + Math.sin(th) * F[2])];
+  const yz = (W) => { const v = [W[0] - P[0], W[1] - P[1], W[2] - P[2]]; return [dot(v, right) / dot(v, fwd), dot(v, up) / dot(v, fwd)]; };
+  const q1 = yz(B), q2 = yz(Hp), aspect = r.width / r.height;
+  const bY = (pj.chick.y - pj.horizon.y) / (q1[1] - q2[1]), sY = pj.chick.y - bY * q1[1], aX = bY / aspect;
+  const ray = (nx, ny) => nrm([fwd[0] + right[0] * (nx / aX) + up[0] * ((ny - sY) / bY), fwd[1] + right[1] * (nx / aX) + up[1] * ((ny - sY) / bY), fwd[2] + right[2] * (nx / aX) + up[2] * ((ny - sY) / bY)]);
+  const ownHit = (D) => {   // 自分で進める：logic.height だけを使う
+    for (let t = 1; t < 40; t += 0.02) {
+      const x = P[0] + D[0] * t, y = P[1] + D[1] * t, z = P[2] + D[2] * t, rr = Math.hypot(x, y, z);
+      if (rr - (R + L.height(x / rr, y / rr, z / rr)) <= 0) return [x / rr * R, y / rr * R, z / rr * R];
+    }
+    return null;
+  };
+  let best = null, count = 0, total = 0, dev = 0, devAt = null, nHit = 0, nBad = 0;
+  for (let fy = 0.45; fy <= 0.86; fy += 0.04) for (let fx = 0.08; fx <= 0.92; fx += 0.06) {
+    const cx = r.left + fx * r.width, cy = r.top + fy * r.height;
+    if (cy > r.bottom - 110 && cx > r.right - 110) continue;   // ゆらすボタン
+    const p = S.pick(cx, cy);
+    total++;
+    if (!p) continue;
+    const l = Math.hypot(p.x, p.y, p.z), h = L.height(p.x / l, p.y / l, p.z / l);
+    if (h >= 0.3) { count++; if (!best || h > best.h) best = { cx, cy, h }; }
+    const e = ownHit(ray(fx * 2 - 1, 1 - fy * 2));
+    if (e) { const d = Math.hypot(e[0] - p.x, e[1] - p.y, e[2] - p.z); nHit++; if (d > 0.3) nBad++; if (d > dev) { dev = d; devAt = { fx, fy, d }; } }
+  }
+  return { best, count, total, dev, devAt, nHit, nBad, cal: { bY, sY, aX } };
 });
 // ゴールが タップの点（pick）に合っているか：pick の点から 0.1 以内、または吸い付いた物（goal.k ≥ 0）の r + TAP_SNAP の中
 const goalMatches = (page) => page.evaluate(() => {
@@ -290,6 +331,17 @@ export const tests = [
       const pt2 = await farTapPoint(page);
       await t.tap(pt2.cx, pt2.cy);
       check('実時間：キャンセルのあとの次のタップで go になる', await until(page, () => window.__snow.state().mode === 'go', null, 5000), await st(page));
+      // 4) 山の斜面（第 4 版）：峰の上へ行き、斜面の点をタップ → pick は地面（山の面）に当たり、目当てがその点の向き（R_P）から 0.1 以内
+      await toWander(page);
+      await page.evaluate(() => { const S = window.__snow, L = S.logic, n = L.WORLD.peaks[0].n; L.placeChick(S.state(), n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]); S.advance(2); });
+      const sl = await slopePoint(page);
+      check(`峰の上から見える斜面の点がある（高さ h ≧ 0.3 の点が ${sl.count}／${sl.total} 個。いちばん高い所 h=${sl.best ? sl.best.h.toFixed(2) : '?'}）`, !!sl.best && sl.count >= 4, sl);
+      if (sl.best) {
+        await t.tap(sl.best.cx, sl.best.cy);
+        check('実時間：山の斜面をタップすると mode が go になる', await until(page, () => window.__snow.state().mode === 'go' || window.__snow.state().mode === 'circle', null, 5000), await st(page));
+        const gm2 = await goalMatches(page);
+        check(`見える画面の点（格子 ${sl.total} 個）の pick が、自分で進めた「最初に地面に当たる点」と 9 割以上が 0.3 以内（ずれた点 ${sl.nBad}／${sl.nHit}。物〔家・木〕の球に当たる点は地面と別なので数点は許す）・目当ては pick の点から 0.1 以内`, gm2.ok && sl.nHit >= 50 && sl.nBad <= sl.nHit * 0.1, { sl, gm2 });
+      }
       await ctx.close();
     },
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
@@ -339,29 +391,37 @@ export const tests = [
     },
   },
   {
-    id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で 5・7.3・20・41 秒たったとき（__snow.project() の chick・horizon）、縦は地平線の y が −0.05〜0.35・ペンギンの y が 0.0〜0.6、横は地平線の y が −0.45〜0.15・ペンギンの y が −0.2〜0.55、どれもペンギンの x が −0.95〜0.95・上の行が空の色（地面の雪の白ではない）・下の行の真ん中の半分が地面か物（pick が当たる）',
+    id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で、ループを止めて時刻を決め（5・7.3・20・41 秒）、さらに峰の上（goto { peak: 0 }・advance(2)）で __snow.project() の chick・horizon：地平線とペンギンの y・x が B の実測に余りを足した範囲・上の行が空の色（月とサンタの点は除く）・下の行が地面か物',
     async run({ browser, check }) {
-      // 範囲は約束 §3.10.5 の計算（縦：地平線 0.06〜0.20・ペンギン 0.22〜0.37／横：地平線 −0.25〜−0.01・ペンギン 0.04〜0.30）に余りを足した物（約束 §8.2 GW6・決定 #36）
-      const RANGE = { port: { hor: [-0.05, 0.35], pen: [0.0, 0.6] }, land: { hor: [-0.45, 0.15], pen: [-0.2, 0.55] } };
+      // 範囲：B の実測（縦：地平線 y −0.122〜0.002・ペンギン x −0.074〜0.269・y 0.026〜0.237／横：地平線 −0.391〜−0.185・ペンギン y −0.143〜0.212）に余りを足した物。
+      // 約束 §8.2 の第 4 版の外枠（縦の地平線 [−0.2, 0.35]・ペンギン y [0.0, 0.6]・横の地平線 [−0.45, 0.15]・ペンギン y [−0.2, 0.55]）の内側に収める
+      const RANGE = {
+        port: { hor: [-0.2, 0.1], penY: [0.0, 0.4], penX: [-0.4, 0.5] },
+        land: { hor: [-0.45, -0.1], penY: [-0.2, 0.35], penX: [-0.5, 0.5] },
+      };
       for (const v of [...PORTRAITS(), ...LANDSCAPES()]) {
         const portrait = v.h > v.w;
         const R = portrait ? RANGE.port : RANGE.land;
         const { ctx, page } = await openG(browser, 'GW6', { v });
-        let tNow = 0;
-        for (const T of [5, 7.3, 20, 41]) {
-          await page.evaluate((d) => window.__snow.advance(d), T - tNow); tNow = T;
-          const lb = `${v.label}（${T} 秒）`;
+        await setHidden(page, true);   // 実時間のループを止める（時刻を決めて測る。巡回の極端な瞬間は範囲の外に出うるので、時刻は決める）
+        const measure = async (lb) => {
           const pj = await page.evaluate(() => window.__snow.project());
-          check(`${lb}：__snow.project() が { chick, horizon } を返す`, !!pj && ['chick', 'horizon'].every((k) => pj[k] && Number.isFinite(pj[k].x) && Number.isFinite(pj[k].y)), pj);
-          if (!pj || !pj.chick || !pj.horizon) break;
+          check(`${lb}：__snow.project() が { chick, horizon, moon, santa } を返す`, !!pj && ['chick', 'horizon'].every((k) => pj[k] && Number.isFinite(pj[k].x) && Number.isFinite(pj[k].y)), pj);
+          if (!pj || !pj.chick || !pj.horizon) return;
           const H = pj.horizon, C = pj.chick;
           check(`${lb}：地平線の y が ${R.hor[0]}〜${R.hor[1]}（${H.y.toFixed(3)}）`, H.y >= R.hor[0] && H.y <= R.hor[1], pj);
-          check(`${lb}：ペンギンの y が ${R.pen[0]}〜${R.pen[1]}（${C.y.toFixed(3)}）`, C.y >= R.pen[0] && C.y <= R.pen[1], pj);
-          check(`${lb}：ペンギンの x が −0.95〜0.95（${C.x.toFixed(3)}）`, C.x >= -0.95 && C.x <= 0.95, pj);
+          check(`${lb}：ペンギンの y が ${R.penY[0]}〜${R.penY[1]}（${C.y.toFixed(3)}）・x が ${R.penX[0]}〜${R.penX[1]}（${C.x.toFixed(3)}）`, C.y >= R.penY[0] && C.y <= R.penY[1] && C.x >= R.penX[0] && C.x <= R.penX[1], pj);
           const rows = await edgeRows(page);
-          check(`${lb}：画面のいちばん上の行が空の色（${rows.top ? rows.top.sky : '?'}/${rows.top ? rows.top.n : '?'} 点。読んだ色 ${JSON.stringify(rows.top && rows.top.seen)}）`, !rows.err && rows.top.sky >= rows.top.n * 0.9, rows);
+          check(`${lb}：画面のいちばん上の行が空の色（${rows.top ? rows.top.sky : '?'}/${rows.top ? rows.top.n : '?'} 点。月・サンタの近くは除く。読んだ色 ${JSON.stringify(rows.top && rows.top.seen)}）`, !rows.err && rows.top.sky >= rows.top.n * 0.9, rows);
           check(`${lb}：画面のいちばん下の行の真ん中の半分が地面か物（pick が当たる ${rows.bot ? rows.bot.ground : '?'}/${rows.bot ? rows.bot.n : '?'} 点。外れ ${JSON.stringify(rows.bot && rows.bot.miss)}）`, !rows.err && rows.bot.ground === rows.bot.n, rows);
+        };
+        for (const T of [5, 7.3, 20, 41]) {
+          await page.evaluate((T) => { const s = window.__snow.state(); window.__snow.advance(Math.max(0, T - s.t)); }, T);
+          await measure(`${v.label}（${T} 秒）`);
         }
+        // 峰の上（山脈 0 の主峰）
+        await page.evaluate(() => { const S = window.__snow, L = S.logic, n = L.WORLD.peaks[0].n; L.placeChick(S.state(), n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]); S.advance(2); });
+        await measure(`${v.label}（峰の上）`);
         await ctx.close();
       }
     },
@@ -373,6 +433,8 @@ export const tests = [
       {
         const { ctx, page } = await openG(browser, 'GW7a', { help: false });
         const shown = await vis(page, '#helpOverlay');
+        const howto = await page.evaluate(() => [...document.querySelectorAll('#helpOverlay dl.howto > div')].map((d) => { const t = d.querySelector('dt'); return t ? t.textContent.trim() : ''; }));
+        check(`あそびかたに「やま」の行がある（見出し：${howto.join('・')}）`, howto.includes('やま') && howto.includes('ペンギン'), howto);
         const reach = await page.evaluate(() => { const e = document.getElementById('backBtn'), r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { ok: !!t && (t === e || e.contains(t)), href: e.href, w: r.width, h: r.height }; });
         check(`あそびかたのカードを出したままでも ← メニュー が押せる（覆われない・44px 以上・href ${reach.href}）`, shown && reach.ok && reach.href === BASE && reach.w >= 44 && reach.h >= 44, reach);
         await page.click('#backBtn');
@@ -395,7 +457,7 @@ export const tests = [
         });
         check(`メニューにスノードームのカードがある（${card && card.text}）`, !!card && /スノードーム/.test(card.text) && /ペンギン/.test(card.text) && card.art, card);
         check('カードに Best の行（.best・「ベスト」「まだ記録なし」）が無い', !!card && !card.best && !/ベスト|Best|記録/.test(card.text + card.aria), card);
-        check('説明に「ペンギン」「iPhone 15」・「しさくちゅう」の札（公開の最初の版）', !!card && /ペンギン/.test(card.text) && /iPhone 15/.test(card.text) && card.tag === 'しさくちゅう', card);
+        check('説明に「ペンギン」「やま」「iPhone 15」・「しさくちゅう」の札（v99 までは札がある。v100 で外すときは、ここを「札が無い」に直す）', !!card && /ペンギン/.test(card.text) && /やま/.test(card.text) && /iPhone 15/.test(card.text) && card.tag === 'しさくちゅう', card);
         await ctx.close();
       }
     },
@@ -499,25 +561,36 @@ export const tests = [
     },
   },
   {
-    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：6 つの村の上（goto で ±x・±y・±z）と 2 つの林の上（(1,1,1)・(−1,−1,−1)）で advance(1) のあと、描く回数 16 以下・三角形 2 万以下・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 1400・movers 18・chunks 12・chunksVisible 6 以下・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 560・ゆらしても wobT と cam.shakeT が 0。デバッグの cam・scale は範囲に切る',
+    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：6 つの村・2 つの林・峰 4（0・3・6・9）・山の家 1 の上で advance(1) のあと、描く回数 16 以下・三角形 5 万以下（最大は 46,500 以下＝余裕 7% 以上）・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 1400・movers 18・chunks 12・chunksVisible 10 以下・gifts 12 以下・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 560・ゆらしても wobT と cam.shakeT が 0。デバッグの cam・scale は範囲に切る',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW11');
+      await setHidden(page, true);   // 実時間のループを止める（測る時刻を決める）
       const pick = async () => page.evaluate(() => { window.__snow.advance(0.2); return window.__snow.stats(); });
-      const lim = (s) => s && s.calls > 0 && s.calls <= 16 && s.triangles > 0 && s.triangles <= 20000 && s.transparent <= 1 && s.lights <= 2 && s.pointLights === 0 && s.shadow === false && s.snow <= 3000;
+      const lim = (s) => s && s.calls > 0 && s.calls <= 16 && s.triangles > 0 && s.triangles <= 50000 && s.transparent <= 1 && s.lights <= 2 && s.pointLights === 0 && s.shadow === false && s.snow <= 3000 && s.gifts <= 12;
       const a = await pick();
-      check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦2 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 1400）`, lim(a) && a.snow === 1400, a);
-      check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦6）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 6, a);
+      check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦5 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 1400）`, lim(a) && a.snow === 1400, a);
+      check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦10）・gifts ${a.gifts}（≦12）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 10 && a.gifts <= 12, a);
       check(`ピクセル比は端末のまま（dpr ${a.dpr}。この画面は 2）`, a.dpr === 2, a);
-      // 6 つの村・2 つの林の上
-      const spots = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 1], [-1, -1, -1]];
-      const worst = { calls: 0, triangles: 0, vis: 0 }; let allOk = true; const bad = [];
-      for (const [x, y, z] of spots) {
-        const s = await page.evaluate(([x, y, z]) => { const ok = window.__snow.logic.placeChick(window.__snow.state(), x, y, z); window.__snow.advance(1); return { ok, st: window.__snow.stats() }; }, [x, y, z]);
-        const good = s.ok && lim(s.st) && s.st.movers === 18 && s.st.chunks === 12 && s.st.chunksVisible <= 6;
-        if (!good) { allOk = false; bad.push({ at: [x, y, z], s }); }
+      // 6 つの村・2 つの林・峰 4・山の家 1 の上
+      const spots = [['村 +x', [1, 0, 0]], ['村 −x', [-1, 0, 0]], ['村 +y', [0, 1, 0]], ['村 −y', [0, -1, 0]], ['村 +z', [0, 0, 1]], ['村 −z', [0, 0, -1]],
+        ['林 (1,−1,1)', [1, -1, 1]], ['林 (−1,−1,−1)', [-1, -1, -1]], ['峰 0', { peak: 0 }], ['峰 3', { peak: 3 }], ['峰 6', { peak: 6 }], ['峰 9', { peak: 9 }], ['山の家 0', { hut: 0 }]];
+      const worst = { calls: 0, triangles: 0, vis: 0 }; const bad = []; const per = [];
+      for (const [name, at] of spots) {
+        const s = await page.evaluate((at) => {
+          const S = window.__snow, L = S.logic;
+          let n = at;
+          if (!Array.isArray(at)) {
+            if (at.peak !== undefined) n = L.WORLD.peaks[at.peak].n; else { const o = L.SCENE.find((o) => o.id === 'hut' + at.hut); n = [o.nx, o.ny, o.nz]; }
+            n = [n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]];
+          }
+          const ok = L.placeChick(S.state(), n[0], n[1], n[2]); S.advance(1); return { ok, st: S.stats() };
+        }, at);
+        const good = s.ok && lim(s.st) && s.st.movers === 18 && s.st.chunks === 12 && s.st.chunksVisible <= 10;
+        per.push(`${name} ${s.st.calls}/${s.st.triangles}/${s.st.chunksVisible}`);
+        if (!good) bad.push({ name, s });
         worst.calls = Math.max(worst.calls, s.st.calls); worst.triangles = Math.max(worst.triangles, s.st.triangles); worst.vis = Math.max(worst.vis, s.st.chunksVisible);
       }
-      check(`8 か所（6 つの村・2 つの林）の上：最大で 描く ${worst.calls} 回・三角形 ${worst.triangles}・見える区画 ${worst.vis}（上限を超えない）`, allOk, bad);
+      check(`13 か所（村 6・林 2・峰 4・山の家 1）の上：最大で 描く ${worst.calls} 回（≦16）・三角形 ${worst.triangles}（≦ 46,500＝上限 5 万に余裕 7% 以上）・見える区画 ${worst.vis}（≦10）`, bad.length === 0 && worst.triangles <= 46500, { bad, per });
       await page.tap('#shakeBtn');
       const b = await pick();
       const pt = await farTapPoint(page);
@@ -622,5 +695,165 @@ export const tests = [
       }
     },
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
+  },
+  {
+    id: 'GW14', tier: 'full', title: 'スノードーム 空（オーロラと月が世界に固定）：峰の上で北（AURORA_N）を向くと上のほうにオーロラの緑の点がある／反対側（−AURORA_N の上空）では無い・ペンギンが向きを変えると project().moon が画面の中を動く（月がカメラに付いていない）',
+    async run({ browser, check }) {
+      const { ctx, page } = await openG(browser, 'GW14');
+      await setHidden(page, true);   // 実時間のループを止める（向きと時刻を決めて測る）
+      const AN = (() => { const l = Math.hypot(1, -0.3, 1); return [1 / l, -0.3 / l, 1 / l]; })();   // オーロラの北極（約束 §4.3・決定 #80）
+      // ペンギンを at の向きの上空へ置き、前を want（接平面へ直す）へ向けて、1 回描いた画面の緑の点（オーロラ）を数える。placeChick は今の前を残すので、前を先に書く
+      const look = (at, want) => page.evaluate(([at, want]) => {
+        const S = window.__snow, L = S.logic, s = S.state(), c = s.chick;
+        const l = Math.hypot(at[0], at[1], at[2]), u = [at[0] / l, at[1] / l, at[2] / l], d = u[0] * want[0] + u[1] * want[1] + u[2] * want[2];
+        let f = [want[0] - d * u[0], want[1] - d * u[1], want[2] - d * u[2]]; const fl = Math.hypot(f[0], f[1], f[2]) || 1; f = f.map((v) => v / fl);
+        c.fx = f[0]; c.fy = f[1]; c.fz = f[2];
+        L.placeChick(s, at[0], at[1], at[2]);
+        S.advance(0.1);
+        const gl = document.getElementById('dome').getContext('webgl2'), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, buf = new Uint8Array(4);
+        let green = 0, n = 0; const seen = [];
+        const hy = S.project().horizon.y;   // 地平線（の少し上）より上だけ（下は木・地面の緑）
+        for (let i = 1; i < 48; i++) for (let j = 1; j < 24; j++) {
+          gl.readPixels(Math.floor(w * i / 48), h - 1 - Math.floor(h * (1 - (hy + 0.05)) / 2 * j / 24), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); n++;
+          if (buf[1] >= 50 && buf[1] > buf[0] + 25 && buf[1] >= buf[2] * 0.9) { green++; if (seen.length < 3) seen.push([buf[0], buf[1], buf[2]]); }
+        }
+        return { green, n, seen, moon: S.project().moon };
+      }, [at, want]);
+      const peak0 = await page.evaluate(() => { const n = window.__snow.logic.WORLD.peaks[0].n; return [n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]]; });
+      const north = await look(peak0, AN);
+      check(`山脈 0 の主峰の上で北（AURORA_N）を向くと、地平線より上の空にオーロラの緑の点がある（${north.green}／${north.n} 点。例 ${JSON.stringify(north.seen)}）`, north.green >= 5, north);
+      const south = await look(AN.map((v) => -v), [0, 1, 0]);
+      check(`反対（−AURORA_N の上空）では緑の点が無い（${south.green}／${south.n} 点）`, south.green === 0, south);
+      // 月：同じ場所で向きだけ 3 とおり（0°・90°・180°）にして、project().moon の画面の位置が動く（カメラに付いていれば動かない）
+      const dirs = [];
+      for (const ang of [0, Math.PI / 2, Math.PI]) {
+        const l = Math.hypot(...peak0), u = peak0.map((v) => v / l);
+        const e1 = [-u[1], u[0], 0], el = Math.hypot(...e1), a = e1.map((v) => v / el), b = [u[1] * a[2] - u[2] * a[1], u[2] * a[0] - u[0] * a[2], u[0] * a[1] - u[1] * a[0]];
+        dirs.push([0, 1, 2].map((i) => Math.cos(ang) * a[i] + Math.sin(ang) * b[i]));
+      }
+      const ms = [];
+      for (const d of dirs) ms.push((await look(peak0, d)).moon);
+      const spread = Math.max(...[[0, 1], [0, 2], [1, 2]].map(([i, j]) => Math.hypot(ms[i].x - ms[j].x, ms[i].y - ms[j].y)));
+      check(`ペンギンの向きを 0°・90°・180° に変えると project().moon が画面の中を動く（最大の動き ${spread.toFixed(2)}・≧0.3。月はカメラでなく世界に固定）`, ms.every((m) => Number.isFinite(m.x) && Number.isFinite(m.y)) && spread >= 0.3, ms);
+      await ctx.close();
+    },
+  },
+  {
+    id: 'GW15', tier: 'full', title: 'スノードーム サンタ：飛ぶ → 降りる → 入る → 中 → 出る → 飛び立つ の順・中の間は人の大きさ 0・出たあとにプレゼント 3〜4 個（stats().gifts）・その家の窓が灯る・描く回数 16 以下／動きを減らす（calm）では出ない・gifts 0',
+    async run({ browser, check }) {
+      const { ctx, page } = await openG(browser, 'GW15');
+      await setHidden(page, true);   // 実時間のループを止め、advance だけで進める（決定的）
+      const r = await page.evaluate(() => {
+        const S = window.__snow, L = S.logic;
+        let prev = L.santa(S.state()), seq = [prev.st], insideMs = [], maxCalls = 0, done = null, flyY = [];
+        const t0 = S.state().t;
+        for (let i = 0; i < 1000 && !done; i++) {
+          S.advance(0.25);
+          const sa = L.santa(S.state()), stt = S.stats();
+          maxCalls = Math.max(maxCalls, stt.calls);
+          if (sa.st === 'inside') insideMs.push(sa.ms);
+          if (sa.st !== prev.st) {
+            seq.push(sa.st);
+            if (prev.st === 'exit' && sa.st === 'takeoff') {
+              const ss = S.state(), k = ss.santa.k;
+              done = { gifts: stt.gifts, n: ss.santa.gifts.n, k, lightT: ss.lights[k].t, hold: L.CONST.LIGHT_HOLD, t: ss.t - t0 };
+            }
+          }
+          prev = sa;
+        }
+        return { seq, insideMs, maxCalls, done, on: L.santa(S.state()).on };
+      });
+      const want = ['fly', 'land', 'enter', 'inside', 'exit', 'takeoff'];
+      check(`状態の順が ${want.join(' → ')}（見えた順：${r.seq.join(' → ')}）・はじめから on`, r.on !== false && want.every((w, i) => r.seq[i] === w), r);
+      check(`inside の間（${r.insideMs.length} 回見た）サンタ（人）の大きさ ms が 0（描かれない）`, r.insideMs.length >= 4 && r.insideMs.every((m) => m === 0), r.insideMs);
+      check(`exit の終わりに、プレゼントが 3〜4 個（stats().gifts ${r.done && r.done.gifts}・state ${r.done && r.done.n}）`, !!r.done && r.done.gifts >= 3 && r.done.gifts <= 4 && r.done.n >= 3 && r.done.n <= 4, r.done);
+      check(`その家（k ${r.done && r.done.k}）の窓が灯る（lights.t ${r.done && r.done.lightT.toFixed(2)} が LIGHT_HOLD ${r.done && r.done.hold} の近く）`, !!r.done && r.done.lightT >= r.done.hold - 1, r.done);
+      check(`配達のあいだ描く回数が 16 以下（最大 ${r.maxCalls}）`, r.maxCalls > 0 && r.maxCalls <= 16, r);
+      await ctx.close();
+      // 動きを減らす
+      const k = await openG(browser, 'GW15 calm', { opts: { reducedMotion: 'reduce' } });
+      await setHidden(k.page, true);
+      const c = await k.page.evaluate(() => { const S = window.__snow; S.advance(60); return { on: S.logic.santa(S.state()).on, gifts: S.stats().gifts, calm: S.state().calm }; });
+      check(`calm ではサンタが出ない（on ${c.on}）・gifts 0（${c.gifts}）`, c.calm === true && c.on === false && c.gifts === 0, c);
+      await k.ctx.close();
+    },
+  },
+  {
+    id: 'GW16', tier: 'full', title: 'スノードーム 煙突：models の house(0〜2) の userData.ridge・chimney が CONST.HOUSE_TOP と 0.005 以内で同じ（棟・煙突のてっぺん・横の位置）・煙突のてっぺんが棟より上',
+    async run({ browser, check }) {
+      const { ctx, page } = await openG(browser, 'GW16');
+      const r = await page.evaluate(async () => {
+        const M = await import('./models.js'), HT = window.__snow.logic.CONST.HOUSE_TOP, out = [];
+        for (let i = 0; i < 3; i++) {
+          const u = M.house(i).userData, t = HT[i];
+          out.push({ i, ridge: u.ridge.y, chimY: u.chimney.y, chimX: u.chimney.x, chimZ: u.chimney.z, tRidge: t.ridge, tCtop: t.ctop, tCx: t.cx, tCz: t.cz });
+        }
+        return out;
+      });
+      for (const o of r) {
+        check(`house(${o.i})：棟 ${o.ridge.toFixed(3)} が HOUSE_TOP の ridge ${o.tRidge} と 0.005 以内`, Math.abs(o.ridge - o.tRidge) <= 0.005, o);
+        check(`house(${o.i})：煙突のてっぺん ${o.chimY.toFixed(3)} が ctop ${o.tCtop}・横 ${o.chimX.toFixed(3)} が cx ${o.tCx}・奥行き ${o.chimZ.toFixed(3)} が cz ${o.tCz} と 0.005 以内`, Math.abs(o.chimY - o.tCtop) <= 0.005 && Math.abs(o.chimX - o.tCx) <= 0.005 && Math.abs(o.chimZ - o.tCz) <= 0.005, o);
+        check(`house(${o.i})：煙突のてっぺんが棟より上（${o.chimY.toFixed(3)} > ${o.ridge.toFixed(3)}）`, o.chimY > o.ridge, o);
+      }
+      await ctx.close();
+    },
+  },
+  {
+    id: 'GW17', tier: 'full', cdp: 'CDP のタッチ操作（もどすタップ）', title: 'スノードーム ずっと眺めるモード（決定 #94）：［ながめる］44px 以上 → body.watching・state().watching・メニュー・？・♪・ゆらすが見えない・旅が進む・タップでもどる（そのタップは行き先にしない。0.3 秒あとは使える）・Wake Lock を取る・離す・無い／断られても #watchNote を出して落ちない・モード中は描くのが半分（watchSkips）',
+    flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
+    async run({ browser, check }) {
+      const WL = () => {   // navigator.wakeLock の差し替え（呼ばれた回数と離した回数を記録）
+        window.__wl = { req: [], rel: 0 };
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: (t) => { window.__wl.req.push(t); return Promise.resolve({ release() { window.__wl.rel++; return Promise.resolve(); }, addEventListener() {} }); } } });
+      };
+      const { ctx, page } = await openG(browser, 'GW17', { opts: { initScript: WL } });
+      const t = await touch(ctx, page);
+      const btn = await page.evaluate(() => { const b = document.getElementById('watchBtn'); if (!b) return null; const r = b.getBoundingClientRect(); return { w: r.width, h: r.height, x: r.x, y: r.y, label: b.getAttribute('aria-label') }; });
+      check(`#watchBtn があり 44px 以上（${btn && btn.w.toFixed(0)}×${btn && btn.h.toFixed(0)}）・aria-label「ずっと ながめる」`, !!btn && btn.w >= 44 && btn.h >= 44 && /ずっと\s*ながめる/.test(btn.label || ''), btn);
+      check('はじめは眺めていない（body.watching なし・state().watching が false）', await page.evaluate(() => !document.body.classList.contains('watching') && window.__snow.state().watching !== true));
+      const s0 = await page.evaluate(() => { const T = window.__snow.state().tour; return { i: T.i, x: window.__snow.state().chick.x, y: window.__snow.state().chick.y, z: window.__snow.state().chick.z }; });
+      await t.tap(btn.x + btn.w / 2, btn.y + btn.h / 2);
+      check('［ながめる］を押すと body.watching・state().watching が true', await until(page, () => document.body.classList.contains('watching') && window.__snow.state().watching === true, null, 3000), await page.evaluate(() => ({ cls: document.body.className, w: window.__snow.state().watching })));
+      await sleep(600);   // 0.4 秒の消える動きのあと
+      const hid = await page.evaluate(() => ['topBar', 'shakeBtn', 'watchBtn'].map((id) => { const e = document.getElementById(id); const cs = getComputedStyle(e); return { id, op: +cs.opacity, pe: cs.pointerEvents, aria: e.getAttribute('aria-hidden') }; }));
+      check('メニュー・？・♪（topBar）・ゆらす・ながめるが見えない（opacity 0・pointer-events none・aria-hidden）', hid.every((h) => h.op < 0.05 && h.pe === 'none' && h.aria === 'true'), hid);
+      check('実時間：Wake Lock が screen で取られた（navigator.wakeLock.request が呼ばれた）', await until(page, () => window.__wl.req.length >= 1 && window.__wl.req[0] === 'screen', null, 3000), await page.evaluate(() => window.__wl));
+      // 旅が進み続ける
+      const adv = await page.evaluate(() => { const S = window.__snow; const T0 = S.state().tour.i, c0 = { ...S.state().chick }; S.advance(40); const s = S.state(), c = s.chick; return { i0: T0, i1: s.tour.i, moved: Math.hypot(c.x - c0.x, c.y - c0.y, c.z - c0.z), watching: s.watching }; });
+      check(`旅が進み続ける（tour.i ${adv.i0} → ${adv.i1}・動いた距離 ${adv.moved.toFixed(2)}）・まだ眺めている`, (adv.i1 !== adv.i0 || adv.moved > 0.3) && adv.watching === true, adv);
+      // 描くのが半分
+      const k0 = await page.evaluate(() => ({ f: window.__snow.stats().watchSkips, fr: window.__snow.state().t }));
+      await sleep(1500);
+      const k1 = await page.evaluate(() => window.__snow.stats().watchSkips);
+      check(`実時間：モード中は描くのを飛ばす（watchSkips ${k0.f} → ${k1}）`, k1 > k0.f, { k0, k1 });
+      // タップでもどる：行き先にしない
+      const pt = await farTapPoint(page);
+      check('もどすタップに使える、星の上の点がある', !!pt, pt);
+      await page.evaluate(() => { window.__snow.state().tour.tap = 0; });
+      await t.tap(pt.cx, pt.cy);
+      check('実時間：画面のどこかをタップするともどる（body.watching が消え state().watching が false）', await until(page, () => !document.body.classList.contains('watching') && window.__snow.state().watching === false, null, 3000), await page.evaluate(() => ({ cls: document.body.className, w: window.__snow.state().watching })));
+      await sleep(250);
+      const back = await page.evaluate(() => { const s = window.__snow.state(); return { tap: s.tour.tap, mode: s.mode, shakeT: s.shakeT, hid: ['topBar', 'shakeBtn', 'watchBtn'].map((id) => document.getElementById(id).getAttribute('aria-hidden')), rel: window.__wl.rel }; });
+      check(`もどしたタップは行き先にならない（tour.tap ${back.tap}）・ゆらさない（shakeT ${back.shakeT.toFixed ? back.shakeT.toFixed(2) : back.shakeT}）`, back.tap === 0 && !(back.shakeT > 0), back);
+      check('もどしたら表示が戻る（aria-hidden なし）・Wake Lock を離した', back.hid.every((a) => a === null) && back.rel >= 1, back);
+      await sleep(500);   // 0.3 秒の守りが明けたあとは、ふつうにタップで行き先になる
+      const pt2 = await farTapPoint(page);
+      await t.tap(pt2.cx, pt2.cy);
+      check('実時間：0.3 秒あとのタップは行き先になる（tour.tap 1・mode go）', await until(page, () => window.__snow.state().tour.tap === 1, null, 5000), await st(page));
+      await ctx.close();
+      // wakeLock が無い
+      const n = await openG(browser, 'GW17 no wakeLock', { opts: { initScript: () => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }); } } });
+      const errs = []; n.page.on('pageerror', (e) => errs.push(String(e)));
+      await n.page.evaluate(() => document.getElementById('watchBtn').click());
+      check('wakeLock が無くても眺めるモードに入れ、#watchNote が出る', await until(n.page, () => window.__snow.state().watching === true && !document.getElementById('watchNote').hidden, null, 3000), await n.page.evaluate(() => ({ w: window.__snow.state().watching, h: document.getElementById('watchNote').hidden })));
+      check('案内は「画面が きえることが あります」の文言・落ちない（pageerror 0）', await n.page.evaluate(() => /きえる/.test(document.getElementById('watchNote').textContent)) && errs.length === 0, errs);
+      await n.ctx.close();
+      // wakeLock が断られる
+      const d = await openG(browser, 'GW17 denied', { opts: { initScript: () => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: () => Promise.reject(new Error('NotAllowedError')) } }); } } });
+      const errs2 = []; d.page.on('pageerror', (e) => errs2.push(String(e)));
+      await d.page.evaluate(() => document.getElementById('watchBtn').click());
+      check('wakeLock が断られても #watchNote が出て、眺めるモードのまま・落ちない', await until(d.page, () => window.__snow.state().watching === true && !document.getElementById('watchNote').hidden, null, 3000) && errs2.length === 0, errs2);
+      await d.ctx.close();
+    },
   },
 ];
