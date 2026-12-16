@@ -80,12 +80,13 @@
     // そりの大きさ（render も SANTA_K を読む）・そりの長さの半分（u。render の stats().santaHalf と GW15 が比べる）・煙突とそりの後ろのすき間（決定 #99）
     SANTA_K: 3.2, SANTA_HALF_U: 0.2645, SANTA_CHIM_GAP: 0.06,
     GIFT_MAX: 12, GIFT_T: 90, GIFT_N: Object.freeze([3, 4]),
-    GIFT_FRONT: 0.10, GIFT_SIDE: 0.07,
-    // 家の棟と煙突のてっぺん（作り 0〜2。×0.8 済み。models の userData と同じ数。§4.4）
+    // 箱は玄関の前の段のすぐ前（玄関の面から GIFT_FRONT。家の側。決定 #100）・左右に GIFT_SIDE ずつ
+    GIFT_FRONT: 0.11, GIFT_SIDE: 0.12,
+    // 家の棟と煙突のてっぺん・玄関の面（front。中心から前へ。決定 #100）（作り 0〜2。×0.8 済み。models の userData と同じ数。§4.4）
     HOUSE_TOP: Object.freeze([
-      Object.freeze({ ridge: 0.624, cx: -0.16, cz: -0.064, ctop: 0.692 }),
-      Object.freeze({ ridge: 0.72, cx: 0.136, cz: -0.064, ctop: 0.788 }),
-      Object.freeze({ ridge: 0.592, cx: 0.16, cz: -0.064, ctop: 0.66 }),
+      Object.freeze({ ridge: 0.624, cx: -0.16, cz: -0.064, ctop: 0.692, front: 0.192 }),
+      Object.freeze({ ridge: 0.72, cx: 0.136, cz: -0.064, ctop: 0.788, front: 0.184 }),
+      Object.freeze({ ridge: 0.592, cx: 0.16, cz: -0.064, ctop: 0.66, front: 0.2 }),
     ]),
     LIGHT_HOLD: 30,
     LIGHT_FADE: 1.5,
@@ -842,19 +843,21 @@
   }
   // 先読み（サンタの前 f の方）
   function santaAhead(sa) { return lookAhead(sa.u[0], sa.u[1], sa.u[2], sa.f[0], sa.f[1], sa.f[2]); }
-  // 箱を置く（家 k の前。古い順に並べる。いっぱいなら古い物を消す）
+  // 箱を置く（家 k の玄関の前の段のすぐ前。玄関の面 front×大きさ ＋ GIFT_FRONT。決定 #100。古い順に並べる。いっぱいなら古い物を消す）
   function addGifts(s, k) {
     const sa = s.santa, G = sa.gifts, o = SCENE[k];
     const cnt = C.GIFT_N[0] + Math.floor(santaRnd(s) * (C.GIFT_N[1] - C.GIFT_N[0] + 1));
     const n = [o.nx, o.ny, o.nz], f = [o.fx, o.fy, o.fz], L = o.rl;
-    const base = along(n, f, o.r + C.GIFT_FRONT), rr = R_P + o.g;
+    const front = C.HOUSE_TOP[o.v % 3].front * (o.kind === 'hut' ? C.HUT_SCALE : 1);
+    const base = along(n, f, front + C.GIFT_FRONT), rr = R_P + o.g;
+    const c0 = Math.floor(santaRnd(s) * 4);   // 色（作り）は c0 から順に 1 つずつ＝1 軒の箱はどれも色と作りがちがう（決定 #100）
     for (let j = 0; j < cnt; j++) {
       if (G.n >= C.GIFT_MAX) dropGift(G, 0);
       const off = (j - (cnt - 1) / 2) * C.GIFT_SIDE / R_P;
       const p = norm3([base[0] + off * L[0], base[1] + off * L[1], base[2] + off * L[2]]);
       const i = G.n++;
       G.k[i] = k; G.t[i] = C.GIFT_T; G.x[i] = rr * p[0]; G.y[i] = rr * p[1]; G.z[i] = rr * p[2];
-      G.c[i] = Math.floor(santaRnd(s) * 4);
+      G.c[i] = (c0 + j) % 4;
     }
   }
   function dropGift(G, i) {

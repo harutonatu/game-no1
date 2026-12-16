@@ -737,6 +737,11 @@ const M = [
   // v100（決定 #99）：そりは棟にそって煙突と反対へずらして降りる（煙突がそりの下に埋まらない）
   ['MG67 ペンギンの スノードーム：そりの降りる点をずらさない（棟の真ん中に降りて煙突がそりの下に埋まる。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const sh = Math.max(0, C.SANTA_HALF_U + C.SANTA_CHIM_GAP - Math.abs(cx));', 'const sh = 0;'],
   ['MG68 ペンギンの スノードーム：SANTA_K だけ変えて SANTA_HALF_U を直さない（描くそりと降りる点の計算が食い違う。見つける：GW15）', '画面', 'games/snowglobe/logic.js', 'SANTA_K: 3.2, SANTA_HALF_U: 0.2645,', 'SANTA_K: 2.4, SANTA_HALF_U: 0.2645,'],
+  // v101（決定 #100）：トナカイの脚・プレゼントのリボン・玄関の前の箱・1 軒の箱の色がどれもちがう
+  ['MG69 ペンギンの スノードーム：トナカイの脚を作らない（箱の連なりに戻る。見つける：GW18）', '画面', 'games/snowglobe/models.js', '  g.userData.legs = [\n', '  g.userData.legs = [];\n  void [\n'],
+  ['MG70 ペンギンの スノードーム：プレゼントの箱にリボン（帯 2 本）を作らない（見つける：GW18）', '画面', 'games/snowglobe/models.js', 'const list = [boxG, bandX, bandZ, bow], n', 'const list = [boxG, bow], n'],
+  ['MG71 ペンギンの スノードーム：箱を前の版の所（家の r＋前へ。道の上）に置く（見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const base = along(n, f, front + C.GIFT_FRONT), rr = R_P + o.g;', 'const base = along(n, f, o.r + C.GIFT_FRONT), rr = R_P + o.g;'],
+  ['MG72 ペンギンの スノードーム：1 軒の箱がみな同じ色（見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'G.c[i] = (c0 + j) % 4;', 'G.c[i] = c0;'],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;

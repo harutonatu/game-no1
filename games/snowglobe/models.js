@@ -176,6 +176,8 @@ export function house(i) {
   parts.push(part(box(0.11, 0.26, 0.11), C.stone, { pos: [H.chim, ctopBox - 0.13, CZ] }));
   parts.push(part(box(0.12, 0.025, 0.12), C.snow, { pos: [H.chim, ctopBox + 0.0125, CZ] }));
   parts.push(part(box(0.11, 0.22, 0.02), C.woodD, { pos: [0, 0.11, d / 2 + 0.005] }));
+  // 玄関の前の段（石。底なし。決定 #100：プレゼントはこの段のすぐ前に置く）
+  parts.push(part(boxU(0.2, 0.025, 0.07), C.stone, { pos: [0, 0.0125, d / 2 + 0.035] }));
   const wx = w * 0.3, wy = h * 0.58, ws = 0.1;
   const windows = [];
   for (const sx of [-1, 1]) {
@@ -192,6 +194,7 @@ export function house(i) {
   g.userData.height = (ctopBox + 0.025) * K; // 煙突の雪の板のてっぺんまで
   g.userData.ridge = { y: (h + rh) * K };
   g.userData.chimney = { x: H.chim * K, y: (ctopBox + 0.025) * K, z: CZ * K };
+  g.userData.front = (d / 2) * K;   // 玄関の面（家の中心から前へ。logic の HOUSE_TOP の front と同じ。GW16）
   return g;
 }
 
@@ -204,7 +207,8 @@ export function hut(i) {
     windows: u.windows.map((q) => Object.assign(sc3(q, k), q.side ? { side: true } : {})),
     height: u.height * k,
     ridge: { y: u.ridge.y * k },
-    chimney: sc3(u.chimney, k)
+    chimney: sc3(u.chimney, k),
+    front: u.front * k
   };
   return g;
 }
@@ -224,45 +228,219 @@ function boxU(x, y, z) {
   }
   return out;
 }
-const santaCol = { red: 0xb8322e, gold: 0xe0b040, skin: 0xf3cdb0, white: 0xffffff, antler: 0x6b4a32, nose: 0xff2a2a };
+const santaCol = {
+  red: 0xc8302c, redD: 0x8e2424, gold: 0xe8b84a, skin: 0xf3cdb0, white: 0xfaf7f0, black: 0x26232a, pink: 0xf0a090,
+  deer: 0x8a5a36, deerL: 0xa77a52, chest: 0xf1e6d2, antler: 0xd2b07e, hoof: 0x2e2420, harness: 0xc0302a,
+  sack: 0x8c5a3a, nose: 0xff2a2a
+};
+const NOSE_GLOW = 2.4;   // 先頭のトナカイの鼻：頂点の色を 2.4 倍（Lambert でも暗い所で赤く光って見える。決定 #100）
 
-// そり：原点＝底の真ん中・前＝+z。約 40 三角形。
+// 2 点 A → B の円柱（先細。rA は A の側・rB は B の側の半径。open で ふたなし）
+function limb(A, B, rA, rB, color, seg, open) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], len = Math.hypot(dx, dy, dz) || 1e-6;
+  const g = part(new THREE.CylinderGeometry(rB, rA, len, seg || 5, 1, open !== false), color);
+  _q.setFromUnitVectors(_p.set(0, 1, 0), _s.set(dx / len, dy / len, dz / len));
+  _m.compose(_p.set((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2), _q, _s.set(1, 1, 1));
+  g.applyMatrix4(_m);
+  return g;
+}
+// 軸 axis（'x'・'y'・'z'）まわりの輪（ふたなしの短い円柱）。中心 c・半径 r・幅 h
+function ring(c, r, h, color, axis, seg) {
+  const rot = axis === 'z' ? [Math.PI / 2, 0, 0] : axis === 'x' ? [0, 0, Math.PI / 2] : [0, 0, 0];
+  return part(new THREE.CylinderGeometry(r, r, h, seg || 8, 1, true), color, { pos: c, rot });
+}
+// 楕円の球（中心 c・半径 rx, ry, rz）
+const blob = (c, rx, ry, rz, color, w, h) => part(sphere(1, w || 6, h || 4), color, { pos: c, scale: [rx, ry, rz] });
+// 頂点の色を k 倍（1 より大きくてよい。光って見せる）
+function brighten(g, k) { const c = g.attributes.color.array; for (let i = 0; i < c.length; i++) c[i] *= k; return g; }
+// 前（+z）の頂点だけ z を k 倍（ふっくらしたおなか）
+function bulge(g, k) { const p = g.attributes.position; for (let v = 0; v < p.count; v++) if (p.getZ(v) > 0) p.setZ(v, p.getZ(v) * k); return g; }
+// 頂点の色を、条件 fn(x, y, z, nx, ny, nz) が真の所だけ hex に
+function paint(g, hex, fn) {
+  const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color;
+  _c.setHex(hex);
+  for (let v = 0; v < p.count; v++) if (fn(p.getX(v), p.getY(v), p.getZ(v), n.getX(v), n.getY(v), n.getZ(v))) c.setXYZ(v, _c.r, _c.g, _c.b);
+  return g;
+}
+
+// そり：原点＝底の真ん中・前＝+z・前後の端は z ±0.1 の中（render がこの長さでトナカイを並べ、GW15 が そりの長さの半分を見る）。
+// 横から見た形（座席・背もたれ・前が上へ巻いた板・後ろの荷台）を x の向きに押し出した赤い車体＋金のふち、
+// 前が上へ反るランナー 2 本（金）と支え、荷台のプレゼントの袋と箱。約 470 三角形。
 export function sleigh() {
   const p = [];
-  p.push(part(boxU(0.12, 0.05, 0.15), santaCol.red, { pos: [0, 0.045, -0.01] }));
-  p.push(part(boxU(0.12, 0.07, 0.016), santaCol.red, { pos: [0, 0.06, 0.075] }));
-  for (const sx of [-1, 1]) p.push(part(boxU(0.012, 0.02, 0.2), santaCol.gold, { pos: [sx * 0.05, 0.01, 0.0] }));
-  return merge(p);
-}
-
-// サンタ（小さな人形）：原点＝足もと・高さ約 0.12。約 41 三角形。
-export function santaMan() {
-  return merge([
-    part(new THREE.ConeGeometry(0.03, 0.06, 6, 1, true), santaCol.red, { pos: [0, 0.03, 0] }),
-    part(sphere(0.02, 5, 3), santaCol.skin, { pos: [0, 0.075, 0] }),
-    part(boxU(0.02, 0.014, 0.01), santaCol.white, { pos: [0, 0.066, 0.016] }),
-    part(new THREE.ConeGeometry(0.022, 0.045, 5, 1, true), santaCol.red, { pos: [0, 0.105, 0] })
+  const sh = new THREE.Shape();
+  sh.moveTo(-0.090, 0.020);
+  sh.lineTo(0.048, 0.020);
+  sh.quadraticCurveTo(0.080, 0.020, 0.082, 0.050);
+  sh.quadraticCurveTo(0.094, 0.088, 0.072, 0.086);
+  sh.quadraticCurveTo(0.062, 0.080, 0.056, 0.068);
+  sh.lineTo(0.040, 0.054);
+  sh.lineTo(-0.030, 0.054);
+  sh.quadraticCurveTo(-0.036, 0.100, -0.050, 0.100);
+  sh.lineTo(-0.058, 0.094);
+  sh.lineTo(-0.058, 0.050);
+  sh.lineTo(-0.090, 0.050);
+  sh.quadraticCurveTo(-0.096, 0.036, -0.090, 0.020);
+  const W = 0.11;
+  const ex = new THREE.ExtrudeGeometry(sh, { depth: W, bevelEnabled: false, curveSegments: 4 });
+  ex.rotateY(-Math.PI / 2);
+  ex.translate(W / 2, 0, 0);
+  const body = part(ex, santaCol.red);
+  // 横の大きな面は赤・ふち（上の面と前の巻き）は金・座席と荷台の床は こい赤
+  paint(body, santaCol.gold, (x, y, z, nx) => Math.abs(nx) < 0.5);
+  paint(body, santaCol.redD, (x, y, z, nx, ny) => Math.abs(nx) < 0.5 && ny > 0.7 && y < 0.06);
+  p.push(body);
+  // 横の金の帯（下のふち）
+  for (const sx of [-1, 1]) p.push(part(boxU(0.003, 0.007, 0.13), santaCol.gold, { pos: [sx * (W / 2 + 0.0012), 0.024, -0.02] }));
+  // ランナー：前が上へ反って巻く（管 12 区切り×4 面）。前後の端は z ±0.1
+  const run = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.010, -0.0992), new THREE.Vector3(0, 0.004, -0.06), new THREE.Vector3(0, 0.004, 0.02),
+    new THREE.Vector3(0, 0.008, 0.068), new THREE.Vector3(0, 0.030, 0.0963), new THREE.Vector3(0, 0.056, 0.0925), new THREE.Vector3(0, 0.060, 0.077)
   ]);
-}
-
-// トナカイ：原点＝足もと・前＝+z。約 19 三角形。lead が真なら鼻（頭の先）を赤 `#ff2a2a` に（頂点の色）。
-export function reindeer(lead) {
-  const head = part(new THREE.ConeGeometry(0.02, 0.04, 3, 1, true), santaCol.antler, { pos: [0, 0.075, 0.08], rot: [Math.PI / 2, 0, 0] });
-  if (lead) {
-    const p = head.attributes.position, c = head.attributes.color;
-    let zmax = -1e9;
-    for (let v = 0; v < p.count; v++) zmax = Math.max(zmax, p.getZ(v));
-    _c.setHex(santaCol.nose);
-    for (let v = 0; v < p.count; v++) if (p.getZ(v) > zmax - 1e-6) c.setXYZ(v, _c.r, _c.g, _c.b);
+  for (const sx of [-1, 1]) {
+    const tube = new THREE.TubeGeometry(run, 11, 0.0045, 4, false);
+    tube.translate(sx * 0.044, 0, 0);
+    p.push(part(tube, santaCol.gold));
+    for (const z of [-0.055, 0.03]) p.push(part(boxU(0.005, 0.016, 0.006), santaCol.gold, { pos: [sx * 0.044, 0.012, z] }));
   }
-  const p = [part(boxU(0.04, 0.05, 0.11), santaCol.antler, { pos: [0, 0.035, 0] }), head];
-  for (const sx of [-1, 1]) p.push(part(new THREE.ConeGeometry(0.006, 0.05, 3, 1, true), santaCol.antler, { pos: [sx * 0.012, 0.115, 0.065], rot: [0, 0, -sx * 0.4] }));
+  // 荷台：プレゼントの袋（白い口ひも）と箱 3 つ
+  p.push(blob([0, 0.080, -0.077], 0.033, 0.030, 0.019, santaCol.sack, 8, 6));
+  p.push(part(cone(0.012, 0.016, 6), santaCol.sack, { pos: [0, 0.114, -0.077] }));
+  p.push(ring([0, 0.106, -0.077], 0.010, 0.004, santaCol.white, 'y', 6));
+  const bx = (s, c, rb, pos, ry) => {
+    p.push(part(boxU(s, s, s), c, { pos: [pos[0], pos[1] + s / 2, pos[2]], rot: [0, ry, 0] }));
+    p.push(part(boxU(s + 0.002, s + 0.002, s * 0.25), rb, { pos: [pos[0], pos[1] + s / 2 + 0.0005, pos[2]], rot: [0, ry, 0] }));
+  };
+  bx(0.026, 0x2f9e4f, santaCol.gold, [0.038, 0.050, -0.080], 0.3);
+  bx(0.022, 0x3a6fd2, santaCol.white, [-0.040, 0.050, -0.082], -0.4);
+  bx(0.020, santaCol.red, santaCol.gold, [-0.012, 0.100, -0.072], 0.7);
   return merge(p);
 }
 
-// プレゼントの箱：小さい箱 1 つ（12 三角形）。色は白で作り、render が塗る。原点＝底の真ん中。
+// サンタ（人）：原点＝足もと・前＝+z・高さ約 0.14。赤い服（ふっくらしたおなか）・白いふち・黒いベルトと金の留め金・
+// 白いひげと口ひげ・帽子の白いぼんぼり・黒い長靴・白い手袋。右手（−x）は別の形 userData.arm（付け根が原点）で、
+// render が付け根 userData.armPivot で回して手を振る。約 560 三角形（腕を含む）。
+export function santaMan() {
+  const p = [];
+  for (const sx of [-1, 1]) {
+    p.push(part(boxU(0.013, 0.012, 0.021), santaCol.black, { pos: [sx * 0.0095, 0.006, 0.003] }));
+    p.push(limb([sx * 0.0095, 0.011, 0], [sx * 0.0095, 0.032, 0], 0.0075, 0.0085, santaCol.red, 6));
+  }
+  // 服（回転体）・すその白いふち・ベルト・前の白い合わせ（前だけ 1.15 倍にふくらませる）
+  const pts = [[0, 0.024], [0.024, 0.026], [0.031, 0.040], [0.032, 0.056], [0.027, 0.072], [0.017, 0.083], [0.006, 0.088], [0, 0.089]]
+    .map((q) => new THREE.Vector2(q[0], q[1]));
+  const coat = [part(new THREE.LatheGeometry(pts, 10), santaCol.red)];
+  coat.push(ring([0, 0.029, 0], 0.0262, 0.008, santaCol.white, 'y', 10));
+  coat.push(ring([0, 0.057, 0], 0.0326, 0.007, santaCol.black, 'y', 10));
+  for (const g of coat) p.push(bulge(g, 1.15));
+  p.push(part(boxU(0.011, 0.009, 0.004), santaCol.gold, { pos: [0, 0.057, 0.0378] }));
+  // 左腕（+x。体に結合）と白い手袋
+  p.push(limb([0.026, 0.076, 0], [0.037, 0.050, 0.012], 0.008, 0.0065, santaCol.red, 6));
+  p.push(ring([0.0375, 0.049, 0.0125], 0.0068, 0.004, santaCol.white, 'y', 6));
+  p.push(blob([0.039, 0.044, 0.014], 0.0065, 0.0065, 0.0065, santaCol.white, 6, 4));
+  // 頭・目・鼻・ひげ・口ひげ
+  p.push(blob([0, 0.097, 0.004], 0.0155, 0.0155, 0.0155, santaCol.skin, 8, 6));
+  for (const sx of [-1, 1]) p.push(blob([sx * 0.0056, 0.1005, 0.0182], 0.0022, 0.0022, 0.0018, santaCol.black, 4, 3));
+  p.push(blob([0, 0.0965, 0.0198], 0.0032, 0.003, 0.003, santaCol.pink, 5, 3));
+  p.push(blob([0, 0.0842, 0.0115], 0.016, 0.016, 0.011, santaCol.white, 8, 6));
+  p.push(blob([0, 0.0928, 0.0185], 0.0095, 0.0036, 0.0042, santaCol.white, 6, 3));
+  // 帽子：白いつば・先がたれた赤い円錐・白いぼんぼり
+  p.push(ring([0, 0.1065, 0.002], 0.0168, 0.0068, santaCol.white, 'y', 10));
+  const tip = [0.013, 0.131, -0.012];
+  p.push(limb([0, 0.108, 0.002], tip, 0.0158, 0.0015, santaCol.red, 8));
+  p.push(blob(tip, 0.0058, 0.0058, 0.0058, santaCol.white, 6, 4));
+  const g = merge(p);
+  // 右腕（−x）：付け根が原点・下へ垂れる。白い手袋つき
+  const arm = merge([
+    limb([0, 0, 0], [-0.011, -0.026, 0.012], 0.008, 0.0065, santaCol.red, 6),
+    ring([-0.0115, -0.027, 0.0125], 0.0068, 0.004, santaCol.white, 'y', 6),
+    blob([-0.013, -0.032, 0.014], 0.0065, 0.0065, 0.0065, santaCol.white, 6, 4)
+  ]);
+  g.userData.arm = { geo: arm, pivot: { x: -0.026, y: 0.076, z: 0 } };
+  return g;
+}
+
+// トナカイ：原点＝足もと・前＝+z。体（前が太い楕円の球）・首・頭と鼻先・枝分かれした角・耳・目・白いしっぽ・白い胸毛・
+// 赤い首輪と胴の帯（ハーネス）・金の鈴。前後の端は z −0.055〜0.100（render がこの長さで並べる）。約 330 三角形。
+// 脚 4 本は別の形 userData.legs（名前 FL・FR・BL・BR。付け根が原点・下へ垂れる。render が付け根で前後に振る）。
+// lead が真なら、鼻を丸い赤い球（頂点の色を NOSE_GLOW 倍）にし、その場所を userData.nose に入れる。
+export function reindeer(lead) {
+  const p = [];
+  const BC = [0, 0.056, -0.004], BR = [0.019, 0.018, 0.042];
+  const body = blob(BC, BR[0], BR[1], BR[2], santaCol.deer, 8, 6);
+  {
+    const q = body.attributes.position;
+    for (let v = 0; v < q.count; v++) {   // 胸（前）を太く、おしりを細く
+      const zn = (q.getZ(v) - BC[2]) / BR[2], k = 1 + 0.13 * zn;
+      q.setX(v, q.getX(v) * k); q.setY(v, BC[1] + (q.getY(v) - BC[1]) * k);
+    }
+    body.computeVertexNormals();
+    paint(body, santaCol.deerL, (x, y) => y < BC[1] - 0.012);
+    paint(body, santaCol.chest, (x, y, z) => (z - BC[2]) / BR[2] > 0.5 && y < BC[1] + 0.006);
+  }
+  p.push(body);
+  p.push(limb([0, 0.062, 0.026], [0, 0.088, 0.054], 0.0115, 0.0082, santaCol.deer, 6));
+  p.push(blob([0, 0.093, 0.062], 0.0112, 0.0112, 0.0165, santaCol.deer, 6, 4));
+  p.push(blob([0, 0.088, 0.084], 0.0078, 0.0074, 0.0118, santaCol.deerL, 5, 3));
+  for (const sx of [-1, 1]) {
+    p.push(blob([sx * 0.0086, 0.0975, 0.0705], 0.0022, 0.0024, 0.002, santaCol.black, 4, 2));
+    p.push(part(cone(0.0042, 0.013, 4), santaCol.deer, { pos: [sx * 0.0125, 0.1005, 0.056], rot: [0, 0, -sx * 1.1] }));
+    // 角：幹（2 本の区切りで後ろへ反る）と枝 2 本
+    const a0 = [sx * 0.0055, 0.1015, 0.058], a1 = [sx * 0.0175, 0.1225, 0.050], a2 = [sx * 0.0225, 0.1435, 0.036];
+    p.push(limb(a0, a1, 0.0029, 0.0025, santaCol.antler, 4));
+    p.push(limb(a1, a2, 0.0025, 0.0016, santaCol.antler, 4));
+    p.push(limb(a1, [sx * 0.0125, 0.137, 0.063], 0.0021, 0.0013, santaCol.antler, 4));
+    p.push(limb([sx * 0.0205, 0.134, 0.043], [sx * 0.034, 0.1465, 0.047], 0.0019, 0.0012, santaCol.antler, 4));
+  }
+  p.push(blob([0, 0.066, -0.0502], 0.0058, 0.0062, 0.0055, santaCol.chest, 5, 3));
+  // ハーネス：首輪・胴の帯（赤）・胸の金の鈴
+  p.push(part(new THREE.CylinderGeometry(0.0128, 0.0128, 0.0062, 8, 1, true), santaCol.harness, { pos: [0, 0.067, 0.033], rot: [0.75, 0, 0] }));
+  p.push(part(new THREE.CylinderGeometry(0.0202, 0.0202, 0.0065, 8, 1, true), santaCol.harness, { pos: [0, 0.0565, 0.010], rot: [Math.PI / 2, 0, 0], scale: [1, 1, 0.97] }));
+  p.push(blob([0, 0.0585, 0.0445], 0.0046, 0.0046, 0.0046, santaCol.gold, 5, 3));
+  let nose = null;
+  if (lead) {
+    nose = { x: 0, y: 0.0885, z: 0.0965, r: 0.0078 };
+    p.push(brighten(blob([nose.x, nose.y, nose.z], nose.r, nose.r, nose.r, santaCol.nose, 8, 6), NOSE_GLOW));
+  } else p.push(blob([0, 0.0885, 0.097], 0.0042, 0.0038, 0.004, santaCol.black, 5, 3));
+  const g = merge(p);
+  // 脚：付け根が原点・下へ（腿は太め）・黒いひづめ
+  const leg = (back) => merge([
+    limb([0, 0.002, 0], [0, -0.039, 0.001], back ? 0.0072 : 0.006, 0.0036, santaCol.deer, 5),
+    part(new THREE.CylinderGeometry(0.0038, 0.0044, 0.006, 4, 1, true), santaCol.hoof, { pos: [0, -0.0415, 0.0012] })
+  ]);
+  g.userData.legs = [
+    { name: 'FL', geo: leg(false), pivot: { x: 0.0105, y: 0.045, z: 0.022 }, front: true },
+    { name: 'FR', geo: leg(false), pivot: { x: -0.0105, y: 0.045, z: 0.022 }, front: true },
+    { name: 'BL', geo: leg(true), pivot: { x: 0.0105, y: 0.045, z: -0.029 }, front: false },
+    { name: 'BR', geo: leg(true), pivot: { x: -0.0105, y: 0.045, z: -0.029 }, front: false }
+  ];
+  if (nose) g.userData.nose = nose;
+  return g;
+}
+
+// プレゼントの箱：原点＝底の真ん中・一辺 GIFT_BOX。箱（白で作り、render が赤・緑・青・金に塗る）・リボンの帯 2 本（x と z）・蝶結び。
+// 頂点の並び：[箱][帯 x][帯 z][蝶結び]。区切りは userData（render が色と「リボンの有無」を作りごとに分ける）。72 三角形。
+export const GIFT_BOX = 0.031;
 export function gift() {
-  return part(box(0.05, 0.05, 0.05), santaCol.white, { pos: [0, 0.025, 0] });
+  const b = GIFT_BOX, w = 0.0075;
+  const boxG = part(box(b, b, b), santaCol.white, { pos: [0, b / 2, 0] });
+  const bandX = part(box(b + 0.0024, b + 0.0024, w), santaCol.white, { pos: [0, b / 2, 0] });
+  const bandZ = part(box(w, b + 0.0024, b + 0.0024), santaCol.white, { pos: [0, b / 2, 0] });
+  const bow = merge([   // 輪 2 つ（ななめに立てた平たい箱）と結び目
+    part(box(0.012, 0.0085, 0.004), santaCol.white, { pos: [0.0062, b + 0.0045, 0], rot: [0, 0, -0.55] }),
+    part(box(0.012, 0.0085, 0.004), santaCol.white, { pos: [-0.0062, b + 0.0045, 0], rot: [0, 0, 0.55] }),
+    part(box(0.005, 0.005, 0.0055), santaCol.white, { pos: [0, b + 0.0025, 0] })
+  ]);
+  const list = [boxG, bandX, bandZ, bow], n = list.map((g) => g.attributes.position.count);
+  const g = merge(list);
+  g.userData = {
+    box: { at: 0, n: n[0] },
+    bandX: { at: n[0], n: n[1] },
+    bandZ: { at: n[0] + n[1], n: n[2] },
+    bow: { at: n[0] + n[1] + n[2], n: n[3] },
+    size: b
+  };
+  return g;
 }
 
 // ---------------------------------------------------------------- 教会

@@ -565,7 +565,8 @@ v31 のレビュー後の直し（MH28・MP13・MP14）：MH28（cancelHold で�
 - **GW11**：13 か所（村 6・森 2・峰 4・山の家 1）で、三角形 5 万（最大 4.65 万）・描く回数 16・chunksVisible 10・gifts 12・半透明 1・光 2 を測る。
 - **GW14**：北向きで緑（オーロラ）が空に出る・反対向きでは出ない・向きで月の位置が動く（月・サンタの近くは縁の確認から外す）。
 - **GW15**：時間を止めて 0.25 秒ずつ進め、サンタの状態の順と、入っている間は動かないこと、出るときの灯り（gifts 3〜4）、ゆったりでは出ないことを見る。
-- **GW16**：models.js を動的に読み、家 0〜2 の屋根の棟と煙突が `CONST.HOUSE_TOP` と 0.005 以内で、煙突の先が棟より上。
+- **GW16**：models.js を動的に読み、家 0〜2 の屋根の棟と煙突が `CONST.HOUSE_TOP` と 0.005 以内で、煙突の先が棟より上。v101 から玄関の面 `userData.front` も（山の家は × 0.8）。
+- **GW18（サンタの形と演出。決定 #100）**：models.js を動的に読み、名前付きの部品（トナカイの `userData.legs` の FL・FR・BL・BR、先頭の `userData.nose` と 1.2 より明るい頂点の色、サンタの `userData.arm`、箱の `userData.{box,bandX,bandZ,bow}`）・そりの前後 ±0.1・サンタ一式の三角形 ≦ 6,000 を数で見る。描く側は `stats().santaFx`（legs・legPieces・trail・sparks・wave・waveMax・arm）を `advance` で進めながら読む（実時間に頼らない）：飛ぶ間 脚 24・尾 4 以上、takeoff の 0.55〜1.45 秒だけ手を振る、飛び去った 1 秒あと きらきら ＝ 箱×2。calm では `santaFx === null`。MG69（脚なし）・MG70（リボンなし）を見つける。GL18 は箱の置き場（玄関の面＋GIFT_FRONT・58 軒すべてで道の帯の外）と 1 軒の箱の色がどれもちがうことを見て、MG71・MG72 を見つける。
 - **変異 MG47〜MG55**：README の節のとおり（MG56〜58 は眺めるモード）。MG34 は置換元が 2 か所あり先頭だけ置き換わる（GL4・GL8・GL16 が見つける）。
 - 気づいた点（games/ は触らない）：main.js の debug 命令 `goto {hut}` が SCENE の項目に `n` が無く `ok:false` になる（GW11 は nx・ny・nz で置く）。
 - **GW17（ずっと眺めるモード。決定 #94）**：`navigator.wakeLock` を initScript で差し替え（request の引数と release の回数を記録）、無い場合・断られる場合も別のページで確かめる。押す→`body.watching`・`state().watching`・topBar／ゆらす／ながめるが opacity 0・pointer-events none・aria-hidden。`advance(40)` で旅が進む（tour.i か距離）。実時間で watchSkips が増える。もどすタップのあと `tour.tap` が 0（行き先にしない）・ゆらさない、0.5 秒あとのタップは `tour.tap` 1。実時間の項目は `flaky`。MG56（描くのを半分）・MG57（タップでもどる）・MG58（Wake Lock）を見つける。

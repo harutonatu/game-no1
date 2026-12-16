@@ -61,7 +61,6 @@ const SKY_HORIZON = 0x1a2a5a; // 夜空：地平線の近く（clear の色も �
 const GROUND_SNOW = 0xeef4fc, GROUND_STREET = 0x8f9ab2, GROUND_PLAZA = 0xd8d3cb, GROUND_POND = 0xa6d6ef;
 const GROUND_ROCK = 0x5a6478; // 山の急な斜面（雪線より下）の岩の青灰（決定 #67）
 const NOSE_C = 0xff2a2a;      // 先頭のトナカイの赤い鼻（灯りの InstancedMesh。光は足さない）
-const NOSE_R = 0.02;
 const GIFT_COLORS = [0xd23a3a, 0x2f9e4f, 0x3a6fd2, 0xe0b84a]; // プレゼントの箱：赤・緑・青・金（gifts.c）
 const SANTA_LEN = 0.6;        // そりの後ろからトナカイの先まで（u。SANTA_K を掛ける前）
 // そり・サンタ・トナカイの倍率 SANTA_K は logic の CONST.SANTA_K を読む（決定 #99。logic がそりの長さで降りる点をずらすので、数を 1 つにする）
@@ -69,6 +68,21 @@ const GIFT_PER_SANTA = 3.0 / 3.2;   // 箱の倍率 ＝ SANTA_K × これ（決�
 const GIFT_GLOW = 0.5;        // 箱を置いた家の窓の灯りを (1 ＋ 0.5) 倍に（決定 #95③）
 const GIFT_GLOW_S = 3;        // …3 秒でもどる
 const DEER_BOB = 0.02;        // fly の間のトナカイの上下
+// 決定 #100（v101「感動する サンタ」）：プレゼントのリボンの色と作り・弾み・きらきら・魔法の尾・手を振る
+const GIFT_RIBBON = [0xf6f2e8, 0xf2c14e, 0xf6f2e8, 0xc8302c]; // リボン：赤の箱＝白・緑＝金・青＝白・金＝赤
+const GIFT_PARTS = [[1, 1, 1], [0, 1, 1], [1, 1, 0], [0, 0, 1]]; // 作り（[帯 x, 帯 z, 蝶結び] の有無）：赤＝十字＋蝶・緑＝帯 1 本＋蝶・青＝十字だけ・金＝蝶だけ
+const GIFT_SIZE = [1.0, 0.9, 1.08, 0.94];   // 作りごとの大きさ
+const GIFT_POP_T = 0.3;       // 置いたときの小さな弾み（秒）
+const SPARK_PER_GIFT = 2;     // 箱 1 つに きらきら 2 つ（3〜4 個で 6〜8 つ）。きらきら 1 つ＝灯りの八面体 2 つを十字に（画面に向けた ✦）
+const SPARK_R = 0.04;         // きらきらの大きさ（u。十字の長い方の半分）
+const SPARK_C = 0xfff0b8;
+const TRAIL_N = 18;           // 魔法の尾の粒の数
+const TRAIL_LIFE = 2.4;       // 粒の命（秒。TRAIL_LIFE / TRAIL_N ごとに 1 つ出す）
+const TRAIL_R = 0.06;
+const TRAIL_C = [0xfff3c4, 0xdfe9ff, 0xffd98a];
+const LEG_SWING = 0.6;        // 飛ぶ間の脚の振り（rad）
+const WAVE_TURN = [0.0, 0.6, 1.6, 2.2];   // 飛び立つ（takeoff）の経過秒：ペンギンへ向く → 向いたまま → 前へもどる
+const WAVE_T0 = 0.6, WAVE_T = 0.8;        // 手を振る（腕の回転だけ）：takeoff の 0.6 秒から 0.8 秒
 const CAP_SEG = 10;        // 光の輪・動かない丸い影の円の分け数
 const SH_SEG = 16;         // ペンギンの影
 const MK_SEG = 20;         // タップの目印
@@ -634,12 +648,17 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
 
   /* ---- ② 灯り：InstancedMesh 1 つ（形は 8 面。窓・電球・飾り・木の星、最後に トナカイの赤い鼻 1 つ） ---- */
   const glowGeo = own(new T.OctahedronGeometry(1, 0));
-  const NOSE_I = glowList.length;   // 赤い鼻の番号（区画では隠さない。毎コマ鼻の位置へ置く）
-  const glow = new T.InstancedMesh(glowGeo, matGlow, glowList.length + 1);
-  glow.count = glowList.length + 1;
+  const NOSE_I = glowList.length;   // 赤い鼻の番号（区画では隠さない。決定 #100 から鼻はトナカイの丸い球なので、ここは 0 に縮めたまま）
+  // 決定 #100：箱のきらきら（12 × SPARK_PER_GIFT）と魔法の尾（TRAIL_N）も同じ灯りの八面体に（描く回数 +0）。サンタが出ていない間は 0 に縮める
+  const SPARK_I = NOSE_I + 1, TRAIL_I = SPARK_I + 12 * SPARK_PER_GIFT * 2;
+  const GLOW_N = TRAIL_I + TRAIL_N * 2;
+  const glow = new T.InstancedMesh(glowGeo, matGlow, GLOW_N);
+  glow.count = GLOW_N;
   glowList.forEach((g, i) => { glow.setMatrixAt(i, g.m); glow.setColorAt(i, g.off); });
-  glow.setMatrixAt(NOSE_I, new T.Matrix4().makeScale(0, 0, 0));
+  for (let i = NOSE_I; i < GLOW_N; i++) glow.setMatrixAt(i, new T.Matrix4().makeScale(0, 0, 0));
   glow.setColorAt(NOSE_I, new T.Color(NOSE_C));
+  for (let i = 0; i < 12 * SPARK_PER_GIFT; i++) for (let h = 0; h < 2; h++) glow.setColorAt(SPARK_I + i * 2 + h, new T.Color(i % 2 ? 0xffffff : SPARK_C));
+  for (let i = 0; i < TRAIL_N; i++) for (let h = 0; h < 2; h++) glow.setColorAt(TRAIL_I + i * 2 + h, new T.Color(TRAIL_C[i % TRAIL_C.length]));
   glow.instanceMatrix.needsUpdate = true;
   if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
   glow.boundingSphere = new T.Sphere(new T.Vector3(), R_GLASS);   // 鼻は星の上を飛び回るので、ガラスの球ぜんたい
@@ -701,6 +720,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
 
   /* ---- サンタ（そり・サンタ・トナカイ 6・プレゼント 12）も動く小物に（描く回数 +0。決定 #85） ---- */
   // 並べ方（そりの座標。原点＝そりの底の真ん中・前＝+z）：そりの前にトナカイ 2 列×3 頭、そりの後ろから先頭の鼻まで SANTA_LEN
+  // 決定 #100：トナカイの脚 4 本・サンタの右腕は別の小物（付け根で回す。毎コマの行列だけ）
   const canSanta = !calm && typeof M.sleigh === 'function' &&
     typeof M.santaMan === 'function' && typeof M.reindeer === 'function';
   const santa = canSanta ? (() => {
@@ -723,22 +743,47 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       const row = j >> 1, side = j & 1 ? -1 : 1;
       deerAt.push(new T.Vector3(side * colX, 0, sb.max.z + gap - db.min.z + row * pitch));
     }
-    // 鼻：先頭の左のトナカイの、いちばん前の頂点（頭の先）
-    const dp = deer[4].getAttribute('position');
+    // 鼻：先頭の左のトナカイの userData.nose（丸い球の中心）。無ければ いちばん前の頂点
     const nose = new T.Vector3(0, 0, -Infinity);
-    for (let v = 0; v < dp.count; v++) if (dp.getZ(v) > nose.z) nose.set(dp.getX(v), dp.getY(v), dp.getZ(v));
+    const nd = deer[4].userData && deer[4].userData.nose;
+    if (nd && Number.isFinite(nd.x + nd.y + nd.z)) nose.set(nd.x, nd.y, nd.z);
+    else {
+      const dp = deer[4].getAttribute('position');
+      for (let v = 0; v < dp.count; v++) if (dp.getZ(v) > nose.z) nose.set(dp.getX(v), dp.getY(v), dp.getZ(v));
+    }
     nose.add(deerAt[4]);
+    const man = M.santaMan();
+    const armD = man.userData && man.userData.arm;
     const o = {
       k: k * SANTA_K, deerAt, nose, half: (santaHalf = (sb.max.z - sb.min.z) / 2 * k * SANTA_K),
       sleigh: addPiece(sg),
-      man: addPiece(M.santaMan()),
-      deer: deer.map((g) => addPiece(g)),
+      man: null,
+      arm: null,
+      deer: [],
+      legs: [],     // [頭][脚] { pc, piv, front, side }
       gifts: [],
       giftC: new Int8Array(12).fill(-1),
+      giftU: null,  // 箱の形の区切り（M.gift().userData）
       out: { on: false, st: 'fly', x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: 1, ux: 0, uy: 1, uz: 0, mx: 0, my: 0, mz: 0, ms: 0 },
       shown: 0,
     };
-    if (typeof M.gift === 'function') for (let i = 0; i < 12; i++) o.gifts.push(addPiece(M.gift()));
+    for (const g of deer) {
+      const ls = (g.userData && Array.isArray(g.userData.legs)) ? g.userData.legs : [];
+      o.deer.push(addPiece(g));
+      o.legs.push(ls.map((l) => ({
+        pc: addPiece(l.geo), piv: new T.Vector3(num(l.pivot && l.pivot.x, 0), num(l.pivot && l.pivot.y, 0), num(l.pivot && l.pivot.z, 0)),
+        front: !!l.front, side: num(l.pivot && l.pivot.x, 0) >= 0 ? 1 : -1, name: l.name,
+      })));
+    }
+    if (armD && armD.geo) o.arm = { pc: addPiece(armD.geo), piv: new T.Vector3(num(armD.pivot && armD.pivot.x, 0), num(armD.pivot && armD.pivot.y, 0), num(armD.pivot && armD.pivot.z, 0)) };
+    o.man = addPiece(man);
+    if (typeof M.gift === 'function') {
+      for (let i = 0; i < 12; i++) {
+        const g = M.gift();
+        if (!o.giftU && g.userData && g.userData.box) o.giftU = g.userData;
+        o.gifts.push(addPiece(g));
+      }
+    }
     return o;
   })() : null;
   const GIFT_LIN = GIFT_COLORS.map((h) => new T.Color(h));
@@ -755,7 +800,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   const moverPos = moverGeo.getAttribute('position');
   const moverNor = moverGeo.getAttribute('normal');
   const moverCol = moverGeo.getAttribute('color');
-  const giftBase = santa && santa.gifts.length ? moverCol.array.slice(santa.gifts[0].at * 3, (santa.gifts[0].at + santa.gifts[0].n) * 3) : null;
+  const GIFT_RIB_LIN = GIFT_RIBBON.map((h) => new T.Color(h));
 
   // 元の形を行列 m で置く（法線は m の 3×3 で回して長さ 1 に。大きさが一様なので正しい向き）
   function writePiece(pc, m) {
@@ -1143,18 +1188,45 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   // サンタ：logic の santa(state) の そりの場所・前・上と、サンタ（人）の場所・大きさ。箱は state.santa.gifts をそのまま読む
   const santaM = new T.Matrix4();
   const noseP = new T.Vector3();
-  const noseM = new T.Matrix4();
+  const deerM = new T.Matrix4();
+  const sv1 = new T.Vector3(), sv2 = new T.Vector3(), sv3 = new T.Vector3(), sv4 = new T.Vector3();
   let giftsShown = 0;
   let giftsSeen = -1;                                   // 前のコマの gifts.n（-1＝まだ見ていない）
   const giftGlow = new Float32Array(SCENE.length);     // 箱を置いた家の灯りの強め 1→0（GIFT_GLOW_S 秒）
+  // 魔法の尾（決定 #100）：粒の場所（世界）と生まれた時刻。TRAIL_LIFE / TRAIL_N ごとに そりの後ろから 1 つ出す
+  const trailP = new Float32Array(TRAIL_N * 3), trailV = new Float32Array(TRAIL_N * 3), trailB = new Float64Array(TRAIL_N).fill(-1e9);
+  const camR = new T.Vector3(), camU2 = new T.Vector3(), camF2 = new T.Vector3();
+  // きらきら 1 つ（灯りの id と id+1）：画面に向けた細い八面体 2 つの十字（縦長と横長）。r ≦ 0 なら隠す
+  function star(id, x, y, z, r) {
+    if (!(r > 1e-4)) { glow.setMatrixAt(id, ZERO_M); glow.setMatrixAt(id + 1, ZERO_M); return false; }
+    for (let h = 0; h < 2; h++) {
+      const a = h ? r : r * 0.2, b = h ? r * 0.2 : r, c = r * 0.2;
+      mtx.set(camR.x * a, camU2.x * b, camF2.x * c, x, camR.y * a, camU2.y * b, camF2.y * c, y, camR.z * a, camU2.z * b, camF2.z * c, z, 0, 0, 0, 1);
+      glow.setMatrixAt(id + h, mtx);
+    }
+    return true;
+  }
+  let trailNext = 0, trailLast = -1e9, trailSeq = 0;
+  const fx = { legs: 0, trail: 0, sparks: 0, wave: 0, waveMax: 0, noseR: 0 };   // stats().santaFx（GW18）
+  const GIFT_T_S = num(CONST.GIFT_T, 90), UP_T_S = num(CONST.SANTA_UP_T, 3);
   function hideSanta() {
     writePiece(santa.sleigh, ZERO_M);
     writePiece(santa.man, ZERO_M);
+    if (santa.arm) writePiece(santa.arm.pc, ZERO_M);
     for (const d of santa.deer) writePiece(d, ZERO_M);
+    for (const ls of santa.legs) for (const l of ls) writePiece(l.pc, ZERO_M);
     for (const g of santa.gifts) writePiece(g, ZERO_M);
-    glow.setMatrixAt(NOSE_I, ZERO_M);
+    for (let i = NOSE_I; i < GLOW_N; i++) glow.setMatrixAt(i, ZERO_M);
     glow.instanceMatrix.needsUpdate = true;
+    trailB.fill(-1e9); trailLast = -1e9;
     giftsShown = 0;
+    fx.trail = 0; fx.sparks = 0; fx.wave = 0;
+  }
+  // 箱 pc の頂点 [at, at+n) を 1 点（箱の足もと）につぶす（その作りに無い帯・蝶結び）
+  function collapse(pc, part, e) {
+    if (!part || !(part.n > 0)) return;
+    const a = moverPos.array, x = e[12], y = e[13], z = e[14];
+    for (let v = part.at, end = Math.min(pc.n, part.at + part.n); v < end; v++) { const o3 = (pc.at + v) * 3; a[o3] = x; a[o3 + 1] = y; a[o3 + 2] = z; }
   }
   function updateSanta(state) {
     if (!santa) return;
@@ -1174,25 +1246,100 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     santaM.setPosition(o.x, o.y, o.z);
     writePiece(santa.sleigh, santaM);
     const flying = o.st === 'fly';
+    const airborne = flying || o.st === 'takeoff';
+    let nLegs = 0;
     for (let j = 0; j < 6; j++) {
       const at = santa.deerAt[j];
-      const bob = flying ? DEER_BOB * Math.sin(tNow * 5.5 + j * 1.1) : 0;
-      mtx.copy(santaM).multiply(mtx2.makeTranslation(at.x, at.y + bob, at.z));
-      writePiece(santa.deer[j], mtx);
+      const ph = tNow * 5.5 + j * 1.1;
+      const bob = flying ? DEER_BOB * Math.sin(ph) : 0;
+      deerM.copy(santaM).multiply(mtx2.makeTranslation(at.x, at.y + bob, at.z));
+      writePiece(santa.deer[j], deerM);
       if (j === 4) noseP.copy(santa.nose).setY(santa.nose.y + bob).applyMatrix4(santaM);
+      // 脚：飛ぶ間は前後に振る（前脚と後ろ脚は逆・左右は少しずらす・頭ごとに位相をずらす）。屋根の上では まっすぐ
+      for (const l of santa.legs[j]) {
+        const a = flying ? LEG_SWING * Math.sin(ph + (l.front ? 0 : Math.PI) + (l.side > 0 ? 0 : 0.5)) : 0;
+        mtx.copy(deerM).multiply(mtx2.makeTranslation(l.piv.x, l.piv.y, l.piv.z)).multiply(mtx3.makeRotationX(a));
+        writePiece(l.pc, mtx);
+        nLegs++;
+      }
     }
-    // 赤い鼻：灯りの InstancedMesh（MeshBasic＝色そのまま）の 1 つを鼻の位置へ。光は足さない
-    noseM.makeScale(NOSE_R * SANTA_K, NOSE_R * SANTA_K, NOSE_R * SANTA_K).setPosition(noseP);
-    glow.setMatrixAt(NOSE_I, noseM);
-    glow.instanceMatrix.needsUpdate = true;
-    // サンタ（人）：大きさ ms（0 で消える＝煙突の中）
+    fx.legs = nLegs;
+    fx.noseR = santa.nose ? 1 : 0;
+    // サンタ（人）：大きさ ms（0 で消える＝煙突の中）。飛び立つときに一度だけ、ペンギンの方へ ゆっくり向いて右手を振る（決定 #100）
     const ms = Math.max(0, Math.min(1, num(o.ms, 0)));
+    let wave = 0;
     if (ms > 0 && Number.isFinite(o.mx + o.my + o.mz)) {
-      basis(mtx, o.mx, o.my, o.mz, o.fx, o.fy, o.fz, santa.k * ms, 0);
+      let ffx = o.fx, ffy = o.fy, ffz = o.fz, armA = 0;
+      const ck = state.chick, sT = state.santa ? num(state.santa.T, 0) : 0;
+      if (o.st === 'takeoff' && ck && Number.isFinite(ck.x + ck.y + ck.z)) {
+        const el = UP_T_S - sT;
+        const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+        const w = sm(WAVE_TURN[0], WAVE_TURN[1], el) * (1 - sm(WAVE_TURN[2], WAVE_TURN[3], el));
+        if (w > 0) {
+          // ペンギンへの向きを、人の足もとの接平面へ写して、前 f から u のまわりに回す角
+          sv1.set(o.ux, o.uy, o.uz);
+          sv2.set(ck.x - o.mx, ck.y - o.my, ck.z - o.mz);
+          sv2.addScaledVector(sv1, -sv2.dot(sv1));
+          sv3.set(o.fx, o.fy, o.fz);
+          if (sv2.lengthSq() > 1e-8) {
+            sv4.crossVectors(sv3, sv2);
+            const yaw = Math.atan2(sv4.dot(sv1), sv3.dot(sv2)) * w;
+            sv3.applyAxisAngle(sv1, yaw);
+            ffx = sv3.x; ffy = sv3.y; ffz = sv3.z;
+          }
+        }
+        const we = el - WAVE_T0;
+        if (we > 0 && we < WAVE_T) {
+          const env = sm(0, 0.15, we) * (1 - sm(WAVE_T - 0.15, WAVE_T, we));
+          armA = -(2.1 + 0.4 * Math.sin(2 * Math.PI * 2.5 * we)) * env;   // 外へ上げて、小さく 2 回振る
+          wave = env;
+        }
+      }
+      basis(mtx, o.mx, o.my, o.mz, ffx, ffy, ffz, santa.k * ms, 0);
       mtx.setPosition(o.mx, o.my, o.mz);
       writePiece(santa.man, mtx);
-    } else writePiece(santa.man, ZERO_M);
-    // プレゼント：gifts の先頭 n 個（家の前の地面の上。色は c）
+      if (santa.arm) {
+        mtx.multiply(mtx2.makeTranslation(santa.arm.piv.x, santa.arm.piv.y, santa.arm.piv.z)).multiply(mtx3.makeRotationZ(armA));
+        writePiece(santa.arm.pc, mtx);
+      }
+    } else {
+      writePiece(santa.man, ZERO_M);
+      if (santa.arm) writePiece(santa.arm.pc, ZERO_M);
+    }
+    fx.wave = wave;
+    if (wave > fx.waveMax) fx.waveMax = wave;
+    // 魔法の尾：飛ぶ間（fly・takeoff）、そりの後ろから粒を出す。粒は少し下へ流れ、小さくなって消える（無音）
+    // 時計は state.t（物理の時刻）。advance（テスト）は dt 0 で描くので tNow では進まない。時刻が戻ったら出し直す
+    const tS = Number.isFinite(state.t) ? state.t : tNow;
+    if (tS < trailLast) { trailB.fill(-1e9); trailLast = -1e9; }
+    if (airborne && tS - trailLast >= TRAIL_LIFE / TRAIL_N) {
+      trailLast = tS;
+      const q = trailSeq++;
+      const jx = ((q * 0.618034) % 1 - 0.5), jy = ((q * 0.414214) % 1);
+      sv1.set(jx * 0.05, 0.02 + jy * 0.04, -0.1).applyMatrix4(santaM);
+      trailP[trailNext * 3] = sv1.x; trailP[trailNext * 3 + 1] = sv1.y; trailP[trailNext * 3 + 2] = sv1.z;
+      // 広がる向き（そりの横と上へ少し。u/s）
+      sv2.set(o.fx, o.fy, o.fz).cross(sv3.set(o.ux, o.uy, o.uz));
+      trailV[trailNext * 3] = sv2.x * jx * 0.35 + o.ux * (jy - 0.5) * 0.12;
+      trailV[trailNext * 3 + 1] = sv2.y * jx * 0.35 + o.uy * (jy - 0.5) * 0.12;
+      trailV[trailNext * 3 + 2] = sv2.z * jx * 0.35 + o.uz * (jy - 0.5) * 0.12;
+      trailB[trailNext] = tS;
+      trailNext = (trailNext + 1) % TRAIL_N;
+    }
+    camera.updateMatrixWorld();
+    camR.setFromMatrixColumn(camera.matrixWorld, 0); camU2.setFromMatrixColumn(camera.matrixWorld, 1); camF2.setFromMatrixColumn(camera.matrixWorld, 2);
+    let nTrail = 0;
+    for (let i = 0; i < TRAIL_N; i++) {
+      const age = tS - trailB[i];
+      if (!(age >= 0 && age < TRAIL_LIFE)) { star(TRAIL_I + i * 2, 0, 0, 0, 0); continue; }
+      const px = trailP[i * 3], py = trailP[i * 3 + 1], pz = trailP[i * 3 + 2];
+      const pl = Math.hypot(px, py, pz) || 1, drop = 0.14 * age;
+      const r = TRAIL_R * (1 - age / TRAIL_LIFE) * (0.6 + 0.4 * Math.sin(tNow * 9 + i * 2.3));
+      if (star(TRAIL_I + i * 2, px - px / pl * drop + trailV[i * 3] * age, py - py / pl * drop + trailV[i * 3 + 1] * age, pz - pz / pl * drop + trailV[i * 3 + 2] * age, r)) nTrail++;
+    }
+    fx.trail = nTrail;
+    glow.setMatrixAt(NOSE_I, ZERO_M);   // 鼻はトナカイの形の丸い球（決定 #100）
+    // プレゼント：gifts の先頭 n 個（玄関の前の段のすぐ前。色は c・作りは c で リボンの有無もちがう）
     const gs = state.santa.gifts;
     const n = gs && Number.isFinite(gs.n) ? Math.max(0, Math.min(santa.gifts.length, gs.n | 0)) : 0;
     // 箱が増えたら、その家の窓の灯りを一時的に強める（calm ではサンタを作らないので強めない）
@@ -1203,28 +1350,62 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       }
     }
     giftsSeen = n;
-    let cnt = 0, cdirty = false;
+    let cnt = 0, cdirty = false, nSp = 0;
+    const GU = santa.giftU;
     for (let i = 0; i < santa.gifts.length; i++) {
       const pc = santa.gifts[i];
       const gx = i < n && gs.x ? gs.x[i] : NaN, gy = i < n && gs.y ? gs.y[i] : NaN, gz = i < n && gs.z ? gs.z[i] : NaN;
-      if (!Number.isFinite(gx + gy + gz) || gx * gx + gy * gy + gz * gz < 1) { writePiece(pc, ZERO_M); continue; }
+      if (!Number.isFinite(gx + gy + gz) || gx * gx + gy * gy + gz * gz < 1) {
+        writePiece(pc, ZERO_M);
+        for (let j = 0; j < SPARK_PER_GIFT; j++) star(SPARK_I + (i * SPARK_PER_GIFT + j) * 2, 0, 0, 0, 0);
+        continue;
+      }
       const hk = gs.k ? gs.k[i] : -1;
       const hi = hk >= 0 && hk < SCENE.length ? SCENE[hk] : null;
-      basis(mtx, gx, gy, gz, hi ? num(hi.fx, 1) : 1, hi ? num(hi.fy, 0) : 0, hi ? num(hi.fz, 0) : 0, GIFT_K, 0);
-      mtx.setPosition(gx, gy, gz).multiply(mtx2.makeRotationY(i * 0.7));
-      writePiece(pc, mtx);
-      cnt++;
       const c = gs.c ? ((gs.c[i] % 4) + 4) % 4 : i % 4;
-      if (c !== santa.giftC[i] && giftBase) {
+      const age = gs.t && Number.isFinite(gs.t[i]) ? Math.max(0, GIFT_T_S - gs.t[i]) : 1;
+      // ぽんと置かれる弾み（GIFT_POP_T 秒）：小さく出て少し大きくなり、もとへ。少し跳ねる
+      const e = Math.min(1, age / GIFT_POP_T);
+      const pop = e < 1 ? Math.min(1, 0.45 + 0.75 * e) + 0.14 * Math.sin(Math.PI * e) : 1;
+      const hop = e < 1 ? 0.05 * Math.sin(Math.PI * e) : 0;
+      const gl = Math.hypot(gx, gy, gz), ux = gx / gl, uy = gy / gl, uz = gz / gl;
+      basis(mtx, ux, uy, uz, hi ? num(hi.fx, 1) : 1, hi ? num(hi.fy, 0) : 0, hi ? num(hi.fz, 0) : 0, GIFT_K * GIFT_SIZE[c] * pop, 0);
+      mtx.setPosition(gx + ux * hop, gy + uy * hop, gz + uz * hop).multiply(mtx2.makeRotationY((i * 0.7) % 0.9 - 0.45));
+      writePiece(pc, mtx);
+      if (GU) {
+        const pt = GIFT_PARTS[c];
+        if (!pt[0]) collapse(pc, GU.bandX, mtx.elements);
+        if (!pt[1]) collapse(pc, GU.bandZ, mtx.elements);
+        if (!pt[2]) collapse(pc, GU.bow, mtx.elements);
+      }
+      cnt++;
+      if (c !== santa.giftC[i]) {
         santa.giftC[i] = c;
-        const col = GIFT_LIN[c], arr = moverCol.array;
+        const col = GIFT_LIN[c], rib = GIFT_RIB_LIN[c], arr = moverCol.array, nb = GU ? GU.box.n : pc.n;
         for (let v = 0; v < pc.n; v++) {
-          const o3 = (pc.at + v) * 3, b3 = v * 3;
-          arr[o3] = giftBase[b3] * col.r; arr[o3 + 1] = giftBase[b3 + 1] * col.g; arr[o3 + 2] = giftBase[b3 + 2] * col.b;
+          const o3 = (pc.at + v) * 3, cc = v < nb ? col : rib;
+          arr[o3] = cc.r; arr[o3 + 1] = cc.g; arr[o3 + 2] = cc.b;
         }
         cdirty = true;
       }
+      // きらきら：箱のまわりの上で ゆっくり瞬く星の粒（置いて 0.3 秒から。はじめの 6 秒は少し大きく）
+      const fade = Math.max(0, Math.min(1, (age - GIFT_POP_T) / 0.7));
+      const fL = hi ? sv3.set(num(hi.fx, 1), num(hi.fy, 0), num(hi.fz, 0)) : sv3.set(1, 0, 0);
+      sv1.set(ux, uy, uz);
+      fL.addScaledVector(sv1, -fL.dot(sv1)).normalize();
+      sv2.crossVectors(sv1, fL);
+      for (let j = 0; j < SPARK_PER_GIFT; j++) {
+        const id = SPARK_I + (i * SPARK_PER_GIFT + j) * 2;
+        const tw = 0.5 + 0.5 * Math.sin(tNow * 2.2 + i * 1.7 + j * 2.9);
+        const r = SPARK_R * fade * (0.15 + 0.85 * tw * tw) * (1 + 0.5 * Math.max(0, 1 - age / 6));
+        const an = tNow * 0.45 + i * 2.1 + j * Math.PI, rad = 0.075 + 0.02 * j;
+        const up = 0.10 + 0.07 * j + 0.025 * Math.sin(tNow * 0.8 + i + j);
+        const ca = Math.cos(an) * rad, sa = Math.sin(an) * rad;
+        if (star(id, gx + sv1.x * up + fL.x * ca + sv2.x * sa, gy + sv1.y * up + fL.y * ca + sv2.y * sa, gz + sv1.z * up + fL.z * ca + sv2.z * sa, r)) nSp++;
+      }
     }
+    fx.sparks = nSp;
+    glow.instanceMatrix.needsUpdate = true;
     if (cdirty) moverCol.needsUpdate = true;
     giftsShown = cnt;
   }
@@ -1457,6 +1638,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       movers: people.length,
       gifts: giftsShown,
       santaHalf,
+      santaFx: santa ? { legs: fx.legs, trail: fx.trail, sparks: fx.sparks, wave: fx.wave, waveMax: fx.waveMax, deer: santa.deer.length, legPieces: santa.legs.reduce((a, l) => a + l.length, 0), arm: santa.arm ? 1 : 0 } : null,
     };
   }
 

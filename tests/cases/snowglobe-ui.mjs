@@ -794,14 +794,14 @@ export const tests = [
     },
   },
   {
-    id: 'GW16', tier: 'full', title: 'スノードーム 煙突：models の house(0〜2) の userData.ridge・chimney が CONST.HOUSE_TOP と 0.005 以内で同じ（棟・煙突のてっぺん・横の位置）・煙突のてっぺんが棟より上',
+    id: 'GW16', tier: 'full', title: 'スノードーム 煙突と玄関：models の house(0〜2) の userData.ridge・chimney・front が CONST.HOUSE_TOP と 0.005 以内で同じ（棟・煙突のてっぺん・横の位置・玄関の面〔決定 #100〕）・煙突のてっぺんが棟より上',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW16');
       const r = await page.evaluate(async () => {
         const M = await import('./models.js'), HT = window.__snow.logic.CONST.HOUSE_TOP, out = [];
         for (let i = 0; i < 3; i++) {
           const u = M.house(i).userData, t = HT[i];
-          out.push({ i, ridge: u.ridge.y, chimY: u.chimney.y, chimX: u.chimney.x, chimZ: u.chimney.z, tRidge: t.ridge, tCtop: t.ctop, tCx: t.cx, tCz: t.cz });
+          out.push({ i, ridge: u.ridge.y, chimY: u.chimney.y, chimX: u.chimney.x, chimZ: u.chimney.z, tRidge: t.ridge, tCtop: t.ctop, tCx: t.cx, tCz: t.cz, front: u.front, tFront: t.front, hutFront: M.hut(i).userData.front });
         }
         return out;
       });
@@ -809,6 +809,7 @@ export const tests = [
         check(`house(${o.i})：棟 ${o.ridge.toFixed(3)} が HOUSE_TOP の ridge ${o.tRidge} と 0.005 以内`, Math.abs(o.ridge - o.tRidge) <= 0.005, o);
         check(`house(${o.i})：煙突のてっぺん ${o.chimY.toFixed(3)} が ctop ${o.tCtop}・横 ${o.chimX.toFixed(3)} が cx ${o.tCx}・奥行き ${o.chimZ.toFixed(3)} が cz ${o.tCz} と 0.005 以内`, Math.abs(o.chimY - o.tCtop) <= 0.005 && Math.abs(o.chimX - o.tCx) <= 0.005 && Math.abs(o.chimZ - o.tCz) <= 0.005, o);
         check(`house(${o.i})：煙突のてっぺんが棟より上（${o.chimY.toFixed(3)} > ${o.ridge.toFixed(3)}）`, o.chimY > o.ridge, o);
+        check(`house(${o.i})：玄関の面 userData.front ${Number(o.front).toFixed(3)} が HOUSE_TOP の front ${o.tFront} と 0.005 以内・山の家は × HUT_SCALE（決定 #100。箱はこの前に置く）`, Math.abs(o.front - o.tFront) <= 0.005 && Math.abs(o.hutFront - o.tFront * 0.8) <= 0.005, o);
       }
       await ctx.close();
     },
@@ -899,6 +900,59 @@ export const tests = [
       await d.page.evaluate(() => document.getElementById('watchBtn').click());
       check('wakeLock が断られても #watchNote が出て、眺めるモードのまま・落ちない', await until(d.page, () => window.__snow.state().watching === true && !document.getElementById('watchNote').hidden, null, 3000) && errs2.length === 0, errs2);
       await d.ctx.close();
+    },
+  },
+  {
+    id: 'GW18', tier: 'full', title: 'スノードーム サンタの形と演出（決定 #100）：トナカイの脚 4 本（名前付きの部品 FL・FR・BL・BR）・先頭だけ丸い光る鼻・サンタの右腕（別の部品）・プレゼントの箱に帯 2 本と蝶結び・そりの長さ ±0.1・サンタ一式の三角形 ≦ 6,000／描くと：脚 24 本・飛ぶ間は魔法の尾の粒・飛び立つときに一度手を振る・置いた箱のまわりにきらきら（箱 1 つに 2 つ）・描く回数 16 以下／動きを減らす（calm）ではサンタの物を作らない',
+    async run({ browser, check }) {
+      const { ctx, page } = await openG(browser, 'GW18');
+      await setHidden(page, true);
+      const m = await page.evaluate(async () => {
+        const M = await import('./models.js');
+        const tri = (g) => (g && g.attributes && g.attributes.position ? g.attributes.position.count / 3 : 0);
+        const d = M.reindeer(false), d4 = M.reindeer(true), man = M.santaMan(), sg = M.sleigh(), gf = M.gift();
+        const legs = (d.userData.legs || []).map((l) => ({ name: l.name, tri: tri(l.geo), py: l.pivot && l.pivot.y }));
+        const col = d4.getAttribute('color').array; let bright = 0; for (let i = 0; i < col.length; i += 3) if (col[i] > 1.2) bright++;
+        sg.computeBoundingBox();
+        const gu = gf.userData || {}, parts = ['box', 'bandX', 'bandZ', 'bow'].map((k) => (gu[k] && gu[k].n) || 0);
+        const legTri = (d.userData.legs || []).reduce((a, l) => a + tri(l.geo), 0);
+        const total = tri(sg) + tri(man) + tri(man.userData.arm && man.userData.arm.geo) + 5 * tri(d) + tri(d4) + 6 * legTri + 12 * tri(gf);
+        return { legs, lead: !!d4.userData.nose, nonLeadNose: !!d.userData.nose, bright, arm: man.userData.arm ? { tri: tri(man.userData.arm.geo), piv: man.userData.arm.pivot } : null,
+          zMin: sg.boundingBox.min.z, zMax: sg.boundingBox.max.z, parts, gVerts: gf.getAttribute('position').count, total };
+      });
+      check(`トナカイの脚が 4 本（${m.legs.map((l) => l.name).join('・')}）・どれも形がある（三角形 ${m.legs.map((l) => l.tri).join('・')}）・付け根が足もとより上`, m.legs.length === 4 && m.legs.map((l) => l.name).sort().join() === 'BL,BR,FL,FR' && m.legs.every((l) => l.tri >= 8 && l.py > 0.02), m.legs);
+      check(`先頭のトナカイだけ丸い鼻（userData.nose）・頂点の色が 1 より明るい（光って見える。${m.bright} 頂点）`, m.lead && !m.nonLeadNose && m.bright >= 12, m);
+      check('サンタの右腕が別の部品（形と付け根がある）', !!m.arm && m.arm.tri >= 8 && Number.isFinite(m.arm.piv.x + m.arm.piv.y + m.arm.piv.z), m.arm);
+      check(`プレゼントの箱に 箱・帯 x・帯 z・蝶結び の 4 つの部分（頂点 ${m.parts.join('・')}・合計 ${m.gVerts}）`, m.parts.every((n) => n > 0) && m.parts.reduce((a, b) => a + b, 0) === m.gVerts, m.parts);
+      check(`そりの前後の端が z ±0.1（${m.zMin.toFixed(4)}〜${m.zMax.toFixed(4)}。トナカイの並べ方と GW15 のそりの長さの半分が変わらない）`, Math.abs(m.zMin + 0.1) <= 0.002 && Math.abs(m.zMax - 0.1) <= 0.002, m);
+      check(`サンタ一式（そり・人・腕・トナカイ 6・脚 24・箱 12）の三角形 ${m.total} ≦ 6,000（前の版 339 から +8,000 以内）`, m.total > 1000 && m.total <= 6000, m.total);
+      // 描く：飛ぶ → 屋根 → 飛び立つ（手を振る）→ 箱のきらきら
+      const r = await page.evaluate(() => {
+        const S = window.__snow, L = S.logic, out = { fly: null, maxCalls: 0, waveMax: 0, waveAt: [], spark: null, trailTake: 0 };
+        let prev = L.santa(S.state()).st;
+        for (let i = 0; i < 1400; i++) {
+          const sa = L.santa(S.state());
+          S.advance(sa.st === 'takeoff' || sa.st === 'exit' ? 0.05 : 0.25);
+          const s2 = L.santa(S.state()), st = S.stats(), fx = st.santaFx || {};
+          out.maxCalls = Math.max(out.maxCalls, st.calls);
+          if (s2.st === 'fly' && !out.fly && S.state().t > 4) out.fly = { legs: fx.legs, legPieces: fx.legPieces, trail: fx.trail, arm: fx.arm, deer: fx.deer };
+          if (s2.st === 'takeoff') { out.waveMax = Math.max(out.waveMax, fx.wave || 0); if (fx.wave > 0) out.waveAt.push(+(L.CONST.SANTA_UP_T - S.state().santa.T).toFixed(2)); out.trailTake = Math.max(out.trailTake, fx.trail || 0); }
+          if (prev === 'takeoff' && s2.st === 'fly') { S.advance(1.0); const f2 = S.stats(); out.spark = { sparks: f2.santaFx.sparks, gifts: f2.gifts, n: S.state().santa.gifts.n }; break; }
+          prev = s2.st;
+        }
+        out.fxAfter = S.stats().santaFx;
+        return out;
+      });
+      check(`飛ぶ間：トナカイ ${r.fly && r.fly.deer} 頭・脚の部品 ${r.fly && r.fly.legPieces}（24）を毎コマ置く・魔法の尾の粒 ${r.fly && r.fly.trail}（≧ 4）・腕 ${r.fly && r.fly.arm}`, !!r.fly && r.fly.deer === 6 && r.fly.legPieces === 24 && r.fly.legs === 24 && r.fly.trail >= 4 && r.fly.arm === 1, r.fly);
+      check(`飛び立つ（takeoff）で一度だけ手を振る（腕の振りの強さ 最大 ${r.waveMax.toFixed(2)}・振っていた時刻 ${r.waveAt.length ? r.waveAt[0] + '〜' + r.waveAt[r.waveAt.length - 1] : '-'} 秒。0.6〜1.4 秒の中）・飛び立つ間も尾が出る（${r.trailTake}）`, r.waveMax > 0.9 && r.waveAt.length >= 3 && r.waveAt.every((t) => t >= 0.55 && t <= 1.45) && r.trailTake >= 2, r);
+      check(`置いた箱のまわりにきらきら（箱 ${r.spark && r.spark.gifts}・きらきら ${r.spark && r.spark.sparks}＝箱 1 つに 2 つ）`, !!r.spark && r.spark.gifts >= 3 && r.spark.sparks === 2 * r.spark.gifts, r.spark);
+      check(`配達のあいだ描く回数が 16 以下（最大 ${r.maxCalls}）`, r.maxCalls > 0 && r.maxCalls <= 16, r.maxCalls);
+      await ctx.close();
+      const k = await openG(browser, 'GW18 calm', { opts: { reducedMotion: 'reduce' } });
+      await setHidden(k.page, true);
+      const c = await k.page.evaluate(() => { const S = window.__snow; S.advance(30); const st = S.stats(); return { fx: st.santaFx, calm: S.state().calm }; });
+      check(`calm ではサンタの物（脚・尾・きらきら）を作らない（santaFx ${JSON.stringify(c.fx)}）`, c.calm === true && c.fx === null, c);
+      await k.ctx.close();
     },
   },
 ];

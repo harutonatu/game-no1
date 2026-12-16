@@ -1346,6 +1346,7 @@ export const tests = [
       const NEXT = { fly: 'land', land: 'enter', enter: 'inside', inside: 'exit', exit: 'takeoff', takeoff: 'fly' };
       const LEN = { land: [C.SANTA_LAND_T, C.SANTA_LAND_T], enter: [C.SANTA_ENTER_T, C.SANTA_ENTER_T], inside: C.SANTA_INSIDE_T, exit: [C.SANTA_EXIT_T, C.SANTA_EXIT_T], takeoff: [C.SANTA_UP_T, C.SANTA_UP_T] };
       const bad = { order: [], len: [], fly: [], alt: [], dAlt: [], land: [], man: [], gift: [], light: [], ev: [], max: [], away: [] };
+      const giftFwd = [], giftRoad = [];
       let visits = 0, flyN = 0, flyIn = 0, awayOk = 0, awayN = 0, maxG = 0, minClr = Infinity, maxDA = 0;
       const gone = [];
       for (const sd0 of [3, 4, 5]) {
@@ -1382,9 +1383,13 @@ export const tests = [
               const add = G.n - Math.min(g0, C.GIFT_MAX) + Math.max(0, g0 + (G.n - g0) - C.GIFT_MAX);
               const newIdx = []; for (let j = 0; j < G.n; j++) if (G.k[j] === k && near(G.t[j], C.GIFT_T, 1e-4)) newIdx.push(j);
               if (!(newIdx.length >= C.GIFT_N[0] && newIdx.length <= C.GIFT_N[1])) bad.gift.length < 3 && bad.gift.push([sd0, s.t, 'count', newIdx.length, add]);
+              if (new Set(newIdx.map((j) => G.c[j])).size !== newIdx.length || newIdx.some((j) => G.c[j] > 3)) bad.gift.length < 3 && bad.gift.push([sd0, s.t, 'c', newIdx.map((j) => G.c[j])]);
+              // 決定 #100：玄関の前の段のすぐ前（前へ 玄関の面 front×大きさ ＋ GIFT_FRONT・左右は GIFT_SIDE の並び）・道の上でなく家の側（箱の端が道の帯の外）
+              const front = C.HOUSE_TOP[o.v % 3].front * (o.kind === 'hut' ? C.HUT_SCALE : 1) + C.GIFT_FRONT, sideMax = (C.GIFT_N[1] - 1) / 2 * C.GIFT_SIDE + 0.01;
               for (const j of newIdx) {
-                const p = [G.x[j], G.y[j], G.z[j]], rr = len(...p), d = sd(L, unit(p), n), fw = dot(unit(p), f);
-                if (!(Math.abs(rr - R - o.g) <= 0.02 && Math.abs(d - (o.r + 0.10)) <= 0.1 && fw > 0)) bad.gift.length < 3 && bad.gift.push([sd0, s.t, o.id, rr - R - o.g, d, fw]);
+                const p = [G.x[j], G.y[j], G.z[j]], rr = len(...p), up = unit(p), fwd = R * dot(up, f), side = R * dot(up, o.rl), rd = roadD(L, p);
+                giftFwd.push(fwd - front); giftRoad.push(rd);
+                if (!(Math.abs(rr - R - o.g) <= 0.02 && Math.abs(fwd - front) <= 0.01 && Math.abs(side) <= sideMax && fwd < o.r + 0.05 && rd >= C.STREET_W_U + 0.03)) bad.gift.length < 3 && bad.gift.push([sd0, s.t, o.id, rr - R - o.g, fwd, front, side, rd]);
                 pending.push({ t: s.t, p });
               }
               if (s.lights[k].t !== C.LIGHT_HOLD) bad.light.length < 3 && bad.light.push([sd0, s.t, o.id, s.lights[k].t]);
@@ -1438,7 +1443,20 @@ export const tests = [
         check(`降りる点：煙突がそりの後ろ（後ろの端から ${C.SANTA_CHIM_GAP} 以上。最小 ${minGap.toFixed(3)}）・そりの前後と真ん中が地面より 0.03 以上上（最小 ${minClr.toFixed(3)}）・ずらした家 ${nSh}/${nH}`, bl.length === 0 && nH === 58 && nSh > 0, bl);
       }
       check('enter の終わりと inside の間 ms ＝ 0・人の場所が chim から 0.05 以内', bad.man.length === 0, bad.man);
-      check('exit の終わりの刻みで 箱が 3〜4 増え、どれも家の前（n から f の方へ r＋0.10±0.1・高さ R_P＋g±0.02）', bad.gift.length === 0, bad.gift);
+      {   // 家と山の家の全部（58）で、箱の置き場（左右 4 つまで）が道の帯の外（道の中心から STREET_W_U＋0.03 以上）・玄関の面より前（決定 #100）
+        let minRd = Infinity, nH = 0;
+        for (const o of S) {
+          if (o.kind !== 'house' && o.kind !== 'hut') continue;
+          nH++;
+          const n = nOf(o), f = [o.fx, o.fy, o.fz], fr = C.HOUSE_TOP[o.v % 3].front * (o.kind === 'hut' ? C.HUT_SCALE : 1);
+          for (const off of [-1.5, -0.5, 0.5, 1.5]) {
+            const a = (fr + C.GIFT_FRONT) / R, b = off * C.GIFT_SIDE / R;
+            minRd = Math.min(minRd, roadD(L, unit([0, 1, 2].map((q) => n[q] + a * f[q] + b * o.rl[q]))));
+          }
+        }
+        check(`箱の置き場は 58 軒すべてで道の帯の外（道の中心から最小 ${minRd.toFixed(3)} ≧ STREET_W_U＋0.03）・GIFT_FRONT ${C.GIFT_FRONT} ≧ 段の奥行き 0.056＋箱の半分 0.05`, nH === 58 && minRd >= C.STREET_W_U + 0.03 && C.GIFT_FRONT >= 0.106, [nH, minRd]);
+      }
+      check(`exit の終わりの刻みで 箱が 3〜4 増え、色（作り）がどれもちがい（0〜3）、どれも玄関の前の段のすぐ前（前へ HOUSE_TOP.front×大きさ＋GIFT_FRONT ±0.01・左右 GIFT_SIDE の並び・家の r＋0.05 より内・道の中心から STREET_W_U＋0.03 以上〔最小 ${giftRoad.length ? Math.min(...giftRoad).toFixed(3) : '-'}〕・高さ R_P＋g±0.02。決定 #100）`, bad.gift.length === 0 && giftRoad.length > 0, bad.gift);
       check('その家の lights[k].t が LIGHT_HOLD・その刻みに その家の出来事が出ない', bad.light.length === 0 && bad.ev.length === 0, [bad.light, bad.ev]);
       check(`箱 ≦ 12（最大 ${maxG}）・90 秒で消える（${gone.filter(Boolean).length}/${gone.length}）`, bad.max.length === 0 && maxG >= 6 && gone.length >= 10 && gone.every(Boolean), [bad.max, gone.length]);
       check(`目当ての家がペンギンの way[i] から 4 u 以上（${awayOk}/${awayN}。10 回のうち 8 回以上）`, awayN >= 10 && awayOk >= 0.8 * awayN, [awayOk, awayN]);
