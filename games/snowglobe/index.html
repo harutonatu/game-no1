@@ -155,7 +155,7 @@
     min-width: 72px; min-height: 48px; padding: 0 12px;
     border-radius: 24px; border: 3px solid #ffffff;
     background: var(--panel); color: var(--ink);
-    font: 800 14px var(--font);
+    font: 800 16px var(--font);
   }
   #watchBtn:active { filter: brightness(1.2); }
   #watchNote {
@@ -164,6 +164,12 @@
     max-width: 86%; box-sizing: border-box; padding: 8px 14px; border-radius: 12px;
     background: var(--panel); border: 2px solid var(--line); color: var(--ink);
     font-size: 14px; line-height: 1.4; text-align: center; pointer-events: none;
+  }
+  #watchHint {
+    position: absolute; z-index: 40; left: 50%; transform: translateX(-50%);
+    bottom: calc(max(var(--pad-gap), var(--sa-b)) + 20px);
+    padding: 6px 14px; border-radius: 12px; font-size: 14px; color: var(--ink);
+    background: rgba(10, 20, 48, 0.45); opacity: 0.8; pointer-events: none;
   }
   #topBar, #shakeBtn, #watchBtn { transition: opacity 0.4s ease; }
   body.watching #topBar, body.watching #shakeBtn, body.watching #watchBtn { opacity: 0; pointer-events: none; }
@@ -226,6 +232,7 @@
     </button>
     <button type="button" id="watchBtn" aria-label="ずっと ながめる">ながめる</button>
   </div>
+  <div id="watchHint" role="status" hidden>さわると もどるよ</div>
   <div id="watchNote" role="status" hidden>この iPhone では 画面が きえることが あります</div>
 </main>
 
@@ -237,6 +244,7 @@
       <div><dt>やま</dt><dd>ペンギンは やまを こえて、やまの いえにも よるよ。また まちに もどってくるよ。</dd></div>
       <div><dt>タップ</dt><dd>じめんを タップすると、そこへ およいでいくよ。</dd></div>
       <div><dt>あかり</dt><dd>ペンギンが ちかづくと、まどや がいとうに あかりが ともるよ。きょうかいの かねも なるよ。</dd></div>
+      <div><dt>ながめる</dt><dd>ボタンも もじも きえて、ゆっくり みられるよ。がめんを さわると もどるよ。</dd></div>
       <div><dt>ゆらす</dt><dd>［ゆらす］を おすと、スノードームが ゆれて ゆきが まうよ。</dd></div>
       <div><dd><small>キーボードなら X で ゆらす・Enter で つぎの ばしょへ。</small></dd></div>
     </dl>

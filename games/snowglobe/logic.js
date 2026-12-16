@@ -93,7 +93,7 @@
     HOP_A: 0.25, HOP_T: 0.6,
     P_STOP: 1.0,
     WOB_A: 0.05, WOB_HZ: 2.2, WOB_T: 0.9,
-    CAM_BACK: 2.4, CAM_UP: 2.2, CAM_PITCH: 40 * DEG,
+    CAM_BACK: 2.6, CAM_UP: 2.8, CAM_PITCH: 40 * DEG,
     CAM_TAU_UP: 0.5, CAM_TAU_FWD: 1.2, CAM_TAU_ALT: 1.0,
     CAM_SHAKE_T: 0.4, CAM_SHAKE_A: 0.06,
     N_SNOW: 1400, N_SNOW_CALM: 560, N_SNOW_MAX: 3000,
@@ -1282,6 +1282,7 @@
     }
     return false;
   }
+  const GIFT_F32 = ['t', 'x', 'y', 'z'];   // 箱の Float32Array の名前（repair で毎刻み作らない）
   function repairSanta(s) {
     let sa = s.santa;
     if (!sa || typeof sa !== 'object') { makeSanta(s, s.rng >>> 0); sa = s.santa; }
@@ -1293,20 +1294,20 @@
     if (typeof sa.on !== 'boolean') sa.on = !s.calm;
     const G = sa.gifts && typeof sa.gifts === 'object' ? sa.gifts : (sa.gifts = {});
     if (!(G.k instanceof Int16Array) || G.k.length !== C.GIFT_MAX) G.k = new Int16Array(C.GIFT_MAX).fill(-1);
-    for (const key of ['t', 'x', 'y', 'z']) if (!(G[key] instanceof Float32Array) || G[key].length !== C.GIFT_MAX) G[key] = new Float32Array(C.GIFT_MAX);
+    for (const key of GIFT_F32) if (!(G[key] instanceof Float32Array) || G[key].length !== C.GIFT_MAX) G[key] = new Float32Array(C.GIFT_MAX);
     if (!(G.c instanceof Uint8Array) || G.c.length !== C.GIFT_MAX) G.c = new Uint8Array(C.GIFT_MAX);
     if (!(Number.isInteger(G.n) && G.n >= 0 && G.n <= C.GIFT_MAX)) G.n = 0;
     for (let i = 0; i < G.n; i++) if (!(fin(G.t[i]) && fin(G.x[i]) && fin(G.y[i]) && fin(G.z[i]))) { G.n = 0; break; }
     const ul = Math.hypot(sa.u[0], sa.u[1], sa.u[2]);
     const uBad = !(Number.isFinite(ul) && ul > 0.5);
-    let reset = uBad || !SANTA_STS.includes(sa.st) || !fin(sa.alt) || !fin(sa.T) || !Array.from(sa.f).every(Number.isFinite);
+    let reset = uBad || !SANTA_STS.includes(sa.st) || !fin(sa.alt) || !fin(sa.T) || !(fin(sa.f[0]) && fin(sa.f[1]) && fin(sa.f[2]));
     if (uBad) santaResetPos(sa);
     else if (Math.abs(ul - 1) > 1e-9) { sa.u[0] /= ul; sa.u[1] /= ul; sa.u[2] /= ul; }
     if (!isSantaHouse(sa.k)) reset = true;
     if (reset) {
       sa.st = 'fly'; sa.T = 0;
       if (!fin(sa.alt)) sa.alt = C.SANTA_ALT;
-      if (!Array.from(sa.f).every(Number.isFinite)) { sa.f[0] = 1; sa.f[1] = 0; sa.f[2] = 0; }
+      if (!(fin(sa.f[0]) && fin(sa.f[1]) && fin(sa.f[2]))) { sa.f[0] = 1; sa.f[1] = 0; sa.f[2] = 0; }
       santaPick(s);
     }
     sa.alt = clamp(sa.alt, 0, C.MTN_H[0] + C.SANTA_ALT + C.SANTA_CLEAR);

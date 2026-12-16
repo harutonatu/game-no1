@@ -97,14 +97,14 @@ export function penguin() {
   };
   // 体：のびた楕円の球。お腹（y < 0.10）とほおは白
   const body = part(sphere(1, 12, 8), BK, { pos: [0, 0.11, 0], scale: [0.12, 0.11, 0.2] });
-  recolor(body, (x, y, z) => (y < 0.10 || (z > 0.10 && Math.abs(x) > 0.04 && y > 0.10 && y < 0.17)) ? WH : null);
+  recolor(body, (x, y, z) => (y < 0.115 || (z > 0.10 && Math.abs(x) > 0.04 && y > 0.10 && y < 0.17)) ? WH : null);
   const parts = [body];
   // 頭（前の上）
   const head = part(sphere(0.075, 8, 6), BK, { pos: [0, 0.14, 0.12] });
   recolor(head, (x, y, z) => (z > 0.145 && Math.abs(x) > 0.045 && y < 0.15) ? WH : null);
   parts.push(head);
   // 頭の上の白い目の斑点（後ろからも見える。小さな 2 つ）
-  for (const sx of [-1, 1]) parts.push(part(sphere(0.012, 4, 3), WH, { pos: [sx * 0.05, 0.18, 0.09] }));
+  for (const sx of [-1, 1]) parts.push(part(sphere(0.018, 4, 3), WH, { pos: [sx * 0.05, 0.18, 0.09] }));
   parts.push(part(cone(0.025, 0.06, 6), OR, { pos: [0, 0.13, 0.22], rot: [Math.PI / 2, 0, 0] }));
   for (const sx of [-1, 1]) {
     parts.push(part(sphere(0.018, 6, 4), WH, { pos: [sx * 0.06, 0.16, 0.15] }));
@@ -128,14 +128,15 @@ export function penguin() {
     const nr = o.attributes.normal;
     recolor(o, (x, y, z, v) => nr.getY(v) < -0.5 ? GR : null);
     recolor(o, (x) => Math.abs(x) > 0.13 ? WH : null);   // ひれの先を少し白く
+    o.rotateZ(-sx * 0.5);   // 休めの形：体に沿って斜め下へ（約 29 度。render が付け根で回す）
     return o;
   };
   return {
     body: merge(parts),
     flipL: flip(1),
     flipR: flip(-1),
-    flipPivotL: { x: 0.11, y: 0.12, z: 0.06 },
-    flipPivotR: { x: -0.11, y: 0.12, z: 0.06 }
+    flipPivotL: { x: 0.105, y: 0.10, z: 0.06 },
+    flipPivotR: { x: -0.105, y: 0.10, z: 0.06 }
   };
 }
 
@@ -430,7 +431,7 @@ export function planet(o) {
   if (g.index) g = g.toNonIndexed();
   g.deleteAttribute("uv");
   const pa0 = g.attributes.position.array;
-  // 頂点 ＝ { x, y, z（球の向きを決める点）, fix（中点だけ：元の 2 頂点を結ぶ線の上の位置）}
+  // 頂点 ＝ { x, y, z（球の向きを決める点）, fix（使わない。null）}
   const verts = [];
   const hOf = (x, y, z) => { const l = Math.hypot(x, y, z) || 1; return height ? height(x / l, y / l, z / l) : 0; };
   const dispOf = (v) => {
@@ -453,8 +454,7 @@ export function planet(o) {
       if (!split.has(k)) return null;
       let m = mids.get(k);
       if (!m) {
-        const da = dispOf(a), db = dispOf(b);
-        m = { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, fix: [(da[0] + db[0]) / 2, (da[1] + db[1]) / 2, (da[2] + db[2]) / 2] };
+        m = { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z, fix: null };   // 中点は球へ写し、R＋h(中点) へ持ち上げる
         const l = Math.hypot(m.x, m.y, m.z) || 1; m.x *= R / l; m.y *= R / l; m.z *= R / l;
         mids.set(k, m);
       }

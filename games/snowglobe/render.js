@@ -32,8 +32,8 @@ const NEAR = 0.05;
 const FAR = 45;            // 空の球（半径 32）のいちばん遠い所＝32＋カメラの中心からの距離（最大 約 8.8）
 const HFOV_PORT = 40 * DEG; // 縦長：横の視野角
 const VFOV_LAND = 48 * DEG; // 横長：縦の視野角
-const PORT_SHIFT = 0.20;   // 縦長：絵を NDC で上へ（投影行列のレンズのずらし。見る向きは logic のまま）
-const LAND_SHIFT = 0.15;   // 横長：同じ（約束 §3.10.5・決定 #35。−0.2〜0.3 で写真を見て決めた：峰の上で地平線が下がりすぎないように）
+const PORT_SHIFT = 0.30;   // 縦長：絵を NDC で上へ（投影行列のレンズのずらし。見る向きは logic のまま）
+const LAND_SHIFT = 0.30;   // 横長：同じ（約束 §3.10.5・決定 #35・#95。カメラ 後ろ 2.6・上 2.8 で GW6 に入るよう写真で決めた）
 const BANK = 0.6;          // 曲がるとき体を外へ傾ける（tiltT × これ）
 const LIGHT_RISE = 0.3;    // 灯りが明るくなるまでの秒
 const OFF_K = 0.15;        // 消えている灯りの明るさ（真っ暗にしない）
@@ -46,7 +46,7 @@ const SNOW_MAX_PX = 5;     // 雪の粒のいちばん大きい見た目（CSS �
 const SNOW_FADE0 = 4.5, SNOW_FADE1 = 5.5; // カメラからの距離：4.5 で そのまま → 5.5 で 0（雪の球のふちで ぱっと消えない）
 const STAR_PX = 2.2;       // 夜空の星の点の大きさ（CSS の px。× ピクセル比）
 const SKY_R = 32;          // 空の球の半径（中心は原点）
-const CHUNK_MAX = 10;      // 描く区画の上限（安全網。約束 決定 #90。実測は PAD 67° で最大 8 → 描く回数 16 以下）
+const CHUNK_MAX = 8;       // 描く区画の上限（描く回数 ＝ 8 ＋ 区画 ≦ 16。約束 決定 #95⑤。実測も PAD 67° で最大 8）
 const CHUNK_PAD = 67 * DEG; // 区画の半径の余り（地平線の向こうの山・家・木が出入りしない。約束 決定 #78・#90）
 const STAR_CUT = 8 * DEG;  // 地平線からこの高さより下の夜空の星は描かない（雪山・オーロラの下）
 const MOUNT_MAX = 7 * DEG; // 空の雪山のいちばん高い所（地平線から）
@@ -63,7 +63,11 @@ const GROUND_ROCK = 0x5a6478; // 山の急な斜面（雪線より下）の岩�
 const NOSE_C = 0xff2a2a;      // 先頭のトナカイの赤い鼻（灯りの InstancedMesh。光は足さない）
 const NOSE_R = 0.02;
 const GIFT_COLORS = [0xd23a3a, 0x2f9e4f, 0x3a6fd2, 0xe0b84a]; // プレゼントの箱：赤・緑・青・金（gifts.c）
-const SANTA_LEN = 0.6;        // そりの後ろからトナカイの先まで（u）
+const SANTA_LEN = 0.6;        // そりの後ろからトナカイの先まで（u。SANTA_K を掛ける前）
+const SANTA_K = 1.6;          // そり・サンタ・トナカイ 6 頭の全体の倍率（約束 決定 #95③）
+const GIFT_K = 1.5;           // プレゼントの箱の倍率（決定 #95③）
+const GIFT_GLOW = 0.5;        // 箱を置いた家の窓の灯りを (1 ＋ 0.5) 倍に（決定 #95③）
+const GIFT_GLOW_S = 3;        // …3 秒でもどる
 const DEER_BOB = 0.02;        // fly の間のトナカイの上下
 const CAP_SEG = 10;        // 光の輪・動かない丸い影の円の分け数
 const SH_SEG = 16;         // ペンギンの影
@@ -236,6 +240,9 @@ function createRenderer(canvas, opts) {
     uPond: { value: new T.Vector4(0, 0, 0, -1) },
     uW: { value: num(CONST.STREET_W_U, 0.16) / R_P },
     uPR: { value: num(CONST.PLAZA_RAD_U, 0.55) / R_P },
+    uSinW: { value: 0 },          // sin(uW)（JS で 1 回だけ出す）
+    uPlK: { value: new T.Vector2() },   // (1 − cos(uPR), sin(uPR))
+    uPondK: { value: new T.Vector2() }, // (1 − cos(池の半径), sin(池の半径))
     uSnowC: { value: lin(GROUND_SNOW) },
     uStreetC: { value: lin(GROUND_STREET) },
     uPlazaC: { value: lin(GROUND_PLAZA) },
@@ -249,14 +256,21 @@ function createRenderer(canvas, opts) {
     const pn = new T.Vector3(WORLD.pond.n[0], WORLD.pond.n[1], WORLD.pond.n[2]).normalize();
     groundU.uPond.value.set(pn.x, pn.y, pn.z, pondRad);
   }
+  groundU.uSinW.value = Math.sin(groundU.uW.value);
+  groundU.uPlK.value.set(1 - Math.cos(groundU.uPR.value), Math.sin(groundU.uPR.value));
+  if (pondRad > 0) groundU.uPondK.value.set(1 - Math.cos(pondRad), Math.sin(pondRad));
   matGround.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, groundU);
     sh.vertexShader = 'attribute float aPlanet;\nvarying float vPlanet;\nvarying vec3 vObj;\nvarying vec3 vObjN;\n' +
       sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlanet = aPlanet;\nvObj = position;\nvObjN = normal;');
     sh.fragmentShader = GROUND_FS_HEAD + sh.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, groundCol(vObj, vObjN), vPlanet);');
+      '#include <color_fragment>\n' +
+      // ふちのぼかし幅（1 画素ぶんの角度）は分かれ道の前で 1 回だけ出す（fwidth は分かれ道の中で使えない）。
+      // 家・木・雪だるま（vPlanet = 0）の画素では地面の色を計算しない
+      '{ vec3 gpn = normalize(vObj); float gaa = max(0.64 * (length(dFdx(gpn)) + length(dFdy(gpn))), 1e-6);\n' +
+      '  if (vPlanet > 0.001) diffuseColor.rgb = mix(diffuseColor.rgb, groundCol(vObj, vObjN, gaa), vPlanet); }');
   };
-  matGround.customProgramCacheKey = () => 'snowGround5';
+  matGround.customProgramCacheKey = () => 'snowGround6';
   const matGlow = new T.MeshBasicMaterial({ color: 0xffffff });
   const dotTex = makeDotTexture(T);
   const matSnow = new T.PointsMaterial({ size: SNOW_SIZE, map: dotTex, alphaTest: 0.5, transparent: false,
@@ -713,7 +727,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     for (let v = 0; v < dp.count; v++) if (dp.getZ(v) > nose.z) nose.set(dp.getX(v), dp.getY(v), dp.getZ(v));
     nose.add(deerAt[4]);
     const o = {
-      k, deerAt, nose,
+      k: k * SANTA_K, deerAt, nose,
       sleigh: addPiece(sg),
       man: addPiece(M.santaMan()),
       deer: deer.map((g) => addPiece(g)),
@@ -962,11 +976,13 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       else lightShown[i] = target;
       lightAge[i] = t > 0 ? lightAge[i] + dt : 0;
     }
+    for (let i = 0; i < SCENE.length; i++) if (giftGlow[i] > 0) giftGlow[i] = Math.max(0, giftGlow[i] - dt / GIFT_GLOW_S);
     let dirty = false;
     for (let i = 0; i < glowList.length; i++) {
       const g = glowList[i];
       let k = lightShown[g.si];
       if (g.kind === 'ornament' && lightAge[g.si] < g.delay && k > 0) k = 0; // 下から順に
+      if (g.kind === 'window' && giftGlow[g.si] > 0) k *= 1 + GIFT_GLOW * smoothS(giftGlow[g.si]); // 箱を置いた家（1 より上＝明るい方へ伸ばす）
       k = Math.round(k * 32) / 32;
       if (k !== glowShown[i]) {
         glowShown[i] = k;
@@ -979,7 +995,8 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     // 光の輪（中心の頂点の色。消えている輪は 1 点につぶす）
     let pdirty = false, cdirty = false;
     for (let r = 0; r < ringList.length; r++) {
-      const k = Math.round(lightShown[ringList[r].si] * 32) / 32;
+      const gg = giftGlow[ringList[r].si];
+      const k = Math.round(lightShown[ringList[r].si] * (gg > 0 ? 1 + GIFT_GLOW * smoothS(gg) : 1) * 32) / 32;
       if (k === ringShown[r]) continue;
       const was = ringShown[r];
       ringShown[r] = k;
@@ -1126,6 +1143,8 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   const noseP = new T.Vector3();
   const noseM = new T.Matrix4();
   let giftsShown = 0;
+  let giftsSeen = -1;                                   // 前のコマの gifts.n（-1＝まだ見ていない）
+  const giftGlow = new Float32Array(SCENE.length);     // 箱を置いた家の灯りの強め 1→0（GIFT_GLOW_S 秒）
   function hideSanta() {
     writePiece(santa.sleigh, ZERO_M);
     writePiece(santa.man, ZERO_M);
@@ -1145,6 +1164,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     }
     if (!on) {
       if (santa.shown) { hideSanta(); santa.shown = 0; }
+      giftsSeen = -1;   // 次に出たときの箱は「増えた」と数えない（数え直し）
       return;
     }
     santa.shown = 1;
@@ -1160,7 +1180,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       if (j === 4) noseP.copy(santa.nose).setY(santa.nose.y + bob).applyMatrix4(santaM);
     }
     // 赤い鼻：灯りの InstancedMesh（MeshBasic＝色そのまま）の 1 つを鼻の位置へ。光は足さない
-    noseM.makeScale(NOSE_R, NOSE_R, NOSE_R).setPosition(noseP);
+    noseM.makeScale(NOSE_R * SANTA_K, NOSE_R * SANTA_K, NOSE_R * SANTA_K).setPosition(noseP);
     glow.setMatrixAt(NOSE_I, noseM);
     glow.instanceMatrix.needsUpdate = true;
     // サンタ（人）：大きさ ms（0 で消える＝煙突の中）
@@ -1173,6 +1193,14 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     // プレゼント：gifts の先頭 n 個（家の前の地面の上。色は c）
     const gs = state.santa.gifts;
     const n = gs && Number.isFinite(gs.n) ? Math.max(0, Math.min(santa.gifts.length, gs.n | 0)) : 0;
+    // 箱が増えたら、その家の窓の灯りを一時的に強める（calm ではサンタを作らないので強めない）
+    if (n > giftsSeen && giftsSeen >= 0) {
+      for (let i = giftsSeen; i < n; i++) {
+        const hk = gs.k ? gs.k[i] : -1;
+        if (hk >= 0 && hk < SCENE.length) giftGlow[hk] = 1;
+      }
+    }
+    giftsSeen = n;
     let cnt = 0, cdirty = false;
     for (let i = 0; i < santa.gifts.length; i++) {
       const pc = santa.gifts[i];
@@ -1180,7 +1208,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
       if (!Number.isFinite(gx + gy + gz) || gx * gx + gy * gy + gz * gz < 1) { writePiece(pc, ZERO_M); continue; }
       const hk = gs.k ? gs.k[i] : -1;
       const hi = hk >= 0 && hk < SCENE.length ? SCENE[hk] : null;
-      basis(mtx, gx, gy, gz, hi ? num(hi.fx, 1) : 1, hi ? num(hi.fy, 0) : 0, hi ? num(hi.fz, 0) : 0, 1, 0);
+      basis(mtx, gx, gy, gz, hi ? num(hi.fx, 1) : 1, hi ? num(hi.fy, 0) : 0, hi ? num(hi.fz, 0) : 0, GIFT_K, 0);
       mtx.setPosition(gx, gy, gz).multiply(mtx2.makeRotationY(i * 0.7));
       writePiece(pc, mtx);
       cnt++;
@@ -1483,8 +1511,9 @@ varying vec3 vObj;
 uniform vec3 uSt[3];
 uniform vec3 uPl[6];
 uniform vec4 uPond;
-uniform float uW;
-uniform float uPR;
+uniform float uSinW;
+uniform vec2 uPlK;
+uniform vec2 uPondK;
 uniform vec3 uSnowC;
 uniform vec3 uStreetC;
 uniform vec3 uPlazaC;
@@ -1504,21 +1533,25 @@ float vnoise(vec3 x) {
   return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x), mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
              mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x), mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
-vec3 groundCol(vec3 q, vec3 qn) {
+vec3 groundCol(vec3 q, vec3 qn, float aa) {
+  // 角度の比べを内積の比べに置きかえ（asin・acos を使わない。見た目は同じ）
+  //   道：|p·n| < sin(W)。広場・池：1 − p·n < 1 − cos(R)（ふちの傾きは sin(R) 倍 → ぼかし幅も sin(R) 倍）
   vec3 p = normalize(q);
   float ds = 10.0;
   for (int i = 0; i < 3; i++) {
-    if (dot(uSt[i], uSt[i]) > 0.5) ds = min(ds, asin(clamp(abs(dot(p, uSt[i])), 0.0, 1.0)));
+    if (dot(uSt[i], uSt[i]) > 0.5) ds = min(ds, abs(dot(p, uSt[i])));
   }
   float dp = 10.0;
   for (int i = 0; i < 6; i++) {
-    if (dot(uPl[i], uPl[i]) > 0.5) dp = min(dp, acos(clamp(dot(p, uPl[i]), -1.0, 1.0)));
+    if (dot(uPl[i], uPl[i]) > 0.5) dp = min(dp, 1.0 - dot(p, uPl[i]));
   }
-  float dq = uPond.w > 0.0 ? acos(clamp(dot(p, uPond.xyz), -1.0, 1.0)) : 10.0;
-  float as = max(fwidth(ds), 1e-5), ap = max(fwidth(dp), 1e-5), aq = max(fwidth(dq), 1e-5);
-  vec3 c = mix(uSnowC, uStreetC, 1.0 - smoothstep(uW - as, uW + as, ds));
-  c = mix(c, uPlazaC, 1.0 - smoothstep(uPR - ap, uPR + ap, dp));
-  if (uPond.w > 0.0) c = mix(c, uPondC, 1.0 - smoothstep(uPond.w - aq, uPond.w + aq, dq));
+  vec3 c = mix(uSnowC, uStreetC, 1.0 - smoothstep(uSinW - aa, uSinW + aa, ds));
+  float ap = max(aa * uPlK.y, 1e-7);
+  c = mix(c, uPlazaC, 1.0 - smoothstep(uPlK.x - ap, uPlK.x + ap, dp));
+  if (uPond.w > 0.0) {
+    float aq = max(aa * uPondK.y, 1e-7);
+    c = mix(c, uPondC, 1.0 - smoothstep(uPondK.x - aq, uPondK.x + aq, 1.0 - dot(p, uPond.xyz)));
+  }
   // 山（第 4 版・PM 決定）：岩は輪でなく「ノイズのすじ」。坂の急な所（k < 0.8）に、落ちる向き（下り坂の向き g）に
   // 沿った不規則な縦すじで出す。g が同じ線（谷・尾根の筋）では模様が同じ → 縦に伸びる。雪線より上は白のまま
   float hh = length(q) - uRP;

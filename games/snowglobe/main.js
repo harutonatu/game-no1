@@ -68,6 +68,8 @@
   function newState() { const s = L.create(seed, { calm }); s.watching = watching; return s; }
 
   // ===== ずっと眺めるモード（決定 #94）：表示を消す・Wake Lock・描くのを半分・もどすタップは行き先に使わない =====
+  let wakeSeq = 0, accDt = 0, dprSaved = false, hintTimer = 0;
+  const accEv = [];                                              // 描くのを飛ばしたコマの出来事（作り置き）
   let watching = false, watchSkips = 0, watchSkipFlag = false, watchGuardUntil = 0, wakeLock = null, noteTimer = 0, noteShown = false;
   const nowMs = () => (window.performance && performance.now) ? performance.now() : Date.now();
   const guarded = () => watching || nowMs() < watchGuardUntil;     // モード中と、入った・出た 0.3 秒は、行き先・ゆらす・つぎへに使わない
@@ -78,6 +80,7 @@
     clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.hidden = true; }, 5000);
   }
   function releaseWake() {
+    wakeSeq++;
     const w = wakeLock; wakeLock = null;
     if (w) safe(() => { const r = w.release(); if (r && r.catch) r.catch(() => {}); }, null);
   }
@@ -85,13 +88,14 @@
     if (!watching || wakeLock) return;
     try {
       if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") { showWatchNote(); return; }
+      const my = ++wakeSeq;
       const pr = navigator.wakeLock.request("screen");
       if (!pr || typeof pr.then !== "function") { showWatchNote(); return; }
       pr.then((w) => {
-        if (!watching) { safe(() => w.release(), null); return; }
+        if (my !== wakeSeq || !watching) { safe(() => { const r = w.release(); if (r && r.catch) r.catch(() => {}); }, null); return; }
         wakeLock = w;
         safe(() => w.addEventListener("release", () => { if (wakeLock === w) wakeLock = null; }), null);
-      }, () => { showWatchNote(); });
+      }, () => { if (my === wakeSeq && watching) showWatchNote(); });
     } catch (e) { showWatchNote(); }
   }
   function setWatching(on) {
@@ -102,12 +106,26 @@
     tapPending = false; shakePending = false; nextPending = false;
     if (state) state.watching = on;
     document.body.classList.toggle("watching", on);
-    ["topBar", "shakeBtn", "watchBtn"].forEach((id) => { const e = $(id); if (!e) return; if (on) e.setAttribute("aria-hidden", "true"); else e.removeAttribute("aria-hidden"); });
+    ["topBar", "shakeBtn", "watchBtn"].forEach((id) => { const e = $(id); if (!e) return; e.inert = on; if (on) e.setAttribute("aria-hidden", "true"); else e.removeAttribute("aria-hidden"); });
+    // 熱を下げるため、モード中だけピクセル比を 2 にする（端末が 2 以下なら何もしない。出るときは端末のままへ戻す）
+    if (renderer && typeof renderer.setDpr === "function") {
+      if (on && (window.devicePixelRatio || 1) > 2) { safe(() => renderer.setDpr(2), null); dprSaved = true; }
+      else if (!on && dprSaved) { safe(() => renderer.setDpr(), null); dprSaved = false; }
+    }
+    const hint = $("watchHint");
+    clearTimeout(hintTimer);
+    if (hint) { hint.hidden = !on; if (on) hintTimer = setTimeout(() => { hint.hidden = true; }, 3000); }
     watchSkipFlag = false;
     if (on) requestWake(); else releaseWake();
     return watching;
   }
-  document.addEventListener("pointerdown", (e) => { if (watching && e.isTrusted !== false) setWatching(false); }, true);
+  document.addEventListener("pointerdown", (e) => {
+    if (!watching || e.isTrusted === false) return;
+    setWatching(false);
+    // その指を離した時刻から 0.3 秒も、行き先に使わない（長く押し続けたタップが行き先になるのを防ぐ）
+    const done = () => { watchGuardUntil = nowMs() + 300; document.removeEventListener("pointerup", done, true); document.removeEventListener("pointercancel", done, true); };
+    document.addEventListener("pointerup", done, true); document.addEventListener("pointercancel", done, true);
+  }, true);
   document.addEventListener("keydown", (e) => { if (watching && e.key === "Escape") setWatching(false); });
   document.addEventListener("click", (e) => { const b = e.target && e.target.closest ? e.target.closest("#watchBtn") : null; if (b && !watching && !paused()) setWatching(true); });
   document.addEventListener("visibilitychange", () => { if (document.hidden) releaseWake(); else if (watching) requestWake(); });
@@ -194,8 +212,14 @@
     else stepOnce(dt);
     // あそびかたを開いている間は、最初の 1 回だけ描く（画面は動かないので、あとは描かない）
     watchSkipFlag = watching ? !watchSkipFlag : false;
+    const accum = watching || accDt > 0;                        // 飛ばしたコマの出来事と dt をためて、次に描くコマへまとめて渡す
+    if (accum) { for (let i = 0; i < lastEvents.length; i++) accEv.push(lastEvents[i]); accDt += dt; }
     if (watchSkipFlag) watchSkips++;                           // 眺めるモードは 1 回おきに描く（step は毎フレーム）
-    else if (!(wasHelp && helpDrawn)) safe(() => renderer.frame(state, lastEvents, dt), null);
+    else if (!(wasHelp && helpDrawn)) {
+      if (accum) { const d = Math.min(DT_MAX, accDt); safe(() => renderer.frame(state, accEv, d), null); }
+      else safe(() => renderer.frame(state, lastEvents, dt), null);
+    }
+    if (!watchSkipFlag && accum) { accEv.length = 0; accDt = 0; }
     helpDrawn = wasHelp;
     frames++;
     fpsCount++;
@@ -261,7 +285,7 @@
         },
         onShake() { if (paused() || guarded()) return false; shakePending = true; return true; },
         onNext() { if (!paused() && !guarded()) nextPending = true; },
-        onHelp() { toggleHelp(); }
+        onHelp() { if (watching) return; toggleHelp(); }
       }), null);
   }
 
