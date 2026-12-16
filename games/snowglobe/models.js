@@ -84,40 +84,55 @@ function prism(w, h, len, color, pos) {
   return part(g, color, { pos });
 }
 
-// ---------------------------------------------------------------- ひよこ
-// 足もと＝原点・前＝+z。はね 2 枚は別の形（付け根が原点。pivotL/pivotR に付け根の位置）。
-export function chick() {
-  const parts = [];
-  // 体：半径 0.15・y 0.95 倍
-  parts.push(part(sphere(0.15, 16, 12), C.Y, { pos: [0, 0.15, 0], scale: [1, 0.95, 1] }));
-  // 頭
-  parts.push(part(sphere(0.11, 16, 12), C.Y, { pos: [0, 0.30, 0.05] }));
-  // 頭の毛 3 本（少しずつ傾けて）
-  const tuft = [[-0.03, -0.35, 0.02], [0.0, 0.0, 0.0], [0.03, 0.35, -0.02]];
-  for (const t of tuft) {
-    parts.push(part(cone(0.02, 0.06, 6), C.Y, { pos: [t[0] * 0.8, 0.41, 0.05 + t[2]], rot: [t[2] * 5, 0, -t[1]] }));
-  }
-  // くちばし（前向き。円錐の先を +z へ）
-  parts.push(part(cone(0.03, 0.06, 6), C.O, { pos: [0, 0.29, 0.16], rot: [Math.PI / 2, 0, 0] }));
-  // 目
+// ---------------------------------------------------------------- ペンギン（泳ぐ姿勢）
+// 原点＝お腹のいちばん下・前＝+z・背＝+y・左＝+x。ひれ 2 枚は別の形（付け根が原点。flipL は +x・flipR は −x へ伸びる）。
+export function penguin() {
+  const BK = 0x1d2330, WH = 0xf4f6fb, OR = 0xf39a2b, GR = 0x5a6070;
+  const recolor = (g, fn) => {
+    const p = g.attributes.position, c = g.attributes.color;
+    for (let v = 0; v < p.count; v++) {
+      const hex = fn(p.getX(v), p.getY(v), p.getZ(v), v);
+      if (hex != null) { _c.setHex(hex); c.setXYZ(v, _c.r, _c.g, _c.b); }
+    }
+  };
+  // 体：のびた楕円の球。お腹（y < 0.10）とほおは白
+  const body = part(sphere(1, 12, 8), BK, { pos: [0, 0.11, 0], scale: [0.12, 0.11, 0.2] });
+  recolor(body, (x, y, z) => (y < 0.10 || (z > 0.10 && Math.abs(x) > 0.04 && y > 0.10 && y < 0.17)) ? WH : null);
+  const parts = [body];
+  // 頭（前の上）
+  const head = part(sphere(0.075, 8, 6), BK, { pos: [0, 0.14, 0.12] });
+  recolor(head, (x, y, z) => (z > 0.145 && Math.abs(x) > 0.045 && y < 0.15) ? WH : null);
+  parts.push(head);
+  parts.push(part(cone(0.025, 0.06, 6), OR, { pos: [0, 0.13, 0.22], rot: [Math.PI / 2, 0, 0] }));
   for (const sx of [-1, 1]) {
-    parts.push(part(sphere(0.018, 8, 6), C.K, { pos: [sx * 0.05, 0.33, 0.14] }));
-    // ほっぺ（平たく）
-    parts.push(part(sphere(0.025, 8, 6), C.P, { pos: [sx * 0.08, 0.28, 0.11], scale: [1, 0.8, 0.5] }));
-    // 足
-    parts.push(part(box(0.04, 0.02, 0.06), C.O, { pos: [sx * 0.05, 0.01, 0.03] }));
+    parts.push(part(sphere(0.018, 6, 4), WH, { pos: [sx * 0.06, 0.16, 0.15] }));
+    parts.push(part(sphere(0.010, 6, 4), BK, { pos: [sx * 0.068, 0.162, 0.164] }));
+    // 足：後ろへ流した小さな三角（体に結合）
+    parts.push(part(cone(0.025, 0.06, 3), OR, { pos: [sx * 0.04, 0.05, -0.23], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.4] }));
   }
-  // しっぽ（後ろ上向き）
-  parts.push(part(cone(0.04, 0.07, 6), C.Y, { pos: [0, 0.2, -0.2], rot: [-(Math.PI / 2 - 0.5), 0, 0] }));
-
-  // はね：付け根が原点。外側へ少しずらした平たい球
-  const wing = (sx) => part(sphere(0.09, 10, 8), C.Yd, { pos: [sx * 0.015, -0.02, 0], scale: [0.3, 0.9, 1.0] });
+  // ひれ：先細の平たい箱。付け根が原点
+  const flip = (sx) => {
+    const g = new THREE.BoxGeometry(0.16, 0.04, 0.07).toNonIndexed();
+    g.deleteAttribute("uv");
+    const p = g.attributes.position;
+    for (let v = 0; v < p.count; v++) {
+      const t = (p.getX(v) + 0.08) / 0.16; // 0＝付け根・1＝先
+      p.setZ(v, p.getZ(v) * (1 - 0.6 * t));
+      p.setY(v, p.getY(v) * (1 - 0.3 * t));
+      p.setX(v, p.getX(v) * sx + sx * 0.08);
+    }
+    g.computeVertexNormals();
+    const o = part(g, BK);
+    const nr = o.attributes.normal;
+    recolor(o, (x, y, z, v) => nr.getY(v) < -0.5 ? GR : null);
+    return o;
+  };
   return {
     body: merge(parts),
-    wingL: wing(-1),
-    wingR: wing(1),
-    pivotL: { x: -0.14, y: 0.17, z: -0.01 },
-    pivotR: { x: 0.14, y: 0.17, z: -0.01 }
+    flipL: flip(1),
+    flipR: flip(-1),
+    flipPivotL: { x: 0.11, y: 0.12, z: 0.06 },
+    flipPivotR: { x: -0.11, y: 0.12, z: 0.06 }
   };
 }
 
@@ -143,6 +158,15 @@ export function house(i) {
   parts.push(part(box(w, h, d), WALLS[k3], { pos: [0, h / 2, 0] }));
   parts.push(prism(d + 0.14, rh, w + 0.12, ROOFS[k6], [0, h, 0]));
   parts.push(prism((d + 0.14) * 0.3, rh * 0.3, w + 0.16, C.snow, [0, h + rh * 0.7 + 0.012, 0]));
+  // 屋根の雪の板（両面の斜面に白い薄い板）
+  {
+    const hw = (d + 0.14) / 2, ang = Math.atan2(rh, hw), L = Math.hypot(hw, rh);
+    for (const sg of [1, -1]) {
+      const pl = new THREE.PlaneGeometry(w + 0.08, L * 0.42);
+      const cy = rh * 0.45 + Math.cos(ang) * 0.01, cz = sg * (hw * (1 - 0.45) + Math.sin(ang) * 0.01);
+      parts.push(part(pl, C.snow, { pos: [0, h + cy, cz], rot: [sg > 0 ? -(Math.PI / 2 - ang) : -(Math.PI / 2 + ang), 0, 0] }));
+    }
+  }
   parts.push(part(box(0.09, 0.2, 0.09), C.stone, { pos: [H.chim, h + rh * 0.62, -0.06] }));
   parts.push(part(box(0.1, 0.025, 0.1), C.snow, { pos: [H.chim, h + rh * 0.62 + 0.11, -0.06] }));
   parts.push(part(box(0.11, 0.22, 0.02), C.woodD, { pos: [0, 0.11, d / 2 + 0.005] }));
@@ -271,18 +295,18 @@ export function lamp() {
 }
 
 // ---------------------------------------------------------------- 雪だるま
-// v96 の 0.75 倍（高さ 0.55）・球の分割 10×7。ぼうしだけ別（原点＝つばの下。hatBase に置く）。
+// v96 の 0.75 倍（高さ 0.55）・球の分割 8×6。ぼうしだけ別（原点＝つばの下。hatBase に置く）。
 export function snowman() {
   const parts = [];
-  parts.push(part(sphere(0.17, 10, 7), C.W, { pos: [0, 0.17, 0] }));
-  parts.push(part(sphere(0.125, 10, 7), C.W, { pos: [0, 0.40, 0] }));
-  parts.push(part(sphere(0.09, 10, 7), C.W, { pos: [0, 0.57, 0] }));
-  for (const sx of [-1, 1]) parts.push(part(sphere(0.012, 6, 5), C.coal, { pos: [sx * 0.035, 0.595, 0.08] }));
-  for (const y of [0.37, 0.43]) parts.push(part(sphere(0.012, 6, 5), C.coal, { pos: [0, y, 0.123] }));
+  parts.push(part(sphere(0.17, 8, 6), C.W, { pos: [0, 0.17, 0] }));
+  parts.push(part(sphere(0.125, 8, 6), C.W, { pos: [0, 0.40, 0] }));
+  parts.push(part(sphere(0.09, 8, 6), C.W, { pos: [0, 0.57, 0] }));
+  for (const sx of [-1, 1]) parts.push(part(box(0.022, 0.022, 0.022), C.coal, { pos: [sx * 0.035, 0.595, 0.08] }));
+  for (const y of [0.37, 0.43]) parts.push(part(box(0.022, 0.022, 0.022), C.coal, { pos: [0, y, 0.123] }));
   parts.push(part(cone(0.016, 0.07, 6), C.carrot, { pos: [0, 0.568, 0.115], rot: [Math.PI / 2, 0, 0] }));
-  parts.push(part(new THREE.TorusGeometry(0.085, 0.02, 6, 12), C.scarf, { pos: [0, 0.495, 0], rot: [Math.PI / 2, 0, 0] }));
+  parts.push(part(cyl(0.092, 0.1, 0.04, 8), C.scarf, { pos: [0, 0.495, 0] }));
   parts.push(part(box(0.035, 0.1, 0.02), C.scarf, { pos: [0.05, 0.43, 0.085], rot: [0, 0, 0.1] }));
-  for (const sx of [-1, 1]) parts.push(part(cyl(0.01, 0.01, 0.2, 5), C.woodD, { pos: [sx * 0.19, 0.44, 0], rot: [0, 0, -sx * 1.0] }));
+  for (const sx of [-1, 1]) parts.push(part(cyl(0.01, 0.01, 0.2, 4), C.woodD, { pos: [sx * 0.19, 0.44, 0], rot: [0, 0, -sx * 1.0] }));
   const K = 0.75;
   const hat = merge([
     part(cyl(0.1, 0.1, 0.016, 10), C.K, { pos: [0, 0.008, 0] }),
@@ -316,15 +340,15 @@ export function person(i) {
 }
 
 // ---------------------------------------------------------------- 星（小さな丸い世界）の表面
-// IcosahedronGeometry(R, 10)（2420 三角形）を非 index に。頂点の色：雪／道の帯／広場／池。
+// IcosahedronGeometry(R, 16)（5780 三角形）を非 index に。頂点の色：雪／道の帯／広場／池。
 // streets＝道（大円）の法線 [[x,y,z]…]、width＝帯の半幅（rad）、plazas＝広場の向き、plazaRad＝広場の半径（rad）、pond＝{ n, rad }。
 export function planet(o) {
   o = o || {};
-  const R = o.R || 3.2;
+  const R = o.R || 6;
   const streets = o.streets || [], plazas = o.plazas || [];
   const width = o.width != null ? o.width : 0.07, plazaRad = o.plazaRad != null ? o.plazaRad : 0.2;
   const pond = o.pond || null;
-  let g = new THREE.IcosahedronGeometry(R, 10);
+  let g = new THREE.IcosahedronGeometry(R, 16);
   if (g.index) g = g.toNonIndexed();
   g.deleteAttribute("uv");
   const pa = g.attributes.position.array;

@@ -14,7 +14,7 @@
 | 場所 | 役割 |
 |---|---|
 | `index.html` | メニュー画面。ゲーム一覧は中の `GAMES` 配列、最下部に版と更新日を表示 |
-| `games/<名前>/` | 1ゲーム1フォルダ（`blocks` `2048` `kiritori` `irocode` `zenmai` `pikatto` `hashi` `irobin` `matomete` `michibiki` `seizai` `asteroid` `amai` `machi` `snowglobe` の15本。`machi`＝ぼくのまち（街づくり。約束 docs/machi-contract.md・計画書 docs/plans/machi.md）。`snowglobe`＝ひよこの スノードーム（本物の3D・three.js。約束 docs/snowglobe-contract.md・計画書 docs/plans/snowglobe.md） |
+| `games/<名前>/` | 1ゲーム1フォルダ（`blocks` `2048` `kiritori` `irocode` `zenmai` `pikatto` `hashi` `irobin` `matomete` `michibiki` `seizai` `asteroid` `amai` `machi` `snowglobe` の15本。`machi`＝ぼくのまち（街づくり。約束 docs/machi-contract.md・計画書 docs/plans/machi.md）。`snowglobe`＝ペンギンの スノードーム（本物の3D・three.js。約束 docs/snowglobe-contract.md・計画書 docs/plans/snowglobe.md） |
 | `common/sfx.js` | 共通の効果音（`YubiSfx.create("<ゲーム名>")`、音の表はゲームごと） |
 | `common/version.js` | 版の表示（`version` と `date`） |
 | `common/debug.js` | デバッグ表示（`?debug=1`。ふだんは何もしない）。仕組みと命令は [docs/debug.md](docs/debug.md) |

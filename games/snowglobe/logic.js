@@ -1,64 +1,83 @@
 /*
- * ひよこの スノードーム「ちいさな ほし」：ロジック（飛び方・高さ・町の配置・歩く人・灯り・雪・ゆらす・カメラ・保存の検証）
- * 約束 docs/snowglobe-contract.md（第 2 版）§3・§4.2。
+ * ペンギンの スノードーム「おおきな ほし」：ロジック（泳ぎ方・高さ・村の配置・歩く人・灯り・雪・ゆらす・飛行視点のカメラ・保存の検証）
+ * 約束 docs/snowglobe-contract.md（第 3 版）§3・§4.2。コードの中の名前 chick は主役のペンギンのこと（据え置き）。
  * DOM・three.js・時計に触れない純ロジック。ブラウザでは window.SnowLogic、Node では module.exports。
  *
  * - 固定の刻み STEP = 1/120 秒。step(state, input, dt) は dt を [0, 0.1] に切って state.acc にため、STEP ごとに回す（決定的）。
  * - 乱数は state.rng（mulberry32）だけ。Math.random は使わない。
  * - 時間で近づく量は指数で厳密に：x ← xT + (x − xT)·e^(−STEP/τ)。
  * - 毎刻み new しない（作り置きを書きかえる）。出来事の配列と出来事の物だけは作る。
- * - 座標：星の中心が原点・y が上・右手系。ひよこは クォータニオン chick.q（[x,y,z,w]）と高さ alt で持つ。
- *   基準の形は 上＝+Y・前＝+Z・左＝+X（右＝−X）。前へ進む＝ q ⊗ axisAngle(+X, ds/R_P)・向きを変える＝ q ⊗ axisAngle(+Y, yawRate·STEP)。
+ * - 座標：星の中心が原点・y が上・右手系。主役（ペンギン）は クォータニオン chick.q（[x,y,z,w]）と高さ alt で持つ。
+ *   基準の形は 上＝+Y・前＝+Z・左＝+X（右＝−X）。前へ進む＝ q ⊗ axisAngle(+X, ds/ρ)（go は ρ＝R_P、ほかは R_P＋alt）・向きを変える＝ q ⊗ axisAngle(+Y, yawRate·STEP)。
  *   yawRate > 0 は左へ回る。
  * - 出来事（events）は { type, ... }。type は 'go' 'light' 'kane' 'suzu' 'snowman' 'shake'。
  */
 (function (root) {
   'use strict';
 
-  // ---------------- 数値（約束 §3.4。案） ----------------
+  // ---------------- 数値（約束 §3.4。案。第 3 版の全部の表） ----------------
   const STEP = 1 / 120;
   const DEG = Math.PI / 180;
   const CONST = Object.freeze({
     STEP,
     DT_MAX: 0.1,
-    R_P: 2.0,
-    R_GLASS: 4.0,
-    SNOW_R_OUT: 3.92,
-    CHICK_SCALE: 1.6, CHICK_H: 0.32,
+    R_P: 6.0,
+    R_GLASS: 10.0,
+    CHICK_SCALE: 1.3, CHICK_H: 0.22,   // chick＝主役のペンギン（名前は据え置き）
     ALT_CRUISE: 0.80,
     ALT_MIN: 0.45, ALT_MAX: 1.30,
-    ALT_CLEAR: 0.35, ALT_NEAR: 0.6,
+    ALT_CLEAR: 0.35,
+    ALT_NEAR: 0.6,
     ALT_FLOOR: 0.20,
     ALT_TAU: 0.6,
-    BOB_A1: 0.05, BOB_T1: 0.9,
-    BOB_A2: 0.12, BOB_T2: 4.5,
-    WING_HZ: 5, WING_HZ_CALM: 3,
-    V_CRUISE: 0.55, V_GO: 0.90, V_CIRCLE: 0.45,
-    V_TAU: 0.6, SLOW_D: 0.8,
+    SWIM_A_WANDER: 0.12, SWIM_T_WANDER: 2.4,
+    SWIM_A_GO: 0.07, SWIM_T_GO: 1.6,
+    SWIM_A_CIRCLE: 0.09, SWIM_T_CIRCLE: 3.0,
+    SWIM_TAU: 0.5,
+    STROKE_BASE: 0.4,
+    STROKE_K: 0.9,
+    STROKE_MIN: 0.6, STROKE_MAX: 1.6, STROKE_CALM: 0.7,
+    GLIDE_EVERY: Object.freeze([6, 11]),
+    GLIDE_T: Object.freeze([1.5, 2.5]),
+    GLIDE_V: 0.85, GLIDE_SWIM: 0.3,
+    PITCH_MAX: 0.35, PITCH_TAU: 0.15,
+    V_CRUISE: 0.75, V_GO: 1.25, V_CIRCLE: 0.55,
+    V_TAU: 0.6, SLOW_D: 1.0,
     TURN_MAX: 1.3, TURN_TAU: 0.35, K_STEER: 2.5,
     WANDER_A: 0.22,
     CIRC_K: 2.0,
-    ARRIVE: 0.35, CIRCLE_R: 0.45,
+    ARRIVE: 0.45,
+    CIRCLE_R: 0.60,
     CIRCLE_T_TAP: 6, CIRCLE_T_POI: Object.freeze([3, 5]),
-    POI_RECENT: 4, CHURCH_W: 2, POI_FALL: 0.9,
+    POI_RECENT: 4, CHURCH_W: 2,
+    POI_FALL_U: 3.0,
     TAP_SNAP: 0.15,
     LIGHT_HOLD: 30,
-    LIGHT_FADE: 1.5, SOUND_COOL: 3,
+    LIGHT_FADE: 1.5,
+    SOUND_COOL: 3,
     SHAKE_COOL: 0.95,
     SHAKE_SNOW_UP: Object.freeze([1.0, 2.0]), SHAKE_SNOW_SIDE: 0.8,
     HOP_A: 0.25, HOP_T: 0.6,
     P_STOP: 1.0,
     WOB_A: 0.05, WOB_HZ: 2.2, WOB_T: 0.9,
-    CAM_DIST: 8.5, CAM_BETA: 35 * DEG, LOOK_K: 0.6,
-    CAM_TAU_UP: 0.6, CAM_TAU_FWD: 1.2,
-    CAM_SHAKE_T: 0.4, CAM_SHAKE_A: 0.10,
+    CAM_BACK: 2.4, CAM_UP: 1.4, CAM_PITCH: 40 * DEG,
+    CAM_TAU_UP: 0.5, CAM_TAU_FWD: 1.2, CAM_TAU_ALT: 1.0,
+    CAM_SHAKE_T: 0.4, CAM_SHAKE_A: 0.06,
     N_SNOW: 2000, N_SNOW_CALM: 800, N_SNOW_MAX: 3000,
     SNOW_FALL: Object.freeze([0.12, 0.30]), SNOW_SWAY: 0.05, K_SNOW: 1.2, SNOW_REST: Object.freeze([3, 6]),
-    SNOW_RESPAWN: Object.freeze([3.3, 3.9]),
-    N_FIB: 64, STREET_CLEAR: 0.26, ROAD_GAP: 0.20, PLAZA_CLEAR: 0.40, ITEM_GAP: 0.05,
-    LAMP_OFF: 0.14, MAX_HOUSES: 14,
-    STREET_W: 0.07, PLAZA_RAD: 0.16, POND_RAD: 0.18,
-    N_PEOPLE: 8, P_SPEED: Object.freeze([0.10, 0.16]), P_SIDE: 0.05, P_STEP_HZ: 1.8, P_BOB: 0.012,
+    SNOW_LOCAL: 5.5,
+    N_VIL: 6, HOUSES_PER_VIL: 8, MAX_HOUSES: 48,
+    HOUSE_S_U: Object.freeze([1.2, 2.2]),
+    LAMP_S_U: 0.90, LAMP_OFF_U: 0.28,
+    VIL_FIRS: 3,
+    FOREST_N: 10, FOREST_RAD_U: Object.freeze([1.5, 3.5]),
+    POND_S_U: 2.0,
+    STREET_CLEAR_U: 0.52,
+    ROAD_GAP: 0.20,
+    PLAZA_KEEP_U: 0.75, ITEM_GAP: 0.05,
+    STREET_W_U: 0.16, PLAZA_RAD_U: 0.55, POND_RAD_U: 0.8,
+    N_PEOPLE: 18, PEOPLE_PER_VIL: 3,
+    P_SPEED: Object.freeze([0.10, 0.16]), P_SIDE_U: 0.10, P_START_U: 1.5, P_STEP_HZ: 1.8, P_BOB: 0.012,
     HELP_KEY: 'snowglobe.help',
   });
   const C = CONST;
@@ -133,7 +152,7 @@
     return quatFromBasis(q, Lx, Ly, Lz, ux, uy, uz, fx, fy, fz);
   }
 
-  // ---------------- 町（§3.6。決まった手順で作り、深く凍らせる） ----------------
+  // ---------------- 町（§3.6。村 6＋林。距離は u。決まった手順で作り、深く凍らせる） ----------------
   function deepFreeze(o) {
     if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const k of Object.keys(o)) deepFreeze(o[k]); }
     return o;
@@ -154,92 +173,144 @@
     ];
     const plazas = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     const sdist = (a, b) => R_P * acos1(dot3(a, b));
-    const streetAng = (p) => { let m = Infinity; for (const s of streets) m = Math.min(m, Math.asin(Math.min(1, Math.abs(dot3(p, s.n))))); return m; };
-    // 前＝いちばん近い道の上の点の方への接線
+    const streetDist = (p) => { let m = Infinity; for (const s of streets) m = Math.min(m, R_P * Math.asin(Math.min(1, Math.abs(dot3(p, s.n))))); return m; };
+    // 前＝いちばん近い道の上の点の方への接線（v97 のまま）
     const faceOf = (p) => {
       let best = streets[0], bd = Infinity;
       for (const s of streets) { const d = Math.abs(dot3(p, s.n)); if (d < bd) { bd = d; best = s; } }
-      const pn = dot3(p, best.n), sg = pn >= 0 ? -1 : 1;
+      const sg = dot3(p, best.n) >= 0 ? -1 : 1;
       const k = dot3(best.n, p);
       return norm3([sg * (best.n[0] - k * p[0]), sg * (best.n[1] - k * p[1]), sg * (best.n[2] - k * p[2])]);
     };
     const placed = [];   // { p, r }（街灯・池も含む）
+    const plazaKeep = C.PLAZA_RAD_U + C.PLAZA_KEEP_U;
+    const streetKeep = (r) => Math.max(C.STREET_CLEAR_U, r + C.ROAD_GAP);
+    // 置ける条件（§3.6 の 3。街灯の他のすべて）
     const canPlace = (p, r) => {
-      if (streetAng(p) < Math.max(C.STREET_CLEAR, (r + C.ROAD_GAP) / R_P)) return false;
-      for (const q of plazas) if (acos1(dot3(p, q)) < C.PLAZA_CLEAR) return false;
+      if (streetDist(p) < streetKeep(r)) return false;
+      for (const q of plazas) if (sdist(p, q) < plazaKeep) return false;
       for (const o of placed) if (sdist(p, o.p) < r + o.r + C.ITEM_GAP) return false;
       return true;
     };
-    // 3. 街灯（先に置く）
+    // 村（§3.6 の 2）：広場 c・通る道 k1 < k2・腕 4 本の接線
+    const villages = plazas.map((c) => {
+      const ks = [0, 1, 2].filter((k) => Math.abs(dot3(c, streets[k].n)) < 1e-12);
+      const tOf = (k) => { const s = streets[k], a = Math.atan2(dot3(c, s.e2), dot3(c, s.e1)); return [-Math.sin(a) * s.e1[0] + Math.cos(a) * s.e2[0], -Math.sin(a) * s.e1[1] + Math.cos(a) * s.e2[1], -Math.sin(a) * s.e1[2] + Math.cos(a) * s.e2[2]]; };
+      const t1 = tOf(ks[0]), t2 = tOf(ks[1]);
+      const arms = [{ k: ks[0], t: t1 }, { k: ks[1], t: t2 }, { k: ks[0], t: t1.map((v) => -v) }, { k: ks[1], t: t2.map((v) => -v) }];
+      return { c, ks, arms };
+    });
+    // 腕 j の上の、広場から表面の距離 s・道から横へ o（+n 側を正）の点
+    const armPoint = (V, j, sU, oU) => {
+      const A = V.arms[j], n = streets[A.k].n, a = sU / R_P, b = oU / R_P;
+      const q = [Math.cos(a) * V.c[0] + Math.sin(a) * A.t[0], Math.cos(a) * V.c[1] + Math.sin(a) * A.t[1], Math.cos(a) * V.c[2] + Math.sin(a) * A.t[2]];
+      return norm3([Math.cos(b) * q[0] + Math.sin(b) * n[0], Math.cos(b) * q[1] + Math.sin(b) * n[1], Math.cos(b) * q[2] + Math.sin(b) * n[2]]);
+    };
+    // 4-1. 街灯 24（条件なしで先に置く）
     const lamps = [];
-    for (let k = 0; k < 3; k++) {
-      const s = streets[k];
+    for (let v = 0; v < C.N_VIL; v++) {
       for (let j = 0; j < 4; j++) {
-        const a = (45 + 90 * j) * DEG, sg = j % 2 === 0 ? 1 : -1;
-        const p = [Math.cos(a) * s.e1[0] + Math.sin(a) * s.e2[0], Math.cos(a) * s.e1[1] + Math.sin(a) * s.e2[1], Math.cos(a) * s.e1[2] + Math.sin(a) * s.e2[2]];
-        const co = Math.cos(sg * C.LAMP_OFF), si = Math.sin(sg * C.LAMP_OFF);
-        const n = norm3([co * p[0] + si * s.n[0], co * p[1] + si * s.n[1], co * p[2] + si * s.n[2]]);
-        lamps.push(n);
-        placed.push({ p: n, r: KIND.lamp.r });
+        const p = armPoint(villages[v], j, C.LAMP_S_U, j % 2 === 0 ? C.LAMP_OFF_U : -C.LAMP_OFF_U);
+        lamps.push({ p, vil: v });
+        placed.push({ p, r: KIND.lamp.r });
       }
     }
-    // 4. 区画の候補（フィボナッチ球）
-    const cand = [];
-    for (let i = 0; i < C.N_FIB; i++) {
-      const y = 1 - 2 * (i + 0.5) / C.N_FIB, r = Math.sqrt(1 - y * y), th = i * Math.PI * (3 - Math.sqrt(5));
-      cand.push([Math.cos(th) * r, y, Math.sin(th) * r]);
-    }
-    const used = new Array(C.N_FIB).fill(false);
-    // 目当ての向きにいちばん近い「置ける」候補（なければ −1）
-    const nearestFree = (target, r) => {
-      const t = norm3(target);
-      let bi = -1, bd = -Infinity;
-      for (let i = 0; i < cand.length; i++) {
-        if (used[i] || !canPlace(cand[i], r)) continue;
-        const d = dot3(cand[i], t);
-        if (d > bd) { bd = d; bi = i; }
-      }
-      return bi;
+    // 4-2. 村の候補（村ごと 16：内外 → 側 → 腕 の順）。点は種類（r）ごとに道からの はなれを変える
+    const NC = 16;
+    const used = villages.map(() => new Array(NC).fill(false));
+    const candPoint = (v, i, r) => {
+      const si = Math.floor(i / 8), side = Math.floor(i / 4) % 2, j = i % 4;
+      const o = (streetKeep(r) + 0.02) * (side === 0 ? 1 : -1);
+      return armPoint(villages[v], j, C.HOUSE_S_U[si], o);
     };
-    const take = (i, r) => { used[i] = true; placed.push({ p: cand[i], r }); return cand[i]; };
-    const pick = (target, kind) => { const i = nearestFree(target, KIND[kind].r); return i < 0 ? null : take(i, KIND[kind].r); };
-    // 6. 種類の割り当て
-    const church = pick([0.30, 0.95, 0.10], 'church');
-    const tree = pick([-0.30, 0.95, -0.10], 'tree');
-    const snowmen = [pick([0.7, 0, 0.7], 'snowman'), pick([-0.7, 0, -0.7], 'snowman')];
-    const pondI = nearestFree([0.7, 0.3, -0.7], C.POND_RAD * R_P);   // 池は半径 POND_RAD（rad）の円として置ける所に
-    const pondN = pondI < 0 ? norm3([0.7, 0.3, -0.7]) : take(pondI, C.POND_RAD * R_P);
-    const houses = [], firs = [];
-    let j = 0;
-    for (let i = 0; i < cand.length; i++) {
-      if (used[i]) continue;
-      let kind = j % 3 === 2 ? 'fir' : 'house';
-      if (kind === 'house' && houses.length >= C.MAX_HOUSES) kind = 'fir';
-      if (!canPlace(cand[i], KIND[kind].r)) continue;
-      take(i, KIND[kind].r);
-      (kind === 'house' ? houses : firs).push(cand[i]);
-      j++;
+    // 村 v の候補を番号順に試し、置ける最初の物を置く
+    const placeIn = (v, kind) => {
+      const r = KIND[kind].r;
+      for (let i = 0; i < NC; i++) {
+        if (used[v][i]) continue;
+        const p = candPoint(v, i, r);
+        if (!canPlace(p, r)) continue;
+        used[v][i] = true;
+        placed.push({ p, r });
+        return p;
+      }
+      return null;
+    };
+    const church = placeIn(2, 'church');
+    const tree = placeIn(4, 'tree');
+    const snowmen = [[1, placeIn(1, 'snowman')], [1, placeIn(1, 'snowman')], [5, placeIn(5, 'snowman')], [5, placeIn(5, 'snowman')]];
+    // 4-6. こおった池：村 3（−y）の広場から、腕 0 と腕 1 の間へ POND_S_U（条件を確かめず置く）
+    const V3 = villages[3], pd = norm3([V3.arms[0].t[0] + V3.arms[1].t[0], V3.arms[0].t[1] + V3.arms[1].t[1], V3.arms[0].t[2] + V3.arms[1].t[2]]);
+    const pa = C.POND_S_U / R_P;
+    const pondN = norm3([Math.cos(pa) * V3.c[0] + Math.sin(pa) * pd[0], Math.cos(pa) * V3.c[1] + Math.sin(pa) * pd[1], Math.cos(pa) * V3.c[2] + Math.sin(pa) * pd[2]]);
+    placed.push({ p: pondN, r: C.POND_RAD_U });
+    // 4-7. 家：村 0〜5 の順に HOUSES_PER_VIL まで（全部で MAX_HOUSES まで）
+    const houses = [];
+    for (let v = 0; v < C.N_VIL; v++) {
+      let nv = 0;
+      while (nv < C.HOUSES_PER_VIL && houses.length < C.MAX_HOUSES) {
+        const p = placeIn(v, 'house');
+        if (!p) break;
+        houses.push({ p, vil: v }); nv++;
+      }
     }
-    // SCENE（並び：教会・大きな木・雪だるま 0・1・家…・街灯 0〜11・小さな木…）
+    // 4-8. 村の小さな もみの木：残りの候補を番号順に VIL_FIRS まで
+    const firs = [];
+    for (let v = 0; v < C.N_VIL; v++) {
+      for (let nv = 0; nv < C.VIL_FIRS; nv++) {
+        const p = placeIn(v, 'fir');
+        if (!p) break;
+        firs.push({ p, vil: v });
+      }
+    }
+    // 4-9. 林：8 つの雪原（三角）の中心ごとに FOREST_N 点（黄金角）
+    const signs = [[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1]];
+    for (const sg of signs) {
+      const m = norm3(sg);
+      let b1 = cross3([0, 1, 0], m);
+      if (Math.hypot(b1[0], b1[1], b1[2]) < 1e-9) b1 = cross3([1, 0, 0], m);
+      b1 = norm3(b1);
+      const b2 = cross3(m, b1);
+      for (let i = 0; i < C.FOREST_N; i++) {
+        const rho = (C.FOREST_RAD_U[0] + (C.FOREST_RAD_U[1] - C.FOREST_RAD_U[0]) * (i + 0.5) / C.FOREST_N) / R_P, th = i * 2.39996;
+        const d = [Math.cos(th) * b1[0] + Math.sin(th) * b2[0], Math.cos(th) * b1[1] + Math.sin(th) * b2[1], Math.cos(th) * b1[2] + Math.sin(th) * b2[2]];
+        const p = norm3([Math.cos(rho) * m[0] + Math.sin(rho) * d[0], Math.cos(rho) * m[1] + Math.sin(rho) * d[1], Math.cos(rho) * m[2] + Math.sin(rho) * d[2]]);
+        if (!canPlace(p, KIND.fir.r)) continue;
+        placed.push({ p, r: KIND.fir.r });
+        firs.push({ p, vil: -1 });
+      }
+    }
+    // SCENE（並び：教会・大きな木・雪だるま 0〜3・家…・街灯 0〜23・小さな木…）
     const items = [];
-    const add = (id, kind, v, n, k) => {
+    const add = (id, kind, v, n, k, vil) => {
       const K = KIND[kind], f = faceOf(n);
-      items.push({ id, kind, v, nx: n[0], ny: n[1], nz: n[2], fx: f[0], fy: f[1], fz: f[2], r: K.r, h: K.h, ayUp: K.ayUp, reach: K.reach, k, light: K.light });
+      items.push({ id, kind, v, vil, nx: n[0], ny: n[1], nz: n[2], fx: f[0], fy: f[1], fz: f[2], r: K.r, h: K.h, ayUp: K.ayUp, reach: K.reach, k, light: K.light });
     };
-    if (church) add('church', 'church', 0, church, 0);
-    if (tree) add('tree', 'tree', 0, tree, 0);
-    snowmen.forEach((n, i) => { if (n) add('snowman' + i, 'snowman', 0, n, 0); });
-    houses.forEach((n, i) => add('house' + i, 'house', i, n, i % 5));
-    lamps.forEach((n, i) => add('lamp' + i, 'lamp', 0, n, i % 5));
-    firs.forEach((n, i) => add('fir' + i, 'fir', 0, n, 0));
-    // 歩く人の始めの値（§3.7）
+    if (church) add('church', 'church', 0, church, 0, 2);
+    if (tree) add('tree', 'tree', 0, tree, 0, 4);
+    let si = 0;
+    for (const [v, n] of snowmen) if (n) add('snowman' + si++, 'snowman', 0, n, 0, v);
+    houses.forEach((h, i) => add('house' + i, 'house', i, h.p, i % 5, h.vil));
+    lamps.forEach((l, i) => add('lamp' + i, 'lamp', 0, l.p, i % 5, l.vil));
+    firs.forEach((f, i) => add('fir' + i, 'fir', 0, f.p, 0, f.vil));
+    // 歩く人の始めの値（§3.7。18 人）
     const people0 = [];
     for (let i = 0; i < C.N_PEOPLE; i++) {
+      const v = Math.floor(i / C.PEOPLE_PER_VIL), j = i % C.PEOPLE_PER_VIL, V = villages[v];
+      const sk = j === 1 ? V.ks[1] : V.ks[0], st = streets[sk];
+      const ac = Math.atan2(dot3(V.c, st.e2), dot3(V.c, st.e1));
+      let a = ac + (j === 2 ? -1 : 1) * C.P_START_U / R_P;
+      a -= TAU * Math.floor(a / TAU);
       const sp = (C.P_SPEED[0] + (C.P_SPEED[1] - C.P_SPEED[0]) * frac(i * 0.618)) / R_P;
-      const v = i % 2 === 0 ? sp : -sp;
-      people0.push({ s: i % 3, a: i * TAU / C.N_PEOPLE + 0.4, v, side: -Math.sign(v) * C.P_SIDE, ph: 0, stopT: 0 });
+      const vv = i % 2 === 0 ? sp : -sp;
+      people0.push({ s: sk, a, v: vv, side: -Math.sign(vv) * C.P_SIDE_U / R_P, ph: 0, stopT: 0 });
     }
-    return deepFreeze({ R_P, streets, plazas, pond: { n: pondN, rad: C.POND_RAD }, items, people0 });
+    return deepFreeze({
+      R_P, streets, plazas,
+      villages: villages.map((V) => ({ n: V.c, s: V.ks })),
+      pond: { n: pondN, rad: C.POND_RAD_U / R_P, radU: C.POND_RAD_U },
+      items, people0,
+    });
   }
   const WORLD = buildWorld();
   const SCENE = WORLD.items;
@@ -258,7 +329,7 @@
   }
   const STREET_N = WORLD.streets.map((s) => s.n), STREET_E1 = WORLD.streets.map((s) => s.e1), STREET_E2 = WORLD.streets.map((s) => s.e2);
 
-  // ひよこの始めの形：教会の上空・前は大きな もみの木の方へ
+  // 主役の始めの形：教会の上空・前は大きな もみの木の方へ
   const START_Q = new Float64Array(4);
   (function () {
     const c = SCENE[CHURCH_I], t = SCENE[TREE_I];
@@ -270,9 +341,11 @@
   const E_V = Math.exp(-STEP / C.V_TAU);
   const E_TURN = Math.exp(-STEP / C.TURN_TAU);
   const E_SNOW = Math.exp(-C.K_SNOW * STEP);
+  const E_SWIM = Math.exp(-STEP / C.SWIM_TAU);
+  const E_PITCH = Math.exp(-STEP / C.PITCH_TAU);
+  const E_CALT = Math.exp(-STEP / C.CAM_TAU_ALT);
   const A_UP = 1 - Math.exp(-STEP / C.CAM_TAU_UP);
   const A_FWD = 1 - Math.exp(-STEP / C.CAM_TAU_FWD);
-  const W_BOB1 = TAU / C.BOB_T1, W_BOB2 = TAU / C.BOB_T2;
   const COS_ARRIVE = Math.cos(C.ARRIVE / R_P);
   // 雪の粒ごとの性質（番号だけで決まる）
   const S_FALL = new Float32Array(C.N_SNOW_MAX), S_W = new Float32Array(C.N_SNOW_MAX), S_PH = new Float32Array(C.N_SNOW_MAX);
@@ -282,10 +355,12 @@
     S_PH[i] = TAU * frac(i * 0.5698402910 + 0.071);
   }
   const R_REST = R_P + 0.01;
+  const SNOW_IN = R_P + 0.02, SNOW_OUT = C.R_GLASS - 0.1, SNOW_FALLBACK = C.R_GLASS - 0.2;
+  const rand2 = (s, ab) => ab[0] + (ab[1] - ab[0]) * rnd(s);
 
   function loadHelp(raw) { return raw === '1'; }
 
-  // ---------------- ひよこの書き出し（q と alt から x,y,z・u・f） ----------------
+  // ---------------- 主役（chick＝ペンギン）の書き出し（q と alt から x,y,z・u・f） ----------------
   function writeChick(c) {
     const q = c.q, x = q[0], y = q[1], z = q[2], w = q[3];
     const ux = 2 * (x * y - w * z), uy = 1 - 2 * (x * x + z * z), uz = 2 * (y * z + w * x);
@@ -315,36 +390,37 @@
     }
     altLift = lift; altFloor = floor;
   }
-  function bobAt(t) { return C.BOB_A1 * Math.sin(W_BOB1 * t) + C.BOB_A2 * Math.sin(W_BOB2 * t + 1.3); }
+  function swimOf(c) { return c.swA * Math.sin(c.sw); }
   function hopOf(c) { return c.hopT > 0 ? C.HOP_A * Math.sin(Math.PI * (1 - c.hopT / C.HOP_T)) : 0; }
-  // altBase は変えず、今の位置・時間で alt を決める
+  // altBase は変えず、今の位置で alt を決める
   function settleAlt(s) {
     const c = s.chick;
     writeChick(c);
     liftFloor(c.ux, c.uy, c.uz);
-    c.alt = clamp(c.altBase + bobAt(s.t) + hopOf(c), altFloor, C.ALT_MAX);
+    c.alt = clamp(c.altBase + swimOf(c) + hopOf(c), altFloor, C.ALT_MAX);
     writeChick(c);
   }
 
-  // ---------------- 寄り道の選び方（§3.3.1） ----------------
+  // ---------------- 寄り道の選び方（§3.3.1。重みは表面の距離 u） ----------------
   function pushRecent(s, k) {
     const r = s.recent;
     for (let i = r.length - 1; i > 0; i--) r[i] = r[i - 1];
     r[0] = k;
   }
   function isRecent(s, k) { const r = s.recent; for (let i = 0; i < r.length; i++) if (r[i] === k) return true; return false; }
+  function poiW(c, k) { return Math.exp(-R_P * acos1(I_NX[k] * c.ux + I_NY[k] * c.uy + I_NZ[k] * c.uz) / C.POI_FALL_U) * (k === CHURCH_I ? C.CHURCH_W : 1); }
   function pickPoi(s) {
     const c = s.chick;
     let sum = 0;
     for (let k = 0; k < NS; k++) {
       if (!SCENE[k].light || isRecent(s, k)) continue;
-      sum += Math.exp(-acos1(I_NX[k] * c.ux + I_NY[k] * c.uy + I_NZ[k] * c.uz) / C.POI_FALL) * (k === CHURCH_I ? C.CHURCH_W : 1);
+      sum += poiW(c, k);
     }
     let x = rnd(s) * sum, pick = -1;
     for (let k = 0; k < NS; k++) {
       if (!SCENE[k].light || isRecent(s, k)) continue;
       pick = k;
-      x -= Math.exp(-acos1(I_NX[k] * c.ux + I_NY[k] * c.uy + I_NZ[k] * c.uz) / C.POI_FALL) * (k === CHURCH_I ? C.CHURCH_W : 1);
+      x -= poiW(c, k);
       if (x < 0) break;
     }
     if (pick < 0) pick = TREE_I;
@@ -359,22 +435,99 @@
     pushRecent(s, k);
   }
 
-  // ---------------- 作る ----------------
-  function makeSnow(s, n) {
-    const sn = { n, pos: new Float32Array(3 * n), vel: new Float32Array(3 * n), rest: new Float32Array(n) };
-    const P = sn.pos, V = sn.vel;
-    const a3 = (R_P + 0.02) ** 3, b3 = C.SNOW_R_OUT ** 3;
-    for (let i = 0; i < n; i++) {
-      const z = rnd(s) * 2 - 1, ph = rnd(s) * TAU, rr = Math.sqrt(1 - z * z);
-      const r = Math.cbrt(a3 + (b3 - a3) * rnd(s));
-      const ux = rr * Math.cos(ph), uy = z, uz = rr * Math.sin(ph);
-      P[3 * i] = ux * r; P[3 * i + 1] = uy * r; P[3 * i + 2] = uz * r;
-      V[3 * i] = -ux * S_FALL[i]; V[3 * i + 1] = -uy * S_FALL[i]; V[3 * i + 2] = -uz * S_FALL[i];
-    }
-    return sn;
+  // ---------------- 雪（§3.5。カメラのまわりだけ） ----------------
+  // 雪のためのカメラの位置（ゆれなし）。stepCam のあと毎刻み・create で出す（作り置き）
+  const CAMP = new Float64Array(3);
+  const camTmp = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, ux: 0, uy: 0, uz: 0 };
+  function updateCamP(s) {
+    camPose(s, camTmp, false);
+    CAMP[0] = camTmp.x; CAMP[1] = camTmp.y; CAMP[2] = camTmp.z;
   }
+  function snowOk(x, y, z) {
+    const dx = x - CAMP[0], dy = y - CAMP[1], dz = z - CAMP[2];
+    if (dx * dx + dy * dy + dz * dz > C.SNOW_LOCAL * C.SNOW_LOCAL) return false;
+    const r2 = x * x + y * y + z * z;
+    return r2 >= SNOW_IN * SNOW_IN && r2 <= SNOW_OUT * SNOW_OUT;
+  }
+  // カメラのまわりの球（upper なら上半分）の一様な点を粒 i に置く。8 回で決まらなければ中心から R_GLASS − 0.2 へ写す
+  function placeSnow(s, i, upper) {
+    const P = s.snow.pos, V = s.snow.vel, R = C.SNOW_LOCAL;
+    const cl = Math.hypot(CAMP[0], CAMP[1], CAMP[2]) || 1, cx = CAMP[0] / cl, cy = CAMP[1] / cl, cz = CAMP[2] / cl;
+    let x = 0, y = 0, z = 0, ok = false;
+    for (let t = 0; t < 8 && !ok; t++) {
+      let ax, ay, az;
+      do { ax = rnd(s) * 2 - 1; ay = rnd(s) * 2 - 1; az = rnd(s) * 2 - 1; } while (ax * ax + ay * ay + az * az > 1);
+      if (upper && ax * cx + ay * cy + az * cz < 0) { ax = -ax; ay = -ay; az = -az; }
+      x = CAMP[0] + ax * R; y = CAMP[1] + ay * R; z = CAMP[2] + az * R;
+      ok = snowOk(x, y, z);
+    }
+    if (!ok) { const r = Math.hypot(x, y, z) || 1, k = SNOW_FALLBACK / r; x *= k; y *= k; z *= k; }
+    const r = Math.hypot(x, y, z) || 1, j = 3 * i;
+    P[j] = x; P[j + 1] = y; P[j + 2] = z;
+    V[j] = -x / r * S_FALL[i]; V[j + 1] = -y / r * S_FALL[i]; V[j + 2] = -z / r * S_FALL[i];
+    s.snow.rest[i] = 0;
+  }
+  function makeSnow(s, n) {
+    s.snow = { n, pos: new Float32Array(3 * n), vel: new Float32Array(3 * n), rest: new Float32Array(n) };
+    updateCamP(s);
+    for (let i = 0; i < n; i++) placeSnow(s, i, false);
+    return s.snow;
+  }
+  function stepSnow(s) {
+    const sn = s.snow, n = sn.n, P = sn.pos, V = sn.vel, Rr = sn.rest, t = s.t;
+    const sway = C.SNOW_SWAY, RR2 = R_REST * R_REST, RO2 = SNOW_OUT * SNOW_OUT, L2 = C.SNOW_LOCAL * C.SNOW_LOCAL;
+    const qx = CAMP[0], qy = CAMP[1], qz = CAMP[2];
+    for (let i = 0; i < n; i++) {
+      const j = 3 * i;
+      let x = P[j], y = P[j + 1], z = P[j + 2];
+      const ex = x - qx, ey = y - qy, ez = z - qz;
+      const far = ex * ex + ey * ey + ez * ez > L2;
+      if (far) { placeSnow(s, i, true); continue; }   // ② カメラから SNOW_LOCAL より遠い（止まっている粒も）
+      if (Rr[i] > 0) { Rr[i] -= STEP; if (Rr[i] <= 0) placeSnow(s, i, true); continue; }   // ① 止まっている時間が尽きた
+      const r0 = Math.sqrt(x * x + y * y + z * z) || 1;
+      const nx = x / r0, ny = y / r0, nz = z / r0;
+      // 目当ての速さ：中心向き＋横のゆれ（接平面へ写す）
+      const a = t * S_W[i] + S_PH[i];
+      let wx = sway * Math.sin(a), wz = sway * Math.cos(a);
+      const wn = wx * nx + wz * nz;
+      wx -= wn * nx; const wy = -wn * ny; wz -= wn * nz;
+      const f = S_FALL[i];
+      const tvx = wx - f * nx, tvy = wy - f * ny, tvz = wz - f * nz;
+      let vx = tvx + (V[j] - tvx) * E_SNOW, vy = tvy + (V[j + 1] - tvy) * E_SNOW, vz = tvz + (V[j + 2] - tvz) * E_SNOW;
+      x += vx * STEP; y += vy * STEP; z += vz * STEP;
+      const r2 = x * x + y * y + z * z;
+      if (r2 > RO2) { placeSnow(s, i, true); continue; }   // ③ ガラスのそば
+      if (r2 <= RR2) {   // 表面に着いた：止まる
+        const k = R_REST / (Math.sqrt(r2) || 1);
+        x *= k; y *= k; z *= k; vx = 0; vy = 0; vz = 0;
+        Rr[i] = C.SNOW_REST[0] + (C.SNOW_REST[1] - C.SNOW_REST[0]) * rnd(s);
+      }
+      P[j] = x; P[j + 1] = y; P[j + 2] = z; V[j] = vx; V[j + 1] = vy; V[j + 2] = vz;
+    }
+  }
+  function shakeSnow(s) {
+    const sn = s.snow, P = sn.pos, V = sn.vel, up = C.SHAKE_SNOW_UP, side = C.SHAKE_SNOW_SIDE;
+    for (let i = 0; i < sn.n; i++) {
+      const j = 3 * i;
+      const r = Math.hypot(P[j], P[j + 1], P[j + 2]) || 1;
+      const nx = P[j] / r, ny = P[j + 1] / r, nz = P[j + 2] / r;
+      if (sn.rest[i] > 0) { sn.rest[i] = 0; P[j] += nx * 0.01; P[j + 1] += ny * 0.01; P[j + 2] += nz * 0.01; }
+      let wx = (rnd(s) * 2 - 1) * side, wy = (rnd(s) * 2 - 1) * side, wz = (rnd(s) * 2 - 1) * side;
+      const wn = wx * nx + wy * ny + wz * nz;
+      wx -= wn * nx; wy -= wn * ny; wz -= wn * nz;
+      const o = up[0] + (up[1] - up[0]) * rnd(s);
+      V[j] += o * nx + wx; V[j + 1] += o * ny + wy; V[j + 2] += o * nz + wz;
+    }
+  }
+
+  // ---------------- 作る ----------------
   function resetChick(c) {
     c.q[0] = START_Q[0]; c.q[1] = START_Q[1]; c.q[2] = START_Q[2]; c.q[3] = START_Q[3];
+  }
+  function camToChick(s) {
+    const c = s.chick, m = s.cam;
+    m.Ux = c.ux; m.Uy = c.uy; m.Uz = c.uz; m.Fx = c.fx; m.Fy = c.fy; m.Fz = c.fz;
+    m.alt = c.altBase;
   }
   function create(seed, opts) {
     const o = opts && typeof opts === 'object' ? opts : {};
@@ -384,37 +537,36 @@
     let sd = Math.floor(num(seed)) >>> 0;
     if (sd === 0) sd = 1;
     const s = {
-      v: 2, t: 0, acc: 0, rng: sd, calm,
+      v: 3, t: 0, acc: 0, rng: sd, calm,
       mode: 'wander',
       goal: { x: 0, y: 0, z: 0, k: -1, t: 0 },
       recent: new Int16Array(C.POI_RECENT).fill(-1),
       wph1: 0, wph2: 0,
       chick: { q: new Float64Array(4), alt: C.ALT_CRUISE, altBase: C.ALT_CRUISE, speed: C.V_CRUISE, yawRate: 0, ph: 0, tiltT: 0, hopT: 0,
+        sw: 0, swA: C.SWIM_A_WANDER, swT: C.SWIM_T_WANDER, pitch: 0, glideT: 0, glideNext: 0,
         x: 0, y: 0, z: 0, ux: 0, uy: 0, uz: 0, fx: 0, fy: 0, fz: 0 },
-      cam: { Ux: 0, Uy: 1, Uz: 0, Fx: 0, Fy: 0, Fz: 1, shakeT: 0, d: C.CAM_DIST, beta: C.CAM_BETA },
+      cam: { Ux: 0, Uy: 1, Uz: 0, Fx: 0, Fy: 0, Fz: 1, alt: C.ALT_CRUISE, shakeT: 0, back: C.CAM_BACK, up: C.CAM_UP, pitch: C.CAM_PITCH },
       snow: null,
       lights: SCENE.map((it) => ({ id: it.id, t: 0, cool: 0 })),
       people: WORLD.people0.map((p) => ({ s: p.s, a: p.a, v: p.v, side: p.side, ph: p.ph, stopT: p.stopT })),
       shakeT: 0, wobT: 0,
     };
     s.wph1 = rnd(s) * TAU; s.wph2 = rnd(s) * TAU;
-    s.snow = makeSnow(s, n);
+    s.chick.glideNext = rand2(s, C.GLIDE_EVERY);
     resetChick(s.chick);
-    // はじめの目当て：大きな もみの木（recent は 教会・木。§3.3.1 の「直前の所は選ばない」を守るため木も入れる）
+    // はじめの目当て：大きな もみの木（recent は 木・教会）
     s.recent[0] = CHURCH_I;
     setGoal(s, TREE_I);
     settleAlt(s);
     camToChick(s);
+    makeSnow(s, n);
     return s;
   }
-  function camToChick(s) {
-    const c = s.chick, m = s.cam;
-    m.Ux = c.ux; m.Uy = c.uy; m.Uz = c.uz; m.Fx = c.fx; m.Fy = c.fy; m.Fz = c.fz;
-  }
 
-  // ---------------- 飛ぶ（§3.3） ----------------
+  // ---------------- 泳ぐ（§3.3・§3.3.3） ----------------
   function stepFly(s) {
     const c = s.chick, g = s.goal, q = c.q;
+    const altPrev = c.alt;
     const ux = c.ux, uy = c.uy, uz = c.uz, fx = c.fx, fy = c.fy, fz = c.fz;
     // 目当ての向き（単位）
     const gl = Math.hypot(g.x, g.y, g.z) || 1;
@@ -424,11 +576,16 @@
     // 着いた
     if (s.mode !== 'circle' && gu > COS_ARRIVE) {
       if (s.mode === 'go') g.t = C.CIRCLE_T_TAP;
-      else g.t = C.CIRCLE_T_POI[0] + (C.CIRCLE_T_POI[1] - C.CIRCLE_T_POI[0]) * rnd(s);
+      else g.t = rand2(s, C.CIRCLE_T_POI);
       s.mode = 'circle';
     } else if (s.mode === 'circle' && g.t <= 0) {
       pickPoi(s);
     }
+    // ① 滑空（wander・circle の間だけ）
+    if (s.mode === 'go') c.glideT = 0;
+    else if (c.glideT > 0) { c.glideT -= STEP; if (c.glideT <= 0) { c.glideT = 0; c.glideNext = rand2(s, C.GLIDE_EVERY); } }
+    else { c.glideNext -= STEP; if (c.glideNext <= 0) { c.glideNext = 0; c.glideT = rand2(s, C.GLIDE_T); } }
+    const gliding = c.glideT > 0;
     // 接平面の中の、目当てへの向き
     let tx = gx - gu * ux, ty = gy - gu * uy, tz = gz - gu * uz;
     const tl = Math.hypot(tx, ty, tz);
@@ -450,13 +607,14 @@
     psi = clamp(psi, -C.TURN_MAX, C.TURN_MAX);
     c.yawRate = psi + (c.yawRate - psi) * E_TURN;
     c.tiltT = clamp(-c.yawRate / C.TURN_MAX, -1, 1);
-    // 速さ
+    // 速さ（滑空中は ×GLIDE_V）
     let vT = s.mode === 'go' ? C.V_GO : s.mode === 'circle' ? C.V_CIRCLE : C.V_CRUISE;
     if (s.mode !== 'circle' && dist < C.SLOW_D) vT = Math.max(C.V_CIRCLE, dist / C.SLOW_D * vT);
+    if (gliding) vT *= C.GLIDE_V;
     c.speed = vT + (c.speed - vT) * E_V;
-    // 進む：q ← q ⊗ axisAngle(+X, ds/R_P)、向きを変える：q ← q ⊗ axisAngle(+Y, yawRate·STEP)
+    // 進む：q ← q ⊗ axisAngle(+X, ds/ρ)（go は ρ＝R_P、ほかは R_P＋alt）、向きを変える：q ← q ⊗ axisAngle(+Y, yawRate·STEP)
     let x = q[0], y = q[1], z = q[2], w = q[3];
-    const hx = 0.5 * c.speed * STEP / (s.mode === 'go' ? R_P : R_P + c.alt),   // go は ds/R_P（表面での速さ＝V_GO）・ほかは ds/ρ（約束 §3.2）
+    const hx = 0.5 * c.speed * STEP / (s.mode === 'go' ? R_P : R_P + c.alt),
           sx = Math.sin(hx), cxh = Math.cos(hx);
     let nw = w * cxh - x * sx, nx = w * sx + x * cxh, ny = y * cxh + z * sx, nz = z * cxh - y * sx;
     x = nx; y = ny; z = nz; w = nw;
@@ -464,18 +622,30 @@
     nw = w * cyh - y * sy; nx = x * cyh - z * sy; ny = w * sy + y * cyh; nz = x * sy + z * cyh;
     q[0] = nx; q[1] = ny; q[2] = nz; q[3] = nw;
     normQ(q);
-    // はね
-    let hz = s.calm ? C.WING_HZ_CALM : C.WING_HZ;
-    if (c.hopT > 0) hz *= 2;
-    c.ph += TAU * hz * STEP;
-    if (c.ph >= TAU) c.ph -= TAU * Math.floor(c.ph / TAU);
+    // ② うねりの振幅と周期（mode で目当てが変わる。位相は続ける）
+    let aT = s.mode === 'go' ? C.SWIM_A_GO : s.mode === 'circle' ? C.SWIM_A_CIRCLE : C.SWIM_A_WANDER;
+    const tT = s.mode === 'go' ? C.SWIM_T_GO : s.mode === 'circle' ? C.SWIM_T_CIRCLE : C.SWIM_T_WANDER;
+    if (gliding) aT *= C.GLIDE_SWIM;
+    c.swA = aT + (c.swA - aT) * E_SWIM;
+    c.swT = tT + (c.swT - tT) * E_SWIM;
+    c.sw += TAU / c.swT * STEP;
+    if (c.sw >= TAU) c.sw -= TAU * Math.floor(c.sw / TAU);
+    // ③ ひれ（chick.ph＝かきの位相。滑空中は止める）
+    const hz = clamp(C.STROKE_BASE + C.STROKE_K * c.speed, C.STROKE_MIN, C.STROKE_MAX) * (s.calm ? C.STROKE_CALM : 1);
+    if (!gliding) {
+      c.ph += TAU * hz * STEP;
+      if (c.ph >= TAU) c.ph -= TAU * Math.floor(c.ph / TAU);
+    }
     // 高さ
     writeChick(c);
     liftFloor(c.ux, c.uy, c.uz);
     const altT = clamp(Math.max(C.ALT_CRUISE, altLift), C.ALT_MIN, C.ALT_MAX);
     c.altBase = altT + (c.altBase - altT) * E_ALT;
-    c.alt = clamp(c.altBase + bobAt(s.t) + hopOf(c), altFloor, C.ALT_MAX);
+    c.alt = clamp(c.altBase + swimOf(c) + hopOf(c), altFloor, C.ALT_MAX);
     writeChick(c);
+    // ④ 体の上下の向き（正＝頭が上）
+    const pT = Math.atan2(c.alt - altPrev, Math.max(c.speed, 0.3) * STEP);
+    c.pitch = clamp(pT + (c.pitch - pT) * E_PITCH, -C.PITCH_MAX, C.PITCH_MAX);
   }
 
   // ---------------- タップ・つぎへ ----------------
@@ -538,7 +708,7 @@
     const o = out && typeof out === 'object' ? out : {};
     const p = s && s.people && s.people[i];
     if (!p) { o.x = 0; o.y = R_P; o.z = 0; o.fx = 0; o.fy = 0; o.fz = 1; o.ux = 0; o.uy = 1; o.uz = 0; o.ph = 0; o.stop = false; return o; }
-    const k = p.s % 3, n = STREET_N[k], e1 = STREET_E1[k], e2 = STREET_E2[k];
+    const k = ((p.s % 3) + 3) % 3, n = STREET_N[k], e1 = STREET_E1[k], e2 = STREET_E2[k];
     const ca = Math.cos(p.a), sa = Math.sin(p.a), cs = Math.cos(p.side), ss = Math.sin(p.side);
     const px = ca * e1[0] + sa * e2[0], py = ca * e1[1] + sa * e2[1], pz = ca * e1[2] + sa * e2[2];
     const qx = cs * px + ss * n[0], qy = cs * py + ss * n[1], qz = cs * pz + ss * n[2];
@@ -550,10 +720,16 @@
     return o;
   }
 
-  // ---------------- カメラ（§3.10） ----------------
+  // ---------------- カメラ（§3.10。飛行視点） ----------------
   function stepCam(s) {
     const m = s.cam, c = s.chick;
-    let Ux = m.Ux + (c.ux - m.Ux) * A_UP, Uy = m.Uy + (c.uy - m.Uy) * A_UP, Uz = m.Uz + (c.uz - m.Uz) * A_UP;
+    // U の目当て：circle なら目当ての点の向き、ほかは主役の u
+    let tUx = c.ux, tUy = c.uy, tUz = c.uz;
+    if (s.mode === 'circle') {
+      const g = s.goal, gl = Math.hypot(g.x, g.y, g.z);
+      if (gl > 1e-9) { tUx = g.x / gl; tUy = g.y / gl; tUz = g.z / gl; }
+    }
+    let Ux = m.Ux + (tUx - m.Ux) * A_UP, Uy = m.Uy + (tUy - m.Uy) * A_UP, Uz = m.Uz + (tUz - m.Uz) * A_UP;
     let l = Math.hypot(Ux, Uy, Uz);
     if (l < 1e-9) { Ux = c.ux; Uy = c.uy; Uz = c.uz; } else { Ux /= l; Uy /= l; Uz /= l; }
     let Fx = m.Fx, Fy = m.Fy, Fz = m.Fz;
@@ -571,89 +747,37 @@
       l = Math.hypot(Fx, Fy, Fz) || 1;
     }
     m.Ux = Ux; m.Uy = Uy; m.Uz = Uz; m.Fx = Fx / l; m.Fy = Fy / l; m.Fz = Fz / l;
+    // 高さは altBase へ（うねり・hop にはついていかない）
+    m.alt = c.altBase + (m.alt - c.altBase) * E_CALT;
     if (m.shakeT > 0) m.shakeT = Math.max(0, m.shakeT - STEP);
+    updateCamP(s);
+  }
+  // §3.10.3 の式。shake が true なら ゆれを P と T の両方に足す
+  function camPose(s, o, shake) {
+    const m = s.cam;
+    const back = fin(m.back) ? m.back : C.CAM_BACK, up = fin(m.up) ? m.up : C.CAM_UP, pitch = fin(m.pitch) ? m.pitch : C.CAM_PITCH;
+    const alt = fin(m.alt) ? m.alt : C.ALT_CRUISE;
+    const ra = R_P + alt, kap = back / ra;
+    const rc = R_P + alt + up;
+    const ck = Math.cos(kap), sk = Math.sin(kap);
+    const Cx = ck * m.Ux - sk * m.Fx, Cy = ck * m.Uy - sk * m.Fy, Cz = ck * m.Uz - sk * m.Fz;   // Ûc
+    const Hx = sk * m.Ux + ck * m.Fx, Hy = sk * m.Uy + ck * m.Fy, Hz = sk * m.Uz + ck * m.Fz;   // Fh
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    let x = rc * Cx, y = rc * Cy, z = rc * Cz;
+    const vx = cp * Hx - sp * Cx, vy = cp * Hy - sp * Cy, vz = cp * Hz - sp * Cz;
+    let tx = x + 5 * vx, ty = y + 5 * vy, tz = z + 5 * vz;
+    if (shake && m.shakeT > 0 && !s.calm) {
+      const a = C.CAM_SHAKE_A * Math.min(1, m.shakeT / C.CAM_SHAKE_T), t = s.t;
+      const ox = a * Math.sin(t * 53), oy = a * Math.sin(t * 41 + 1), oz = a * Math.sin(t * 47 + 2);
+      x += ox; y += oy; z += oz; tx += ox; ty += oy; tz += oz;
+    }
+    o.x = x; o.y = y; o.z = z; o.tx = tx; o.ty = ty; o.tz = tz;
+    o.ux = sp * Hx + cp * Cx; o.uy = sp * Hy + cp * Cy; o.uz = sp * Hz + cp * Cz;
+    return o;
   }
   function camera(s, out) {
     const o = out && typeof out === 'object' ? out : {};
-    const m = s.cam, c = s.chick;
-    const d = fin(m.d) ? m.d : C.CAM_DIST, b = fin(m.beta) ? m.beta : C.CAM_BETA;
-    const cb = Math.cos(b), sb = Math.sin(b);
-    let x = d * (cb * m.Ux - sb * m.Fx), y = d * (cb * m.Uy - sb * m.Fy), z = d * (cb * m.Uz - sb * m.Fz);
-    if (m.shakeT > 0 && !s.calm) {
-      const a = C.CAM_SHAKE_A * Math.min(1, m.shakeT / C.CAM_SHAKE_T), t = s.t;
-      x += a * Math.sin(t * 53); y += a * Math.sin(t * 41 + 1); z += a * Math.sin(t * 47 + 2);
-    }
-    const tx = C.LOOK_K * c.x, ty = C.LOOK_K * c.y, tz = C.LOOK_K * c.z;
-    // 上の向き ＝ sin β·U + cos β·F を、見る向きに直交させる（three.js の lookAt と同じ結果。長さ 1）
-    let ux = sb * m.Ux + cb * m.Fx, uy = sb * m.Uy + cb * m.Fy, uz = sb * m.Uz + cb * m.Fz;
-    let vx = tx - x, vy = ty - y, vz = tz - z;
-    const vl = Math.hypot(vx, vy, vz);
-    if (vl > 1e-9) {
-      vx /= vl; vy /= vl; vz /= vl;
-      const k = ux * vx + uy * vy + uz * vz;
-      ux -= k * vx; uy -= k * vy; uz -= k * vz;
-    }
-    const ul = Math.hypot(ux, uy, uz) || 1;
-    o.x = x; o.y = y; o.z = z; o.tx = tx; o.ty = ty; o.tz = tz; o.ux = ux / ul; o.uy = uy / ul; o.uz = uz / ul;
-    return o;
-  }
-
-  // ---------------- 雪（§3.5。星の中心へ向かって降る） ----------------
-  function respawn(s, i) {
-    const P = s.snow.pos, V = s.snow.vel;
-    const z = rnd(s) * 2 - 1, ph = rnd(s) * TAU, rr = Math.sqrt(1 - z * z);
-    const r = C.SNOW_RESPAWN[0] + (C.SNOW_RESPAWN[1] - C.SNOW_RESPAWN[0]) * rnd(s);
-    const ux = rr * Math.cos(ph), uy = z, uz = rr * Math.sin(ph);
-    const j = 3 * i;
-    P[j] = ux * r; P[j + 1] = uy * r; P[j + 2] = uz * r;
-    V[j] = -ux * S_FALL[i]; V[j + 1] = -uy * S_FALL[i]; V[j + 2] = -uz * S_FALL[i];
-    s.snow.rest[i] = 0;
-  }
-  function stepSnow(s) {
-    const sn = s.snow, n = sn.n, P = sn.pos, V = sn.vel, Rr = sn.rest, t = s.t;
-    const sway = C.SNOW_SWAY, RO = C.SNOW_R_OUT, RO2 = RO * RO, RR2 = R_REST * R_REST;
-    for (let i = 0; i < n; i++) {
-      if (Rr[i] > 0) { Rr[i] -= STEP; if (Rr[i] <= 0) respawn(s, i); continue; }
-      const j = 3 * i;
-      let x = P[j], y = P[j + 1], z = P[j + 2];
-      const r0 = Math.sqrt(x * x + y * y + z * z) || 1;
-      const nx = x / r0, ny = y / r0, nz = z / r0;
-      // 目当ての速さ：中心向き＋横のゆれ（接平面へ写す）
-      const a = t * S_W[i] + S_PH[i];
-      let wx = sway * Math.sin(a), wz = sway * Math.cos(a);
-      const wn = wx * nx + wz * nz;
-      wx -= wn * nx; const wy = -wn * ny; wz -= wn * nz;
-      const f = S_FALL[i];
-      const tvx = wx - f * nx, tvy = wy - f * ny, tvz = wz - f * nz;
-      let vx = tvx + (V[j] - tvx) * E_SNOW, vy = tvy + (V[j + 1] - tvy) * E_SNOW, vz = tvz + (V[j + 2] - tvz) * E_SNOW;
-      x += vx * STEP; y += vy * STEP; z += vz * STEP;
-      const r2 = x * x + y * y + z * z;
-      if (r2 <= RR2) {   // 表面に着いた：止まる
-        const k = R_REST / (Math.sqrt(r2) || 1);
-        x *= k; y *= k; z *= k; vx = 0; vy = 0; vz = 0;
-        Rr[i] = C.SNOW_REST[0] + (C.SNOW_REST[1] - C.SNOW_REST[0]) * rnd(s);
-      } else if (r2 > RO2) {   // 外側：殻へ戻し、外向きの速さを消す
-        const r = Math.sqrt(r2), k = RO / r;
-        x *= k; y *= k; z *= k;
-        const vn = (vx * x + vy * y + vz * z) / RO;
-        if (vn > 0) { vx -= vn * x / RO; vy -= vn * y / RO; vz -= vn * z / RO; }
-      }
-      P[j] = x; P[j + 1] = y; P[j + 2] = z; V[j] = vx; V[j + 1] = vy; V[j + 2] = vz;
-    }
-  }
-  function shakeSnow(s) {
-    const sn = s.snow, P = sn.pos, V = sn.vel, up = C.SHAKE_SNOW_UP, side = C.SHAKE_SNOW_SIDE;
-    for (let i = 0; i < sn.n; i++) {
-      const j = 3 * i;
-      const r = Math.hypot(P[j], P[j + 1], P[j + 2]) || 1;
-      const nx = P[j] / r, ny = P[j + 1] / r, nz = P[j + 2] / r;
-      if (sn.rest[i] > 0) { sn.rest[i] = 0; P[j] += nx * 0.01; P[j + 1] += ny * 0.01; P[j + 2] += nz * 0.01; }
-      let wx = (rnd(s) * 2 - 1) * side, wy = (rnd(s) * 2 - 1) * side, wz = (rnd(s) * 2 - 1) * side;
-      const wn = wx * nx + wy * ny + wz * nz;
-      wx -= wn * nx; wy -= wn * ny; wz -= wn * nz;
-      const o = up[0] + (up[1] - up[0]) * rnd(s);
-      V[j] += o * nx + wx; V[j + 1] += o * ny + wy; V[j + 2] += o * nz + wz;
-    }
+    return camPose(s, o, true);
   }
 
   // ---------------- 壊れた数を直す（step のはじめ） ----------------
@@ -670,6 +794,13 @@
     if (!fin(c.ph)) c.ph = 0;
     if (!fin(c.tiltT)) c.tiltT = 0;
     if (!fin(c.hopT) || c.hopT < 0) c.hopT = 0;
+    if (!fin(c.sw)) c.sw = 0;
+    if (!fin(c.swA) || c.swA < 0) c.swA = C.SWIM_A_WANDER;
+    if (!fin(c.swT) || c.swT <= 0.2) c.swT = C.SWIM_T_WANDER;
+    if (!fin(c.pitch)) c.pitch = 0;
+    c.pitch = clamp(c.pitch, -C.PITCH_MAX, C.PITCH_MAX);
+    if (!fin(c.glideT) || c.glideT < 0) c.glideT = 0;
+    if (!fin(c.glideNext) || c.glideNext < 0) c.glideNext = C.GLIDE_EVERY[0];
     c.altBase = clamp(c.altBase, C.ALT_MIN, C.ALT_MAX);
     c.alt = clamp(c.alt, C.ALT_MIN, C.ALT_MAX);
     c.speed = clamp(c.speed, 0, C.V_GO);
@@ -691,9 +822,12 @@
     else if (!(fin(g.x) && fin(g.y) && fin(g.z)) || Math.hypot(g.x, g.y, g.z) < 1e-6) pickPoi(s);
     const m = s.cam;
     if (!(fin(m.Ux) && fin(m.Uy) && fin(m.Uz) && fin(m.Fx) && fin(m.Fy) && fin(m.Fz)) || Math.hypot(m.Ux, m.Uy, m.Uz) < 1e-6) camToChick(s);
+    if (!fin(m.alt)) m.alt = c.altBase;
+    m.alt = clamp(m.alt, C.ALT_MIN, C.ALT_MAX);
     if (!fin(m.shakeT) || m.shakeT < 0) m.shakeT = 0;
-    if (!fin(m.d)) m.d = C.CAM_DIST;
-    if (!fin(m.beta)) m.beta = C.CAM_BETA;
+    if (!fin(m.back)) m.back = C.CAM_BACK;
+    if (!fin(m.up)) m.up = C.CAM_UP;
+    if (!fin(m.pitch)) m.pitch = C.CAM_PITCH;
     for (let k = 0; k < s.lights.length; k++) { const L = s.lights[k]; if (!fin(L.t) || L.t < 0) L.t = 0; if (!fin(L.cool) || L.cool < 0) L.cool = 0; }
     for (let i = 0; i < s.people.length; i++) {
       const p = s.people[i], p0 = WORLD.people0[i % WORLD.people0.length];
@@ -743,7 +877,7 @@
 
   // ---------------- 純ロジックの道具（§3.11） ----------------
   function raySphere(ox, oy, oz, dx, dy, dz, R) {
-    if (![ox, oy, oz, dx, dy, dz, R].every(fin) || !(R > 0)) return -1;
+    if (!(fin(ox) && fin(oy) && fin(oz) && fin(dx) && fin(dy) && fin(dz) && fin(R)) || !(R > 0)) return -1;
     const dl = Math.hypot(dx, dy, dz);
     if (!(dl > 0) || !Number.isFinite(dl)) return -1;
     dx /= dl; dy /= dl; dz /= dl;
@@ -756,7 +890,7 @@
     return t >= 0 ? t : -1;
   }
   function placeChick(s, x, y, z) {
-    if (!s || !s.chick || !(fin(x) && fin(y) && fin(z))) return false;
+    if (!s || !s.chick || !s.cam || !(fin(x) && fin(y) && fin(z))) return false;
     const l = Math.hypot(x, y, z);
     if (!(l >= 1e-6) || !Number.isFinite(l)) return false;
     const c = s.chick;
@@ -765,20 +899,23 @@
     const ofx = fin(c.fx) ? c.fx : 0, ofy = fin(c.fy) ? c.fy : 0, ofz = fin(c.fz) ? c.fz : 1;
     quatFromUpFwd(c.q, ux, uy, uz, ofx, ofy, ofz);
     c.altBase = C.ALT_CRUISE;
+    c.glideT = 0;
     if (!fin(c.hopT) || c.hopT < 0) c.hopT = 0;
+    if (!fin(c.sw)) c.sw = 0;
+    if (!fin(c.swA) || c.swA < 0) c.swA = C.SWIM_A_WANDER;
     if (!fin(s.t)) s.t = 0;
     settleAlt(s);
     camToChick(s);
     pickPoi(s);
     return true;
   }
-  // 雪の数を変える（0〜3000 に切る。雪の配列を作り直す＝render は pos の入れ替わりを見て付け直す）
+  // 雪の数を変える（0〜3000 に切る。雪の配列を作り直す。置き方は create と同じ）
   function setSnowCount(s, n) {
-    if (!s || !s.snow) return 0;
+    if (!s || !s.snow || !s.cam || !s.chick) return 0;
     let k = Math.floor(num(n));
     k = clamp(k, 0, C.N_SNOW_MAX);
     if (!(s.rng >= 0 && s.rng <= 0xFFFFFFFF)) s.rng = 1;
-    s.snow = makeSnow(s, k);
+    makeSnow(s, k);
     return k;
   }
 

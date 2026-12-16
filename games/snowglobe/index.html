@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ゆびあそび">
 <meta name="theme-color" content="#0b1530">
-<meta name="description" content="広告なし・登録なし。ちいさな ほしの まちを、ひよこが ふわふわ とぶよ。タップした ところへ とんでいくよ。">
+<meta name="description" content="広告なし・登録なし。ゆきの ほしの まちの うえを、ペンギンが すいすい およぐよ。タップした ところへ いくよ。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ゆびあそび">
 <meta property="og:locale" content="ja_JP">
-<meta property="og:title" content="ひよこの スノードーム｜ゆびあそび">
-<meta property="og:description" content="広告なし・登録なし。ちいさな ほしの まちを、ひよこが ふわふわ とぶよ。タップした ところへ とんでいくよ。">
+<meta property="og:title" content="ペンギンの スノードーム｜ゆびあそび">
+<meta property="og:description" content="広告なし・登録なし。ゆきの ほしの まちの うえを、ペンギンが すいすい およぐよ。タップした ところへ いくよ。">
 <meta property="og:url" content="https://harutonatu.github.io/game-no1/games/snowglobe/">
 <meta property="og:image" content="https://harutonatu.github.io/game-no1/icons/og-menu.png">
 <meta property="og:image:width" content="1200">
@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="manifest" href="../../manifest.webmanifest">
 <link rel="apple-touch-icon" href="../../icons/apple-touch-icon.png">
-<title>ひよこの スノードーム</title>
+<title>ペンギンの スノードーム</title>
 <!-- デバッグ表示（?debug=1 のときだけ動く。読めなくてもゲームは動く） -->
 <script src="../../common/debug.js"></script>
 <style>
@@ -190,13 +190,13 @@
 <body>
 <header id="topBar">
   <a id="backBtn" class="btn" href="../../">← メニュー</a>
-  <h1>ひよこの スノードーム</h1>
+  <h1>ペンギンの スノードーム</h1>
   <button type="button" class="btn" data-cmd="help" aria-label="あそびかた">？</button>
   <button type="button" class="btn" id="soundBtn" aria-label="こうかおん" aria-pressed="true">♪</button>
 </header>
 
 <main id="stage">
-  <canvas id="dome" aria-label="ちいさな ほしの スノードームと ひよこ"></canvas>
+  <canvas id="dome" aria-label="ゆきの ほしの スノードームと ペンギン"></canvas>
   <div id="pad">
     <button type="button" id="shakeBtn" class="padBtn" aria-label="ゆらす">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2-4 3 8 2-4h7" fill="none" stroke="#1d2b55" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -209,9 +209,9 @@
   <div class="card">
     <h2 id="helpTitle">あそびかた</h2>
     <dl class="howto">
-      <div><dt>ひよこ</dt><dd>ひよこは じぶんで ふわふわ とんでいくよ。みているだけでも いいよ。</dd></div>
-      <div><dt>タップ</dt><dd>ほしの すきな ところを タップすると、そこへ とんでいくよ。</dd></div>
-      <div><dt>あかり</dt><dd>ひよこが ちかづくと、まどや がいとうに あかりが ともるよ。まちを あるく ひとも さがしてね。</dd></div>
+      <div><dt>ペンギン</dt><dd>ペンギンは じぶんで すいすい およぐように とんでいくよ。みているだけでも いいよ。</dd></div>
+      <div><dt>タップ</dt><dd>まちの すきな ところを タップすると、そこへ およいでいくよ。</dd></div>
+      <div><dt>あかり</dt><dd>ペンギンが ちかづくと、まどや がいとうに あかりが ともるよ。きょうかいの かねも なるよ。</dd></div>
       <div><dt>ゆらす</dt><dd>［ゆらす］を おすと、スノードームが ゆれて ゆきが まうよ。</dd></div>
       <div><dd><small>キーボードなら X で ゆらす・Enter で つぎの ばしょへ。</small></dd></div>
     </dl>

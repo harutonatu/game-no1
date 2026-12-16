@@ -1,7 +1,7 @@
-// GW: ひよこの スノードーム「ちいさな ほし」の画面（games/snowglobe/）。約束は docs/snowglobe-contract.md 第 2 版（§4.5・§4.6・§4.7・§6・§8.2）。
+// GW: ペンギンの スノードーム「おおきな ほし」の画面（games/snowglobe/）。約束は docs/snowglobe-contract.md 第 3 版（§4.5・§4.6・§4.7・§6・§8.2）。
 //   画面の DOM：a#backBtn・[data-cmd="help"]・#soundBtn・#stage・canvas#dome・#shakeBtn（右下・64px）・#helpOverlay（[data-cmd="help-ok"]）・#noGlCard（a#noGlBack）
 //   スティック（#stickZone など）・#flapBtn・移動のキーは無い（GW1 で「無いこと」を確かめる）。
-//   テスト用の窓口：window.__snow（= SnowTest）＝ { state(), input(), stats(), logic, glOk, noGl, advance(sec), pick(cx,cy), project(), tap(x,y,z) }。無ければ例外で不合格にする（無いときに合格にしない）
+//   テスト用の窓口：window.__snow（= SnowTest）＝ { state(), input(), stats(), logic, glOk, noGl, advance(sec), pick(cx,cy), project()＝{ chick, horizon }, tap(x,y,z) }。無ければ例外で不合格にする（無いときに合格にしない）
 //   保存は snowglobe.help（"1" だけ有効）の 1 つだけ。ゲームの中身は保存しない。
 //   Chromium では WebGL が swiftshader（ソフトウェア）で動く。性能の時間は見ない（数の上限だけ。GW11）。物理は決まった刻みなので advance で決定的に確かめ、
 //   実時間のループを待つ確かめは「実時間：」で始めて flaky の checks に当てる。
@@ -72,19 +72,30 @@ const pixelKinds = (p) => p.evaluate(() => {
   }
   return { n: set.size, w, h };
 });
-// 画面のいちばん上の行に 夜空の色（0x0b1533 = 11,21,51 に近い）の点があるか
-const skyTop = (p) => p.evaluate(() => {
+// GW6：画面のいちばん上の行の色と、いちばん下の行が地面か物か（物理を 0.2 秒進めて 1 回描き、同じ作業のうちに読む）
+//   上の行は空（夜の紺〜オーロラの緑。青 > 赤）で、地面の雪の白（明るさ 0.85 以上）ではない。
+//   下の行は地面か物：色では近くの家の青い屋根と夜空の紺が見分けられないので、__snow.pick（星の表面か物に当たれば点が返る）で見る。
+//   横長は星が丸いので下の角に空が出る（約束 §3.10.5 の構図）。下の行は真ん中の半分だけ見る。
+const edgeRows = (p) => p.evaluate(() => {
   window.__snow.advance(0.2);
-  const gl = document.getElementById('dome').getContext('webgl2');
+  const cv = document.getElementById('dome');
+  const gl = cv.getContext('webgl2');
   if (!gl) return { err: 'webgl2 の文脈が取れない' };
   const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, buf = new Uint8Array(4);
-  let hit = 0, n = 0; const seen = [];
+  const top = { sky: 0, n: 0, seen: [] }, bot = { ground: 0, n: 0, miss: [] };
   for (let i = 1; i < 40; i++) for (const dy of [2, 5]) {
-    gl.readPixels(Math.floor(w * i / 40), h - 1 - dy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); n++;
-    if (Math.abs(buf[0] - 11) <= 30 && Math.abs(buf[1] - 21) <= 30 && Math.abs(buf[2] - 51) <= 35) hit++;
-    if (seen.length < 4) seen.push([buf[0], buf[1], buf[2]]);
+    gl.readPixels(Math.floor(w * i / 40), h - 1 - dy, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, buf); top.n++;
+    const mx = Math.max(buf[0], buf[1], buf[2]);
+    if (mx < 0.85 * 255 && buf[2] > buf[0]) top.sky++;
+    if (top.seen.length < 4) top.seen.push([buf[0], buf[1], buf[2]]);
   }
-  return { hit, n, seen };
+  const r = cv.getBoundingClientRect();
+  for (let i = 10; i <= 30; i++) {
+    const cx = r.left + r.width * i / 40, cy = r.bottom - 3;
+    bot.n++;
+    if (window.__snow.pick(cx, cy)) bot.ground++; else if (bot.miss.length < 4) bot.miss.push([Math.round(cx), Math.round(cy)]);
+  }
+  return { top, bot };
 });
 // タップを受けたとき 星のどこに当たったか（pick）を、同じ作業のうちに記録する（カメラが動く前の値。ゴールとの比べ用）
 const hookPick = (p) => p.evaluate(() => {
@@ -92,16 +103,16 @@ const hookPick = (p) => p.evaluate(() => {
   window.__pk = null;
   cv.addEventListener('pointerup', (e) => { window.__pk = { cx: e.clientX, cy: e.clientY, p: window.__snow.pick(e.clientX, e.clientY) }; });
 });
-// 星の見えている所のタップの候補（画面の座標）。ひよこから表面の距離がいちばん遠い点を選ぶ
+// 星の見えている所のタップの候補（画面の座標）。地平線より下の地面で、ペンギンから表面の距離がいちばん遠い点を選ぶ
 async function farTapPoint(page) {
   return page.evaluate(() => {
     const S = window.__snow, s = S.state(), c = s.chick, R = S.logic.CONST.R_P, pj = S.project(), r = document.getElementById('dome').getBoundingClientRect();
     if (!pj) return null;
     let best = null;
-    for (const dx of [0, -0.45, 0.45]) for (const dy of [0, -0.3, 0.3]) {
-      const nx = pj.center.x + dx, ny = pj.center.y + dy;
+    for (const ny of [pj.horizon.y - 0.08, pj.horizon.y - 0.25, -0.3, -0.5, -0.65]) for (const nx of [0, -0.55, 0.55]) {
+      if (ny > pj.horizon.y - 0.03) continue;
       const cx = r.left + (nx + 1) / 2 * r.width, cy = r.top + (1 - ny) / 2 * r.height;
-      if (cy < 120 || cy > r.bottom - 100) continue;   // 上の帯・ゆらすボタンをさける
+      if (cy < 120 || cy > r.bottom - 100 || cy > r.bottom - 90) continue;   // 上の帯・ゆらすボタンをさける
       const p = S.pick(cx, cy);
       if (!p) continue;
       const l = Math.hypot(p.x, p.y, p.z);
@@ -114,7 +125,7 @@ async function farTapPoint(page) {
 // 空（pick が null の所）の画面の点
 const skyPoint = (page) => page.evaluate(() => {
   const S = window.__snow, r = document.getElementById('dome').getBoundingClientRect();
-  for (const [fx, fy] of [[0.06, 0.2], [0.94, 0.2], [0.06, 0.93], [0.5, 0.97], [0.06, 0.5], [0.94, 0.5]]) {
+  for (const [fx, fy] of [[0.06, 0.2], [0.94, 0.2], [0.5, 0.3], [0.06, 0.35], [0.94, 0.35], [0.06, 0.5], [0.94, 0.5]]) {
     const cx = r.left + fx * r.width, cy = r.top + fy * r.height;
     if (cy < 100) continue;
     const el = document.elementFromPoint(cx, cy);
@@ -149,6 +160,8 @@ export const tests = [
       const stats = await page.evaluate(() => window.__snow.stats());
       check(`絵は描かれている（描く回数 ${stats && stats.calls}・三角形 ${stats && stats.triangles}）`, !!stats && stats.calls > 0 && stats.triangles > 0, stats);
       check('第 1 版の #stickZone・#stickBase・#stickKnob・#flapBtn が無い（#shakeBtn はある）', (await page.evaluate(() => ['#stickZone', '#stickBase', '#stickKnob', '#flapBtn'].every((s) => !document.querySelector(s)) && !!document.getElementById('shakeBtn'))), null);
+      const names = await page.evaluate(() => ({ title: document.title, h1: document.querySelector('#topBar h1').textContent.trim(), aria: document.getElementById('dome').getAttribute('aria-label') }));
+      check(`題名・h1 が「ペンギンの スノードーム」・canvas の aria-label が「ゆきの ほしの スノードームと ペンギン」（${JSON.stringify(names)}）`, /ペンギンの スノードーム/.test(names.title) && names.h1 === 'ペンギンの スノードーム' && names.aria === 'ゆきの ほしの スノードームと ペンギン', names);
       await page.click('[data-cmd="help-ok"]');
       check('［はじめる］で あそびかたが閉じ、snowglobe.help が "1" になる', !(await vis(page, '#helpOverlay')) && (await storedKeys(page))['snowglobe.help'] === '1', await storedKeys(page));
       check('実時間：閉じると物理が進む（t が増える）', await until(page, () => window.__snow.state().t > 0.2, null, 10000), await st(page));
@@ -208,10 +221,14 @@ export const tests = [
       const p2 = await plays(page);
       const dis = await page.evaluate(() => document.getElementById('shakeBtn').getAttribute('aria-disabled'));
       check(`［ゆらす］で shake の音が 1 回・押せない間は aria-disabled="true"（${dis}）。音の名前は sfx.js の表にある`, p2.filter((x) => x.n === 'shake').length === 1 && p2.filter((x) => x.n === 'shake').every((x) => x.known) && dis === 'true', p2);
-      await page.tap('#shakeBtn', { force: true });   // aria-disabled の間は Playwright が待ってしまうので、待たずに押す
-      check('ゆらす の すぐの 2 回目は効かない（shake の音は 1 回のまま）', (await cnt(page, 'shake')) === 1, await plays(page));
       check('実時間：ゆらすと雪の速さが変わる（舞い上がる）', await until(page, (s0) => { const v = window.__snow.state().snow.vel; for (let i = 0; i < s0.length; i++) if (Math.abs(v[i] - s0[i]) > 0.3) return true; return false; }, snow0, 8000), null);
       check('実時間：約 1 秒たつと ゆらす がまた押せる（aria-disabled が外れる）', await until(page, () => !document.getElementById('shakeBtn').hasAttribute('aria-disabled'), null, 8000), null);
+      // ロックの確かめは 1 回の作業のうちに続けて 2 回押す（実時間の遅れに左右されない）。押せるようになってから
+      const q0 = await cnt(page, 'shake');
+      await page.evaluate(() => { const b = document.getElementById('shakeBtn'); for (let i = 0; i < 2; i++) { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true })); b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 9, pointerType: 'touch', isPrimary: true })); } window.__snow.advance(0.1); });
+      const q1 = await cnt(page, 'shake');
+      check(`ゆらす の すぐの 2 回目は効かない（続けて 2 回押して shake の音は 1 回だけ。${q0} → ${q1}）`, q1 === q0 + 1, await plays(page));
+      await until(page, () => !document.getElementById('shakeBtn').hasAttribute('aria-disabled'), null, 8000);
       // click：detail が 1 以上（指・マウス）は pointerdown で動かし済みなので二重に動かさない・0（キーボード・読み上げ）は効く
       const s0 = await cnt(page, 'shake');
       await page.evaluate(() => { document.getElementById('shakeBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); window.__snow.advance(0.1); });
@@ -228,31 +245,34 @@ export const tests = [
     flaky: { why: '実時間のループ（ソフトウェア描画）の進みを待つ', checks: /実時間/ },
   },
   {
-    id: 'GW4', tier: 'full', cdp: 'CDP のタッチ操作（タップ・ドラッグ・2 本指・pointercancel）', title: 'スノードーム タップで行き先：星をタップ → go（目当てが pick の点、または吸い付いた物）・flap の音／40px のドラッグ・2 本指・空・pointercancel では変わらない／キャンセルのあとも次のタップが効く',
+    id: 'GW4', tier: 'full', cdp: 'CDP のタッチ操作（タップ・ドラッグ・2 本指・pointercancel）', title: 'スノードーム タップで行き先：星をタップ → go（目当てが pick の点、または吸い付いた物）・swim の音／40px のドラッグ・2 本指・空・pointercancel では変わらない／キャンセルのあとも次のタップが効く',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW4', { opts: { initScript: SFX_SPY } });
       await hookPick(page);
       const t = await touch(ctx, page);
       // 1) 星のタップ
       const pt = await farTapPoint(page);
-      check(`星の上に、ひよこから遠い（${pt && pt.d.toFixed(2)}u）タップの点がある`, !!pt && pt.d > 1.0, pt);
-      const f0 = await cnt(page, 'flap');
+      check(`星の上に、ペンギンから遠い（${pt && pt.d.toFixed(2)}u）タップの点がある`, !!pt && pt.d > 1.0, pt);
+      const f0 = await cnt(page, 'swim');
       await t.tap(pt.cx, pt.cy);
       check('実時間：星をタップすると mode が go になる', await until(page, () => window.__snow.state().mode === 'go', null, 5000), await st(page));
       const gm = await goalMatches(page);
       check(`目当てがタップの点から 0.1 以内、または吸い付いた物（goal.k ≥ 0 で r + TAP_SNAP の中）`, gm.ok, { gm, pk: await page.evaluate(() => window.__pk) });
-      check('flap の音が鳴る', (await cnt(page, 'flap')) === f0 + 1, await plays(page));
+      check('swim の音が鳴る', (await cnt(page, 'swim')) === f0 + 1, await plays(page));
       // 2) 変わらない操作（wander の状態から）
       await toWander(page);
-      const base = await st(page), tapsBase = (await inputOf(page)).taps, fl = await cnt(page, 'flap');
-      // 目当ては wander の間に自然に替わる（着いて次の寄り道）ので比べない。go にならない・flap の音なしだけ見る
+      const base = await st(page), tapsBase = (await inputOf(page)).taps, fl = await cnt(page, 'swim');
+      // 目当ては wander の間に自然に替わる（着いて次の寄り道）ので比べない。go にならない・swim の音なしだけ見る
       const quiet = async (what) => {
         await sleep(500);
         const s = await st(page);
-        return s.mode !== 'go' && (await cnt(page, 'flap')) === fl;
+        return s.mode !== 'go' && (await cnt(page, 'swim')) === fl;
       };
-      await t.swipe(pt.cx, pt.cy, 40, 0, 6, 16);
-      check('40px のドラッグでは行き先が変わらない（タップに数えない・go にならない・flap の音なし）', (await inputOf(page)).taps === tapsBase && (await quiet()), { s: await st(page), base });
+      // 負荷で CDP が遅れても TAP_MS（600 ms）で「時間切れ」にならないよう、ドラッグの間だけページの時計（performance.now）を止める。TAP_SLOP の確かめにする
+      await page.evaluate(() => { window.__pn = performance.now.bind(performance); const t0 = window.__pn(); performance.now = () => t0; });
+      await t.swipe(pt.cx, pt.cy, -40, 0, 4, 0);
+      await page.evaluate(() => { performance.now = window.__pn; });
+      check('40px のドラッグでは行き先が変わらない（タップに数えない・go にならない・swim の音なし）', (await inputOf(page)).taps === tapsBase && (await quiet()), { s: await st(page), base });
       await t.send('touchStart', [{ x: pt.cx, y: pt.cy, id: 1 }, { x: pt.cx + 60, y: pt.cy, id: 2 }]);
       await t.send('touchEnd', []);
       check('2 本指では行き先が変わらない', (await inputOf(page)).taps === tapsBase && (await quiet()), { s: await st(page), base });
@@ -260,7 +280,7 @@ export const tests = [
       check('空（pick が null の所）がある', !!sky, null);
       if (sky) {
         await t.tap(sky.cx, sky.cy);
-        check('空をタップしても行き先が変わらない（go にならない・flap の音なし）', await quiet(), { s: await st(page), base });
+        check('空をタップしても行き先が変わらない（go にならない・swim の音なし）', await quiet(), { s: await st(page), base });
       }
       await t.send('touchStart', [{ x: pt.cx, y: pt.cy, id: 1 }]);
       await t.send('touchCancel', []).catch(() => t.send('touchEnd', []));
@@ -281,10 +301,10 @@ export const tests = [
       await page.evaluate(() => { document.body.focus(); });
       await toWander(page);
       // 矢印・スペース・WASD は何もしない
-      const a = await st(page), fl = await cnt(page, 'flap'), sh = await cnt(page, 'shake');
+      const a = await st(page), fl = await cnt(page, 'swim'), sh = await cnt(page, 'shake');
       for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'w', 'a', 's', 'd']) await page.keyboard.press(k);
       const b = await st(page);
-      check('矢印・スペース・WASD では 何も変わらない（mode・goal・shakeT・flap/shake の音）', b.mode === a.mode && b.goal.k === a.goal.k && Math.abs(b.goal.x - a.goal.x) < 1e-9 && Math.abs(b.goal.z - a.goal.z) < 1e-9 && b.shakeT === 0 && (await cnt(page, 'flap')) === fl && (await cnt(page, 'shake')) === sh, { a, b });
+      check('矢印・スペース・WASD では 何も変わらない（mode・goal・shakeT・swim/shake の音）', b.mode === a.mode && b.goal.k === a.goal.k && Math.abs(b.goal.x - a.goal.x) < 1e-9 && Math.abs(b.goal.z - a.goal.z) < 1e-9 && b.shakeT === 0 && (await cnt(page, 'swim')) === fl && (await cnt(page, 'shake')) === sh, { a, b });
       // Enter
       for (let i = 0; i < 2; i++) {
         const before = await st(page);
@@ -292,7 +312,7 @@ export const tests = [
         await page.evaluate(() => window.__snow.advance(0.1));
         const after = await st(page);
         const changed = after.goal.k !== before.goal.k || Math.hypot(after.goal.x - before.goal.x, after.goal.y - before.goal.y, after.goal.z - before.goal.z) > 1e-6;
-        check(`Enter で つぎの ばしょへ（${i + 1} 回目：目当て k ${before.goal.k} → ${after.goal.k}・mode ${after.mode}）`, changed && after.mode === 'wander', { before, after });
+        check(`Enter で つぎの ばしょへ（${i + 1} 回目：目当て k ${before.goal.k} → ${after.goal.k}・mode ${after.mode}。近い所なら すぐ circle）`, changed && (after.mode === 'wander' || after.mode === 'circle'), { before, after });
       }
       // X
       await page.keyboard.press('x');
@@ -319,32 +339,28 @@ export const tests = [
     },
   },
   {
-    id: 'GW6', tier: 'full', title: 'スノードーム 構図：iPhone 15・15 Pro Max の縦横で 5・7.3・20・41 秒たったとき、星がまるごと見える（__snow.project()：ひよこ・星の中心が画面の中・縦長はひよこの y が 0.0〜0.6・星そのもの〔半径 2.0 に換算〕の左右の端が横幅の 80〜97%・横長は星の下の端〔半径 2.0 に換算〕が y > −1.0）・上の行に夜空の色がある',
+    id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で 5・7.3・20・41 秒たったとき（__snow.project() の chick・horizon）、縦は地平線の y が −0.05〜0.35・ペンギンの y が 0.0〜0.6、横は地平線の y が −0.45〜0.15・ペンギンの y が −0.2〜0.55、どれもペンギンの x が −0.95〜0.95・上の行が空の色（地面の雪の白ではない）・下の行の真ん中の半分が地面か物（pick が当たる）',
     async run({ browser, check }) {
+      // 範囲は約束 §3.10.5 の計算（縦：地平線 0.06〜0.20・ペンギン 0.22〜0.37／横：地平線 −0.25〜−0.01・ペンギン 0.04〜0.30）に余りを足した物（約束 §8.2 GW6・決定 #36）
+      const RANGE = { port: { hor: [-0.05, 0.35], pen: [0.0, 0.6] }, land: { hor: [-0.45, 0.15], pen: [-0.2, 0.55] } };
       for (const v of [...PORTRAITS(), ...LANDSCAPES()]) {
         const portrait = v.h > v.w;
+        const R = portrait ? RANGE.port : RANGE.land;
         const { ctx, page } = await openG(browser, 'GW6', { v });
         let tNow = 0;
         for (const T of [5, 7.3, 20, 41]) {
-        await page.evaluate((d) => window.__snow.advance(d), T - tNow); tNow = T;
-        const lb = `${v.label}（${T} 秒）`;
-        const pj = await page.evaluate(() => window.__snow.project());
-        check(`${lb}：__snow.project() が返る`, !!pj && ['chick', 'center', 'left', 'right', 'bottom'].every((k) => pj[k] && Number.isFinite(pj[k].x) && Number.isFinite(pj[k].y)), pj);
-        if (!pj) break;
-        const inScr = (p) => Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1;
-        check(`${lb}：ひよこ（${pj.chick.x.toFixed(2)}, ${pj.chick.y.toFixed(2)}）・星の中心（${pj.center.x.toFixed(2)}, ${pj.center.y.toFixed(2)}）が画面の中`, inScr(pj.chick) && inScr(pj.center), pj);
-        if (portrait) {
-          // project().left/right は半径 2.6 の点。星そのもの（半径 2.0）の幅へ直す（約束 §8 GW6）
-          const span = (pj.right.x - pj.left.x) / 2 * 2.0 / 2.6;
-          check(`${lb}：ひよこの y が 0.0〜0.6（${pj.chick.y.toFixed(2)}）`, pj.chick.y >= 0.0 && pj.chick.y <= 0.6, pj);
-          check(`${lb}：星そのもの（半径 2.0 に換算）の左右の端の間が横幅の 80〜97%（${(span * 100).toFixed(0)}%）`, span >= 0.8 && span <= 0.97, pj);
-        } else {
-          // project().bottom は半径 2.6 の点（約束 §8 GW6 の換算）。星そのもの（半径 2.0）の下端へ直す
-          const b2 = pj.center.y + (pj.bottom.y - pj.center.y) * 2.0 / 2.6;
-          check(`${lb}：星の下の端（半径 2.0 に換算 ${b2.toFixed(2)}）が画面の下（−1.0）より上＝星がまるごと入る`, b2 > -1.0, pj);
-        }
-        const sky = await skyTop(page);
-        check(`${lb}：画面のいちばん上の行に夜空の色がある（${sky.hit}/${sky.n} 点。読んだ色 ${JSON.stringify(sky.seen)}）`, !sky.err && sky.hit >= 1, sky);
+          await page.evaluate((d) => window.__snow.advance(d), T - tNow); tNow = T;
+          const lb = `${v.label}（${T} 秒）`;
+          const pj = await page.evaluate(() => window.__snow.project());
+          check(`${lb}：__snow.project() が { chick, horizon } を返す`, !!pj && ['chick', 'horizon'].every((k) => pj[k] && Number.isFinite(pj[k].x) && Number.isFinite(pj[k].y)), pj);
+          if (!pj || !pj.chick || !pj.horizon) break;
+          const H = pj.horizon, C = pj.chick;
+          check(`${lb}：地平線の y が ${R.hor[0]}〜${R.hor[1]}（${H.y.toFixed(3)}）`, H.y >= R.hor[0] && H.y <= R.hor[1], pj);
+          check(`${lb}：ペンギンの y が ${R.pen[0]}〜${R.pen[1]}（${C.y.toFixed(3)}）`, C.y >= R.pen[0] && C.y <= R.pen[1], pj);
+          check(`${lb}：ペンギンの x が −0.95〜0.95（${C.x.toFixed(3)}）`, C.x >= -0.95 && C.x <= 0.95, pj);
+          const rows = await edgeRows(page);
+          check(`${lb}：画面のいちばん上の行が空の色（${rows.top ? rows.top.sky : '?'}/${rows.top ? rows.top.n : '?'} 点。読んだ色 ${JSON.stringify(rows.top && rows.top.seen)}）`, !rows.err && rows.top.sky >= rows.top.n * 0.9, rows);
+          check(`${lb}：画面のいちばん下の行の真ん中の半分が地面か物（pick が当たる ${rows.bot ? rows.bot.ground : '?'}/${rows.bot ? rows.bot.n : '?'} 点。外れ ${JSON.stringify(rows.bot && rows.bot.miss)}）`, !rows.err && rows.bot.ground === rows.bot.n, rows);
         }
         await ctx.close();
       }
@@ -377,9 +393,9 @@ export const tests = [
           if (!a) return null;
           return { text: a.textContent.replace(/\s+/g, ' ').trim(), best: !!a.querySelector('.best'), tag: (a.querySelector('.tag') || {}).textContent || '', aria: a.getAttribute('aria-label') || '', art: !!a.querySelector('canvas') };
         });
-        check(`メニューにスノードームのカードがある（${card && card.text}）`, !!card && /スノードーム/.test(card.text) && /ちいさな ほし/.test(card.text) && card.art, card);
+        check(`メニューにスノードームのカードがある（${card && card.text}）`, !!card && /スノードーム/.test(card.text) && /ペンギン/.test(card.text) && card.art, card);
         check('カードに Best の行（.best・「ベスト」「まだ記録なし」）が無い', !!card && !card.best && !/ベスト|Best|記録/.test(card.text + card.aria), card);
-        check('説明に「ちいさな ほし」「iPhone 15」・「しさくちゅう」の札（公開の最初の版）', !!card && /ちいさな ほし/.test(card.text) && /iPhone 15/.test(card.text) && card.tag === 'しさくちゅう', card);
+        check('説明に「ペンギン」「iPhone 15」・「しさくちゅう」の札（公開の最初の版）', !!card && /ペンギン/.test(card.text) && /iPhone 15/.test(card.text) && card.tag === 'しさくちゅう', card);
         await ctx.close();
       }
     },
@@ -483,23 +499,44 @@ export const tests = [
     },
   },
   {
-    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：描く回数 16 以下・三角形 2 万以下・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 2000・movers 8・chunks 1・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 800・ゆらしても wobT と cam.shakeT が 0',
+    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：6 つの村の上（goto で ±x・±y・±z）と 2 つの林の上（(1,1,1)・(−1,−1,−1)）で advance(1) のあと、描く回数 16 以下・三角形 2 万以下・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 2000・movers 18・chunks 12・chunksVisible 6 以下・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 800・ゆらしても wobT と cam.shakeT が 0。デバッグの cam・scale は範囲に切る',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW11');
       const pick = async () => page.evaluate(() => { window.__snow.advance(0.2); return window.__snow.stats(); });
-      const a = await pick();
       const lim = (s) => s && s.calls > 0 && s.calls <= 16 && s.triangles > 0 && s.triangles <= 20000 && s.transparent <= 1 && s.lights <= 2 && s.pointLights === 0 && s.shadow === false && s.snow <= 3000;
+      const a = await pick();
       check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦2 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 2000）`, lim(a) && a.snow === 2000, a);
-      check(`動く小物 movers ${a.movers}（人 8）・区画 chunks ${a.chunks}（1）`, a.movers === 8 && a.chunks === 1, a);
+      check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦6）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 6, a);
       check(`ピクセル比は端末のまま（dpr ${a.dpr}。この画面は 2）`, a.dpr === 2, a);
+      // 6 つの村・2 つの林の上
+      const spots = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [1, 1, 1], [-1, -1, -1]];
+      const worst = { calls: 0, triangles: 0, vis: 0 }; let allOk = true; const bad = [];
+      for (const [x, y, z] of spots) {
+        const s = await page.evaluate(([x, y, z]) => { const ok = window.__snow.logic.placeChick(window.__snow.state(), x, y, z); window.__snow.advance(1); return { ok, st: window.__snow.stats() }; }, [x, y, z]);
+        const good = s.ok && lim(s.st) && s.st.movers === 18 && s.st.chunks === 12 && s.st.chunksVisible <= 6;
+        if (!good) { allOk = false; bad.push({ at: [x, y, z], s }); }
+        worst.calls = Math.max(worst.calls, s.st.calls); worst.triangles = Math.max(worst.triangles, s.st.triangles); worst.vis = Math.max(worst.vis, s.st.chunksVisible);
+      }
+      check(`8 か所（6 つの村・2 つの林）の上：最大で 描く ${worst.calls} 回・三角形 ${worst.triangles}・見える区画 ${worst.vis}（上限を超えない）`, allOk, bad);
       await page.tap('#shakeBtn');
       const b = await pick();
       const pt = await farTapPoint(page);
       if (pt) await page.touchscreen.tap(pt.cx, pt.cy);
       await sleep(300);
       const c = await pick();
-      check(`ゆらす・タップのあとも超えない（描く ${b.calls}/${c.calls}・三角形 ${b.triangles}/${c.triangles}）`, lim(b) && lim(c) && c.movers === 8 && c.chunks === 1, { b, c });
+      check(`ゆらす・タップのあとも超えない（描く ${b.calls}/${c.calls}・三角形 ${b.triangles}/${c.triangles}）`, lim(b) && lim(c) && c.movers === 18 && c.chunks === 12, { b, c });
       await ctx.close();
+      // デバッグの命令 cam・scale は範囲に切る（?debug=1）
+      {
+        const d = await newPage(browser, SMOKE_V(), 'GW11 debug', {});
+        await seed(d.page, { 'snowglobe.help': '1' });
+        await d.page.goto(SG + '?debug=1');
+        await readyG(d.page);
+        const r = await d.page.evaluate(async () => { const D = window.YubiDebug; const u = async (n, a) => { const v = await D.run(n, a); return v && v.ok ? v.result : { error: v && v.error }; }; return { lo: await u('cam', { back: 0, up: 0, pitch: 0 }), hi: await u('cam', { back: 99, up: 99, pitch: 99 }), sc: await u('scale', { k: 99 }), sc0: await u('scale', { k: 0.1 }) }; });
+        check(`デバッグの cam は back 1.2〜5・up 0.5〜3・pitch 10〜70 度に切る（${JSON.stringify(r.lo)}／${JSON.stringify(r.hi)}）`, r.lo && r.hi && r.lo.back === 1.2 && r.lo.up === 0.5 && Math.abs(r.lo.pitch - 10) < 0.01 && r.hi.back === 5 && r.hi.up === 3 && Math.abs(r.hi.pitch - 70) < 0.01, r);
+        check(`デバッグの scale は 0.8〜2.0 に切る（${JSON.stringify(r.sc0)}／${JSON.stringify(r.sc)}）`, r.sc && r.sc0 && r.sc.k === 2 && r.sc0.k === 0.8, r);
+        await d.ctx.close();
+      }
       // 動きを減らす
       const k = await openG(browser, 'GW11 calm', { opts: { reducedMotion: 'reduce' } });
       const s0 = await st(k.page), cs = await k.page.evaluate(() => { window.__snow.advance(0.2); return window.__snow.stats(); });
@@ -512,12 +549,8 @@ export const tests = [
       // 動きを減らさない（比べ）：ゆらすと wobT・cam.shakeT が立つ
       const n = await openG(browser, 'GW11 normal');
       // 実時間の流れ（約 0.46 秒）で cam.shakeT（0.4 秒）が切れないよう、ゆらす → advance → 読むを 1 回の evaluate で行う
-      const s2 = await n.page.evaluate(() => {
-        document.getElementById('shakeBtn').click();
-        window.__snow.advance(0.1);
-        const s = window.__snow.state();
-        return { calm: s.calm, wobT: s.wobT, camShakeT: s.cam.shakeT, shakeT: s.shakeT };
-      });
+      await n.page.evaluate(() => { document.getElementById('shakeBtn').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 })); });
+      const s2 = await n.page.evaluate(() => { window.__snow.advance(0.1); const s = window.__snow.state(); return { calm: s.calm, wobT: s.wobT, camShakeT: s.cam.shakeT, shakeT: s.shakeT }; });
       check(`通常はゆらすと wobT・cam.shakeT が立つ（${s2.wobT.toFixed(2)}・${s2.camShakeT.toFixed(2)}）`, s2.calm === false && s2.wobT > 0 && s2.camShakeT > 0, s2);
       await n.ctx.close();
     },

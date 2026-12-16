@@ -1,4 +1,4 @@
-/* ひよこの スノードーム：つなぎ（main.js）
+/* ペンギンの スノードーム：つなぎ（main.js）
  * 約束：docs/snowglobe-contract.md 第 2 版（§4.5〜§4.7・§6.2・§6.3）
  * 使う部品：SnowLogic（中身・logic.js）・SnowRender（3D の絵・render.js〔module〕。`snowrender` の知らせで使えるようになる）・SnowInput（指・input.js）・YubiSfx（音）・YubiDebug（?debug=1）。
  * - 保存は snowglobe.help（"1" だけ有効）の 1 つだけ。壊れていても・書けなくても落ちない。ゲームの中身は保存しない。
@@ -77,7 +77,7 @@
     for (let i = 0; i < list.length; i++) {
       const e = list[i], n = evName(e);
       switch (n) {
-        case "go": sfx.play("flap"); break;
+        case "go": sfx.play("swim"); break;
         case "light": sfx.play("light", e.k | 0); break;
         case "kane": sfx.play("kane"); break;
         case "suzu": sfx.play("suzu"); break;
@@ -295,14 +295,20 @@
         const ok = L.placeChick(state, Number(a && a.x), Number(a && a.y), Number(a && a.z));
         const c = state.chick;
         return { ok: !!ok, x: c.x, y: c.y, z: c.z };
-      }, { desc: "ひよこを その向きの上空へ置く", args: "{ x, y, z }" });
+      }, { desc: "ペンギンを その向きの上空へ置く", args: "{ x, y, z }" });
       D.command("tap", (a) => { setTap(Number(a && a.x) || 0, Number(a && a.y) || 0, Number(a && a.z) || 0); return { ok: true }; }, { desc: "星の その向きの点をタップしたことにする（次のコマで行く）", args: "{ x, y, z }" });
       D.command("cam", (a) => {
-        const d = Number(a && a.d), b = Number(a && a.beta);
-        if (isFinite(d)) state.cam.d = Math.min(14, Math.max(4.5, d));
-        if (isFinite(b)) state.cam.beta = Math.min(80, Math.max(0, b)) * Math.PI / 180;
-        return { d: state.cam.d, beta: state.cam.beta };
-      }, { desc: "カメラの距離・角度（度）を変える（測るためだけ）", args: "{ d, beta }" });
+        const bk = Number(a && a.back), up = Number(a && a.up), pt = Number(a && a.pitch), cm = state.cam;
+        if (isFinite(bk)) cm.back = Math.min(5, Math.max(1.2, bk));
+        if (isFinite(up)) cm.up = Math.min(3, Math.max(0.5, up));
+        if (isFinite(pt)) cm.pitch = Math.min(70, Math.max(10, pt)) * Math.PI / 180;
+        return { back: cm.back, up: cm.up, pitch: Math.round(cm.pitch * 180 / Math.PI * 100) / 100 };
+      }, { desc: "カメラの後ろ・上・見下ろす角（度）を変える（測るためだけ）", args: "{ back, up, pitch }" });
+      D.command("scale", (a) => {
+        if (!renderer || typeof renderer.setScale !== "function") throw new Error("setScale が render にない");
+        const k = Math.min(2, Math.max(0.8, Number(a && a.k) || 1));
+        renderer.setScale(k); return { k };
+      }, { desc: "ペンギンの見た目の倍率（測るためだけ。0.8〜2.0）", args: "{ k }" });
       D.command("lightall", () => { const h = (L.CONST && L.CONST.LIGHT_HOLD) || 30; state.lights.forEach((l) => { l.t = h; }); return { n: state.lights.length }; }, { desc: "灯りを全部つける", args: "なし" });
       D.command("shake", () => { shakePending = true; return { ok: true }; }, { desc: "ゆらす", args: "なし" });
       D.command("seed", (a) => { seed = (Number(a && a.n) | 0) || 1; state = newState(); return { seed }; }, { desc: "種を変えて最初から", args: "{ n }" });
@@ -310,23 +316,22 @@
     }, null);
   }
 
-  // 構図の確かめ用：ひよこ・星の中心・星の左右と下の端の画面の位置（NDC）。render.project がまだ無ければ null
+  // 構図の確かめ用：ペンギン（体の真ん中）と、カメラの真正面の地平線の点の画面の位置（NDC）。render.project がまだ無ければ null
   function projectAll() {
     if (!state || !renderer || typeof renderer.project !== "function" || typeof L.camera !== "function") return null;
-    const cam = L.camera(state), k = 2.6;
-    let fx = cam.tx - cam.x, fy = cam.ty - cam.y, fz = cam.tz - cam.z;
-    const fl = Math.sqrt(fx * fx + fy * fy + fz * fz) || 1; fx /= fl; fy /= fl; fz /= fl;
-    let rx = fy * cam.uz - fz * cam.uy, ry = fz * cam.ux - fx * cam.uz, rz = fx * cam.uy - fy * cam.ux;   // 右 = 前 × 上
-    const rl = Math.sqrt(rx * rx + ry * ry + rz * rz) || 1; rx /= rl; ry /= rl; rz /= rl;
-    const ux = ry * fz - rz * fy, uy = rz * fx - rx * fz, uz = rx * fy - ry * fx;                          // 真上 = 右 × 前
-    const c = state.chick, h = 0.16 * ((L.CONST && L.CONST.CHICK_SCALE) || 1.6);
+    const cam = L.camera(state), C = L.CONST || {}, R = C.R_P || 6;
+    const c = state.chick, h = 0.5 * (C.CHICK_H || 0.22) * (C.CHICK_SCALE || 1.3);
+    const pl = Math.sqrt(cam.x * cam.x + cam.y * cam.y + cam.z * cam.z) || 1;
+    const ux = cam.x / pl, uy = cam.y / pl, uz = cam.z / pl;
+    let dx = cam.tx - cam.x, dy = cam.ty - cam.y, dz = cam.tz - cam.z;
+    const dd = dx * ux + dy * uy + dz * uz;
+    dx -= dd * ux; dy -= dd * uy; dz -= dd * uz;
+    const fl = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1; dx /= fl; dy /= fl; dz /= fl;
+    const th = Math.acos(Math.min(1, R / pl)), ct = Math.cos(th), st = Math.sin(th);
     const P = (x, y, z) => { const q = renderer.project(x, y, z); return { x: q.x, y: q.y }; };
     return {
       chick: P(c.x + c.ux * h, c.y + c.uy * h, c.z + c.uz * h),
-      center: P(0, 0, 0),
-      left: P(-k * rx, -k * ry, -k * rz),
-      right: P(k * rx, k * ry, k * rz),
-      bottom: P(-k * ux, -k * uy, -k * uz)
+      horizon: P(R * (ct * ux + st * dx), R * (ct * uy + st * dy), R * (ct * uz + st * dz))
     };
   }
 

@@ -1,49 +1,60 @@
 /*
- * ひよこの スノードーム「ちいさな ほし」：描画（B）。ES module。
- * 約束 docs/snowglobe-contract.md 第 2 版 §4.3・§5.1・§6.2。
+ * ペンギンの スノードーム「おおきな ほし」：描画（B）。ES module。
+ * 約束 docs/snowglobe-contract.md 第 3 版 §4.3・§5.1・§6.2。
  *
  *   SnowRender.ok / SnowRender.ready / SnowRender.reason   // 読み込み時の判定（WebGL2・three.js・models.js）
  *   const r = SnowRender.create(canvas, { calm });         // 作れないときは throw（main が案内を出す）
  *   r.resize(cssW, cssH)                                   // ピクセル比は端末のまま（第 1 段階）
  *   r.frame(state, events, dt)                             // 毎コマ
- *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 星の表面の点（logic の座標）。空・ガラスは null
+ *   r.pick(clientX, clientY) → { x, y, z } | null          // 画面の点 → 星の表面の点（logic の座標）。空・山・ガラスは null
  *   r.project(x, y, z) → { x, y }                          // logic の座標 → NDC（ゆれ込み。作り置きを返す）
  *   r.stats() → { calls, triangles, points, transparent, lights, pointLights, shadow, dpr, drawMs,
- *                 snow, geometries, textures, chunks, glows, movers }
+ *                 snow, geometries, textures, chunks, chunksVisible, glows, movers }
+ *   r.setScale(k)                                          // ペンギンの見た目の倍率（0.8〜2.0。測るためだけ。影も合わせる）
  *   r.setDpr(n) / r.dispose()
  *
  * 読み込みが終わると document に `snowrender` の知らせ（detail = { ok, reason }）を出す。
  * WebGL2 が作れない・three.js や models.js が読めないときも例外を外へ投げず、ok: false で知らせる。
  *
  * 軽量化は第 1 段階だけ（§5.1）：
- *  ① 視錐台カリング（既定）・far = 35・面の少ない形・雪の上限は logic
- *  ② 動かない景色は 1 つに結合・灯りは InstancedMesh 1 つ・動く小物（人・ぼうし・鐘）も 1 つ・
- *     影と光の輪と目印も 1 つ・雪は Points 1 回・材質は 6 つ（Lambert・地面の Lambert・Basic・Points 2・ガラス）
+ *  ① 動かない景色は 12 区画（カメラから見て地平線の向こうの区画は描かない＋視錐台カリング）・面の少ない形・雪の上限は logic
+ *  ② 灯りは InstancedMesh 1 つ・動く小物（人・ぼうし・鐘・ひれ）も 1 つ・影と光の輪と目印も 1 つ・雪は Points 1 回・
+ *     材質は 7 つ（Lambert・地面の Lambert・Basic・Points 2・ガラス・空の球）
  *  ③ 影なし（丸い影の絵）・光 2 個（半球＋月）・半透明はガラス 1 枚・後処理なし・antialias なし・霧なし・Lambert
  * 毎コマ new しない（作り置きの Vector3・Matrix4・Color・配列だけを書きかえる）。
- * 描く回数：景色 1・灯り 1・木の星 1・動く小物 1・ひよこ 3・影と輪 1・雪 1・夜空 1・ガラス 1 ＝ 11。
+ * 描く回数：空 1・景色 3〜6・灯り 1・木の星 1・動く小物 1・ペンギン 1・影と輪 1・雪 1・夜空 1・ガラス 1 ＝ 12〜15。
  */
 
-const R_GLASS = 4.0;       // ガラスの球の半径
-const NEAR = 0.1;
-const FAR = 35;            // 夜空の星（中心から 20〜24）がカメラ（8.5）の反対側で 32.5 まで離れる
-const SKY = 0x0b1533;      // 夜空の色（ずっと夜）
+const DEG = Math.PI / 180;
+const NEAR = 0.05;
+const FAR = 45;            // 空の球（半径 32）のいちばん遠い所＝32＋カメラの中心からの距離（最大 約 8.8）
+const HFOV_PORT = 40 * DEG; // 縦長：横の視野角
+const VFOV_LAND = 48 * DEG; // 横長：縦の視野角
+const PORT_SHIFT = 0.20;   // 縦長：絵を NDC で上へ（投影行列のレンズのずらし。見る向きは logic のまま）
+const LAND_SHIFT = 0;      // 横長：同じ（約束 §3.10.5・決定 #35。−0.2〜0.3 で写真を見て決める）
+const BANK = 0.6;          // 曲がるとき体を外へ傾ける（tiltT × これ）
 const LIGHT_RISE = 0.3;    // 灯りが明るくなるまでの秒
 const OFF_K = 0.15;        // 消えている灯りの明るさ（真っ暗にしない）
 const HAT_T = 0.6;         // 雪だるまの ぼうし
 const BELL_T = 1.5;        // 教会の鐘のゆれ
 const MARK_FADE = 2.0;     // タップの目印が着いてから うすくなる秒
-const SNOW_SIZE = 0.038;   // 雪の粒の大きさ（u。PM 決定 0.07 → 0.05 → 0.038：ゆらしても星・人・灯りが隠れない）
-const SNOW_MAX_PX = 5;     // 雪の粒のいちばん大きい見た目（CSS の px。カメラのすぐ前の粒が大きくなりすぎない）
+const GLIDE_POSE_T = 0.3;  // 滑空の ひれの形へ近づける秒
+const SNOW_SIZE = 0.03;    // 雪の粒の大きさ（u）
+const SNOW_MAX_PX = 5;     // 雪の粒のいちばん大きい見た目（CSS の px × ピクセル比）
+const SNOW_FADE0 = 4.5, SNOW_FADE1 = 5.5; // カメラからの距離：4.5 で そのまま → 5.5 で 0（雪の球のふちで ぱっと消えない）
 const STAR_PX = 2.2;       // 夜空の星の点の大きさ（CSS の px。× ピクセル比）
-const PORT_FILL = 0.88;    // 縦長：星（半径 R_P）の幅を画面の横幅の約 88% に（PM 決定。星の左右は切れない）
-const PORT_SHIFT = 0.12;   // 縦長：絵を NDC で 0.12 上へずらす（上の空きを減らす。レンズのずらし＝見る向きは logic のまま）
-const LAND_FILL = 0.57;    // 横長：星（半径 R_P）の直径を画面の高さの約 57% に（PM 決定。下限 58° をやめた）
-const BOTTOM_FIT = 0.91;   // ただし 星の中心 − R_P×(カメラの上)（星そのものの下の端）が画面の下の端より内に入る広さは保つ（GW6。ゆらゆら・カメラの遅れの余り込み）
+const SKY_R = 32;          // 空の球の半径（中心は原点）
+const CHUNK_PAD = 38 * DEG; // 区画の半径の余り
+const STAR_CUT = 8 * DEG;  // 地平線からこの高さより下の夜空の星は描かない（雪山・オーロラの下）
+const MOUNT_MAX = 7 * DEG; // 雪山のいちばん高い所（地平線から）
+const AURORA_LO = 10 * DEG, AURORA_HI = 30 * DEG; // オーロラの帯（地平線から）
+const MOON_H = 22 * DEG, MOON_AZ = 12 * DEG;       // 月：地平線から 22°・見る向きから左へ 12°
+const MOON_I = 1.9;        // 月の光
+const SKY_HORIZON = 0x1a2a5a; // 夜空：地平線の近く（clear の色も これ）
 // 地面の色（sRGB。星の表面はフラグメントで道・広場・池を塗る）
 const GROUND_SNOW = 0xeef4fc, GROUND_STREET = 0x8f9ab2, GROUND_PLAZA = 0xb39a80, GROUND_POND = 0xa6d6ef;
 const CAP_SEG = 14;        // 光の輪・動かない丸い影の円の分け数
-const SH_SEG = 16;         // ひよこの影
+const SH_SEG = 16;         // ペンギンの影
 const MK_SEG = 20;         // タップの目印
 
 let THREE = null;
@@ -75,7 +86,7 @@ function probeWebGL2() {
 function pickModels(ns) {
   const cand = [ns && ns.SnowModels, ns && ns.default, ns, window.SnowModels];
   for (const c of cand) {
-    if (c && typeof c.chick === 'function' && typeof c.planet === 'function') return c;
+    if (c && typeof c.penguin === 'function' && typeof c.planet === 'function') return c;
   }
   return null;
 }
@@ -135,6 +146,16 @@ class Bucket {
 
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 
+// 12 区画の中心の向き（正二十面体の頂点＝正十二面体の面の向き）
+function chunkDirs() {
+  const p = (1 + Math.sqrt(5)) / 2;
+  const raw = [];
+  for (const a of [-1, 1]) for (const b of [-1, 1]) {
+    raw.push([0, a, b * p], [a, b * p, 0], [b * p, 0, a]);
+  }
+  return raw.map((v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; });
+}
+
 /* ---------------- 本体 ---------------- */
 
 function createRenderer(canvas, opts) {
@@ -146,12 +167,14 @@ function createRenderer(canvas, opts) {
   const CONST = L.CONST || {};
   const WORLD = L.WORLD;
   const SCENE = L.SCENE;
-  const R_P = num(WORLD.R_P, num(CONST.R_P, 2));
-  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.6);
+  const R_P = num(WORLD.R_P, num(CONST.R_P, 6));
+  const R_GLASS = num(CONST.R_GLASS, 10);
+  const CHICK_SCALE = num(CONST.CHICK_SCALE, 1.3);
+  const HOP_T = num(CONST.HOP_T, 0.6);
   const LIGHT_FADE = num(CONST.LIGHT_FADE, 1.5);
   const WOB_A = num(CONST.WOB_A, 0.05), WOB_HZ = num(CONST.WOB_HZ, 2.2), WOB_T = num(CONST.WOB_T, 0.9);
   const P_BOB = num(CONST.P_BOB, 0.012);
-  const N_PEOPLE = Math.max(0, (num(CONST.N_PEOPLE, Array.isArray(WORLD.people0) ? WORLD.people0.length : 8)) | 0);
+  const N_PEOPLE = Math.max(0, (num(CONST.N_PEOPLE, Array.isArray(WORLD.people0) ? WORLD.people0.length : 18)) | 0);
   const calm = !!opts.calm;
 
   // WebGL2 を自分で作る（作れないとき three.js は console.error を出すので、先に確かめて throw）
@@ -165,26 +188,25 @@ function createRenderer(canvas, opts) {
   renderer.setPixelRatio(window.devicePixelRatio || 1); // 第 1 段階：端末のまま（上限は第 2 段階）
   renderer.shadowMap.enabled = false;                    // ③ 影は使わない
   renderer.info.autoReset = true;
-  renderer.setClearColor(SKY, 1);
+  renderer.setClearColor(SKY_HORIZON, 1);                // scene.background は使わない（空の球が全部を塗る）
 
   const scene = new T.Scene();
-  scene.background = new T.Color(SKY);
 
-  const camera = new T.PerspectiveCamera(70, 1, NEAR, FAR);
-  camera.position.set(0, 0, 8.5);
+  const camera = new T.PerspectiveCamera(60, 1, NEAR, FAR);
+  camera.position.set(0, R_P + 2.2, 0);
 
   // ③ 光は 2 個（点光源なし）。半球の光の「上」と月の向きは、毎コマ カメラに合わせる
   const hemi = new T.HemisphereLight(0xd2d8f4, 0x50466a, 1.7);
-  const moon = new T.DirectionalLight(0xfff4e2, 1.7);
+  const moon = new T.DirectionalLight(0xfff4e2, MOON_I);
   moon.castShadow = false;
   moon.target.position.set(0, 0, 0);
   scene.add(hemi, moon, moon.target);
 
-  // スノードームぜんたい（ゆらす で星の中心まわりに回す）。夜空の星と光は scene に直接
+  // スノードームぜんたい（ゆらす で星の中心まわりに回す）。空の球・夜空の星・光は scene に直接（ゆれない）
   const world = new T.Group();
   scene.add(world);
 
-  // 材質（5 つ）
+  // 材質（7 つ）
   const matLambert = new T.MeshLambertMaterial({ vertexColors: true });
   // 星の地面と影・光の輪：Lambert ＋ フラグメントで道（3 本の大円）・広場・池をくっきり塗る（三角形は増やさない）
   const matGround = new T.MeshLambertMaterial({ vertexColors: true });
@@ -193,16 +215,17 @@ function createRenderer(canvas, opts) {
     uSt: { value: [0, 1, 2].map((i) => { const st = WORLD.streets && WORLD.streets[i]; const n = st && st.n; return n ? new T.Vector3(n[0], n[1], n[2]).normalize() : new T.Vector3(0, 0, 0); }) },
     uPl: { value: [0, 1, 2, 3, 4, 5].map((i) => { const q = WORLD.plazas && WORLD.plazas[i]; return q ? new T.Vector3(q[0], q[1], q[2]).normalize() : new T.Vector3(0, 0, 0); }) },
     uPond: { value: new T.Vector4(0, 0, 0, -1) },
-    uW: { value: num(CONST.STREET_W, 0.07) },
-    uPR: { value: num(CONST.PLAZA_RAD, 0.16) },
+    uW: { value: num(CONST.STREET_W_U, 0.16) / R_P },
+    uPR: { value: num(CONST.PLAZA_RAD_U, 0.55) / R_P },
     uSnowC: { value: lin(GROUND_SNOW) },
     uStreetC: { value: lin(GROUND_STREET) },
     uPlazaC: { value: lin(GROUND_PLAZA) },
     uPondC: { value: lin(GROUND_POND) },
   };
+  const pondRad = WORLD.pond ? num(WORLD.pond.rad, num(CONST.POND_RAD_U, 0.8) / R_P) : -1;
   if (WORLD.pond && Array.isArray(WORLD.pond.n)) {
     const pn = new T.Vector3(WORLD.pond.n[0], WORLD.pond.n[1], WORLD.pond.n[2]).normalize();
-    groundU.uPond.value.set(pn.x, pn.y, pn.z, num(WORLD.pond.rad, num(CONST.POND_RAD, 0.18)));
+    groundU.uPond.value.set(pn.x, pn.y, pn.z, pondRad);
   }
   matGround.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, groundU);
@@ -216,25 +239,53 @@ function createRenderer(canvas, opts) {
   const dotTex = makeDotTexture(T);
   const matSnow = new T.PointsMaterial({ size: SNOW_SIZE, map: dotTex, alphaTest: 0.5, transparent: false,
     sizeAttenuation: true, color: 0xffffff, depthWrite: true });
-  // すぐ前の粒が大きくなりすぎない（塗る画素も減る＝③）。上限は CSS の px × ピクセル比
-  const snowMaxPt = { value: SNOW_MAX_PX };
+  // すぐ前の粒が大きくなりすぎない（上限は CSS の px × ピクセル比）。カメラから遠い粒（雪の球のふち）は小さくして消す
+  const snowU = { uMaxPt: { value: SNOW_MAX_PX }, uCam: { value: new T.Vector3() } };
   matSnow.onBeforeCompile = (sh) => {
-    sh.uniforms.uMaxPt = snowMaxPt;
-    sh.vertexShader = 'uniform float uMaxPt;\n' + sh.vertexShader.replace('#include <logdepthbuf_vertex>',
-      'gl_PointSize = min(gl_PointSize, uMaxPt);\n#include <logdepthbuf_vertex>');
+    Object.assign(sh.uniforms, snowU);
+    sh.vertexShader = 'uniform float uMaxPt;\nuniform vec3 uCam;\n' + sh.vertexShader.replace('#include <logdepthbuf_vertex>',
+      `{ vec3 wq = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  gl_PointSize *= 1.0 - smoothstep(${SNOW_FADE0.toFixed(2)}, ${SNOW_FADE1.toFixed(2)}, distance(wq, uCam)); }
+gl_PointSize = min(gl_PointSize, uMaxPt);
+#include <logdepthbuf_vertex>`);
   };
-  matSnow.customProgramCacheKey = () => 'snowMaxPt';
+  matSnow.customProgramCacheKey = () => 'snowFade';
+  // 夜空の星：カメラから見て地平線から STAR_CUT より下の星は描かない（点を画面の外へ出す）
+  const horizonU = { uUp: { value: new T.Vector3(0, 1, 0) }, uDip: { value: 0.7 } };
   const matStar = new T.PointsMaterial({ size: STAR_PX, map: dotTex, alphaTest: 0.5, transparent: false,
     sizeAttenuation: false, color: 0xdfe6ff });
+  matStar.onBeforeCompile = (sh) => {
+    sh.uniforms.uUp = horizonU.uUp;
+    sh.uniforms.uDip = horizonU.uDip;
+    sh.vertexShader = 'uniform vec3 uUp;\nuniform float uDip;\n' + sh.vertexShader.replace('#include <logdepthbuf_vertex>',
+      `{ vec3 sd = normalize((modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition);
+  if (asin(clamp(dot(sd, uUp), -1.0, 1.0)) + uDip < ${STAR_CUT.toFixed(5)}) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }
+#include <logdepthbuf_vertex>`);
+  };
+  matStar.customProgramCacheKey = () => 'snowStarCut';
+  const skyU = {
+    uUp: horizonU.uUp,
+    uDip: horizonU.uDip,
+    uMoon: { value: new T.Vector3(0, 1, 0) },
+    uT: { value: 0 },
+  };
+  const matSky = new T.ShaderMaterial({
+    uniforms: skyU,
+    vertexShader: SKY_VS,
+    fragmentShader: SKY_FS,
+    side: T.BackSide,
+    depthWrite: false,
+    transparent: false,
+  });
   const matGlass = new T.ShaderMaterial({
     vertexShader: GLASS_VS,
     fragmentShader: GLASS_FS,
-    side: T.FrontSide,     // 外から見る
+    side: T.BackSide,      // 中から見る
     transparent: true,
     depthWrite: false,
   });
 
-  const disposables = [matLambert, matGround, matGlow, matSnow, matStar, matGlass, dotTex];
+  const disposables = [matLambert, matGround, matGlow, matSnow, matStar, matSky, matGlass, dotTex];
   const own = (g) => { disposables.push(g); return g; };
 
   /* ---- 作り置きの道具 ---- */
@@ -249,6 +300,7 @@ function createRenderer(canvas, opts) {
   const mtx3 = new T.Matrix4();
   const nMat = new T.Matrix3();
   const quat = new T.Quaternion();
+  const eul = new T.Euler();
 
   // 上＝n・前＝f（・左＝n×f）・足もと＝n·(R_P + lift)・大きさ s の行列を out に
   function basis(out, nx, ny, nz, fx, fy, fz, s, lift) {
@@ -265,16 +317,28 @@ function createRenderer(canvas, opts) {
     return out;
   }
 
-  /* ---- 星の表面（M.planet）：色を引けるように、向きと色を取っておく ---- */
+  /* ---- ① 12 区画 ---- */
+  const CH_DIR = chunkDirs();
+  function chunkOf(x, y, z) {
+    let bi = 0, bd = -Infinity;
+    for (let i = 0; i < 12; i++) {
+      const c = CH_DIR[i];
+      const d = c[0] * x + c[1] * y + c[2] * z;
+      if (d > bd) { bd = d; bi = i; }
+    }
+    return bi;
+  }
+  const chunkB = CH_DIR.map(() => new Bucket());
+
+  /* ---- 星の表面（M.planet）。色は地面の材質がフラグメントで塗る ---- */
   const planetGeo = M.planet({
     R: R_P,
     streets: (WORLD.streets || []).map((s) => s.n),
-    width: num(CONST.STREET_W, 0.07),
+    width: groundU.uW.value,
     plazas: WORLD.plazas || [],
-    plazaRad: num(CONST.PLAZA_RAD, 0.16),
-    pond: WORLD.pond || null,
+    plazaRad: groundU.uPR.value,
+    pond: WORLD.pond && Array.isArray(WORLD.pond.n) ? { n: WORLD.pond.n, rad: pondRad } : null,
   });
-  const pArr = asArrays(planetGeo);
   // 向き (x,y,z) の地面の色 → out（シェーダーの groundCol と同じ決まり。影の中心・目印の色に使う）
   const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   function groundColorAt(x, y, z, out) {
@@ -284,34 +348,39 @@ function createRenderer(canvas, opts) {
     let ds = 10;
     for (const n of groundU.uSt.value) { if (n.lengthSq() > 0) ds = Math.min(ds, Math.asin(Math.min(1, Math.abs(n.x * x + n.y * y + n.z * z)))); }
     const W = groundU.uW.value;
-    out.lerp(groundU.uStreetC.value, 1 - smooth(W - 0.004, W + 0.004, ds));
+    out.lerp(groundU.uStreetC.value, 1 - smooth(W - 0.001, W + 0.001, ds));
     let dp = 10;
     for (const q of groundU.uPl.value) { if (q.lengthSq() > 0) dp = Math.min(dp, Math.acos(Math.max(-1, Math.min(1, q.x * x + q.y * y + q.z * z)))); }
     const PR = groundU.uPR.value;
-    out.lerp(groundU.uPlazaC.value, 1 - smooth(PR - 0.004, PR + 0.004, dp));
+    out.lerp(groundU.uPlazaC.value, 1 - smooth(PR - 0.001, PR + 0.001, dp));
     const pd = groundU.uPond.value;
     if (pd.w > 0) {
       const dq = Math.acos(Math.max(-1, Math.min(1, pd.x * x + pd.y * y + pd.z * z)));
-      out.lerp(groundU.uPondC.value, 1 - smooth(pd.w - 0.004, pd.w + 0.004, dq));
+      out.lerp(groundU.uPondC.value, 1 - smooth(pd.w - 0.001, pd.w + 0.001, dq));
     }
     return out;
   }
 
-  /* ---- ② 動かない景色：1 つにまとめる ---- */
-  const chunkB = new Bucket();
-  function addGeo(geo, matrix, ground) {
+  // 形を区画 ci へ（ci < 0 なら三角形ごとに重心の向きで分ける＝星の表面）
+  function addGeo(geo, matrix, ground, ci) {
     const a = asArrays(geo);
     if (matrix) nMat.getNormalMatrix(matrix);
+    let B = ci >= 0 ? chunkB[ci] : null;
     for (let i = 0; i < a.n; i++) {
+      if (ci < 0 && i % 3 === 0) {
+        const x = a.pos.getX(i) + a.pos.getX(i + 1) + a.pos.getX(i + 2);
+        const y = a.pos.getY(i) + a.pos.getY(i + 1) + a.pos.getY(i + 2);
+        const z = a.pos.getZ(i) + a.pos.getZ(i + 1) + a.pos.getZ(i + 2);
+        B = chunkB[chunkOf(x, y, z)];
+      }
       tmpV.fromBufferAttribute(a.pos, i); if (matrix) tmpV.applyMatrix4(matrix);
       tmpN.fromBufferAttribute(a.nor, i); if (matrix) tmpN.applyMatrix3(nMat).normalize();
       const r = a.col ? a.col.getX(i) : 1, g = a.col ? a.col.getY(i) : 1, b = a.col ? a.col.getZ(i) : 1;
-      chunkB.push(tmpV.x, tmpV.y, tmpV.z, tmpN.x, tmpN.y, tmpN.z, r, g, b, ground ? 1 : 0);
+      B.push(tmpV.x, tmpV.y, tmpV.z, tmpN.x, tmpN.y, tmpN.z, r, g, b, ground ? 1 : 0);
     }
     if (a.g !== geo) a.g.dispose();
   }
-  addGeo(planetGeo, null, true);   // 色はシェーダーが塗る（M の頂点の色は使わない）
-  if (pArr.g !== planetGeo) pArr.g.dispose();
+  addGeo(planetGeo, null, true, -1);   // 色はシェーダーが塗る（M の頂点の色は使わない）
   planetGeo.dispose();
 
   // 星の表面に沿う円（中心の色 → ふちの色）。B は Bucket（作るとき）
@@ -382,23 +451,26 @@ function createRenderer(canvas, opts) {
   const BELL_ON = new T.Color(0xffe08a), BELL_OFF = new T.Color(0xffe08a).multiplyScalar(OFF_K);
   const STAR_ON = new T.Color(0xfff2a0), STAR_OFF = new T.Color(0x8a7a3a);
   const snowIndex = new Map();
+  const itemCi = new Int8Array(SCENE.length);   // 物の区画（灯り・ぼうし・鐘を区画といっしょに隠す）
 
   SCENE.forEach((it, si) => {
     const nx = num(it.nx, 0), ny = num(it.ny, 1), nz = num(it.nz, 0);
     const fx = num(it.fx, 0), fy = num(it.fy, 0), fz = num(it.fz, 1);
     const rr = num(it.r, 0.3);
+    const ci = chunkOf(nx, ny, nz);
+    itemCi[si] = ci;
     const itemM = new T.Matrix4();
     const place = (geo) => basis(itemM, nx, ny, nz, fx, fy, fz, fitScale(geo, it.h), 0);
     const shadow = (k) => {
       groundColorAt(nx, ny, nz, edgeC);
       shadeC.copy(edgeC).multiplyScalar(0.7);
-      pushCap(chunkB, nx, ny, nz, rr * k, shadeC.r, shadeC.g, shadeC.b, edgeC.r, edgeC.g, edgeC.b, 0.008, CAP_SEG);
+      pushCap(chunkB[ci], nx, ny, nz, rr * k, shadeC.r, shadeC.g, shadeC.b, edgeC.r, edgeC.g, edgeC.b, 0.008, CAP_SEG);
     };
 
     if (it.kind === 'house') {
       const geo = M.house(num(it.v, 0) | 0);
       place(geo);
-      addGeo(geo, itemM);
+      addGeo(geo, itemM, false, ci);
       windowsOf(si, itemM, geo.userData && geo.userData.windows);
       geo.dispose();
       // 前の光の輪（家の前＝道の方へ r＋0.12）
@@ -410,13 +482,13 @@ function createRenderer(canvas, opts) {
     } else if (it.kind === 'church') {
       const c = M.church();
       place(c.body);
-      addGeo(c.body, itemM);
+      addGeo(c.body, itemM, false, ci);
       windowsOf(si, itemM, c.windows);
       c.body.dispose();
       if (c.bell && c.bell.geo) {
         const b = c.bell;
         const base = new T.Matrix4().makeTranslation(num(b.x, 0), num(b.y, 0.6), num(b.z, 0)).premultiply(itemM);
-        bell = { base, t: 0, geo: b.geo };
+        bell = { base, t: 0, geo: b.geo, ci };
         const br = num(b.r, 0.05);
         glowAt(si, 'bell', itemM, { x: num(b.x, 0), y: num(b.y, 0.6) - br * 0.9, z: num(b.z, 0) },
           br * 0.55, br * 0.55, br * 0.55, 0, BELL_ON, BELL_OFF, 0);
@@ -426,7 +498,7 @@ function createRenderer(canvas, opts) {
       const t = M.tree();
       const s = fitScale(t.body, it.h);
       basis(itemM, nx, ny, nz, fx, fy, fz, s, 0);
-      addGeo(t.body, itemM);
+      addGeo(t.body, itemM, false, ci);
       t.body.dispose();
       const orns = (t.ornaments || []).slice().sort((a, b) => a.y - b.y);
       orns.forEach((o, k) => {
@@ -442,7 +514,7 @@ function createRenderer(canvas, opts) {
     } else if (it.kind === 'lamp') {
       const l = M.lamp();
       place(l.body);
-      addGeo(l.body, itemM);
+      addGeo(l.body, itemM, false, ci);
       l.body.dispose();
       if (l.bulb) {
         const br = num(l.bulb.r, 0.05);
@@ -452,7 +524,7 @@ function createRenderer(canvas, opts) {
     } else if (it.kind === 'snowman') {
       const s = M.snowman();
       place(s.body);
-      addGeo(s.body, itemM);
+      addGeo(s.body, itemM, false, ci);
       if (s.hat) {
         let hb = s.hatBase;
         if (!hb || !Number.isFinite(hb.y)) {
@@ -461,7 +533,7 @@ function createRenderer(canvas, opts) {
         }
         const base = new T.Matrix4().makeTranslation(num(hb.x, 0), hb.y, num(hb.z, 0)).premultiply(itemM);
         snowIndex.set(it.id, hats.length);
-        hats.push({ id: it.id, base, t: 0, geo: s.hat });
+        hats.push({ id: it.id, base, t: 0, geo: s.hat, ci });
       }
       s.body.dispose();
       shadow(1.2);
@@ -469,20 +541,31 @@ function createRenderer(canvas, opts) {
       const g = typeof M.fir === 'function' ? M.fir() : null;
       if (g) {
         place(g);
-        addGeo(g, itemM);
+        addGeo(g, itemM, false, ci);
         g.dispose();
         shadow(1.1);
       }
     }
   });
 
-  const chunkGeo = own(chunkB.build());
-  const chunk = new T.Mesh(chunkGeo, matGround);
-  chunk.matrixAutoUpdate = false;
-  world.add(chunk);
+  // 区画ごとの Mesh（boundingSphere は区画の頂点から作る＝three.js の視錐台カリングが後ろを省く）
+  const chunks = [];
+  const chunkC = [];
+  const chunkOn = new Uint8Array(12).fill(1);   // 区画の向き i が見えるか（ぼうし・鐘を区画といっしょに隠す）
+  const chunkDir = [];
+  chunkB.forEach((B, i) => {
+    if (B.count === 0) return;
+    const m = new T.Mesh(own(B.build()), matGround);
+    m.matrixAutoUpdate = false;
+    world.add(m);
+    chunks.push(m);
+    chunkC.push(CH_DIR[i]);
+    chunkDir.push(i);
+  });
+  chunkB.length = 0;
 
-  /* ---- ② 灯り：InstancedMesh 1 つ（形は 20 面） ---- */
-  const glowGeo = own(new T.IcosahedronGeometry(1, 0));
+  /* ---- ② 灯り：InstancedMesh 1 つ（形は 8 面） ---- */
+  const glowGeo = own(new T.OctahedronGeometry(1, 0));
   const glow = new T.InstancedMesh(glowGeo, matGlow, Math.max(1, glowList.length));
   glow.count = glowList.length;
   glowList.forEach((g, i) => { glow.setMatrixAt(i, g.m); glow.setColorAt(i, g.off); });
@@ -501,8 +584,8 @@ function createRenderer(canvas, opts) {
     world.add(starMesh);
   }
 
-  /* ---- ② 動く小物：人・ぼうし・鐘を 1 つの形に（毎コマ頂点を書きかえる） ---- */
-  const pieces = [];   // { pos: Float32Array（元の形）, n, at（頂点の始まり）, m: Matrix4 }
+  /* ---- ② 動く小物：人・ぼうし・鐘・ペンギンのひれを 1 つの形に（毎コマ頂点を書きかえる） ---- */
+  const pieces = [];   // { pos: Float32Array（元の形）, n, at（頂点の始まり） }
   const moverB = new Bucket();
   function addPiece(geo) {
     const a = asArrays(geo);
@@ -541,6 +624,20 @@ function createRenderer(canvas, opts) {
   }
   hats.forEach((h) => { h.pc = addPiece(h.geo); h.geo = null; });
   if (bell) { bell.pc = addPiece(bell.geo); bell.geo = null; }
+
+  /* ---- ペンギン（体の Mesh 1 つ＋ひれ 2 枚は動く小物） ---- */
+  const pg = M.penguin();
+  const pivot = (pv, sx) => new T.Vector3(num(pv && pv.x, sx * 0.11), num(pv && pv.y, 0.12), num(pv && pv.z, 0.06));
+  const flips = [
+    { pc: addPiece(pg.flipL), piv: pivot(pg.flipPivotL, 1), side: 1 },
+    { pc: addPiece(pg.flipR), piv: pivot(pg.flipPivotR, -1), side: -1 },
+  ];
+  const penguin = new T.Mesh(own(pg.body), matLambert);
+  penguin.matrixAutoUpdate = false;
+  world.add(penguin);
+  let scaleK = CHICK_SCALE;
+  let glideK = 0;          // 滑空の ひれの形へ 0..1
+
   const moverGeo = own(moverB.build());
   moverGeo.getAttribute('position').setUsage(T.DynamicDrawUsage);
   moverGeo.getAttribute('normal').setUsage(T.DynamicDrawUsage);
@@ -552,7 +649,7 @@ function createRenderer(canvas, opts) {
   const moverPos = moverGeo.getAttribute('position');
   const moverNor = moverGeo.getAttribute('normal');
 
-  // 元の形を行列 m で置く（回転と平行移動だけ＝法線も同じ 3×3 で回す）
+  // 元の形を行列 m で置く（法線は m の 3×3 で回して長さ 1 に。大きさが一様なので正しい向き）
   function writePiece(pc, m) {
     const e = m.elements, src = pc.pos, sn = pc.nor, dst = moverPos.array, dn = moverNor.array;
     let o = pc.at * 3;
@@ -562,14 +659,16 @@ function createRenderer(canvas, opts) {
       dst[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
       dst[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       const a = sn[k], b = sn[k + 1], c = sn[k + 2];
-      dn[o] = e[0] * a + e[4] * b + e[8] * c;
-      dn[o + 1] = e[1] * a + e[5] * b + e[9] * c;
-      dn[o + 2] = e[2] * a + e[6] * b + e[10] * c;
+      const nx = e[0] * a + e[4] * b + e[8] * c;
+      const ny = e[1] * a + e[5] * b + e[9] * c;
+      const nz = e[2] * a + e[6] * b + e[10] * c;
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      dn[o] = nx * l; dn[o + 1] = ny * l; dn[o + 2] = nz * l;
     }
   }
 
   /* ---- 影・光の輪・タップの目印：1 つの形（頂点の位置と色を書きかえる） ---- */
-  // 並び：[ひよこの影 SH_SEG 三角] [目印 MK_SEG×4 三角] [光の輪 CAP_SEG 三角 × ringList]
+  // 並び：[ペンギンの影 SH_SEG 三角] [目印 MK_SEG×4 三角] [光の輪 CAP_SEG 三角 × ringList]
   const decalB = new Bucket();
   const SH_AT = 0;
   for (let i = 0; i < SH_SEG * 3; i++) decalB.push(0, 0, 0, 0, 1, 0, 1, 1, 1, i % 3 === 0 ? 0 : 1);   // 中心 0・ふち 1
@@ -601,7 +700,7 @@ function createRenderer(canvas, opts) {
   const ringOrig = dPos.array.slice(RING_AT * 3);
   const ringShown = new Float32Array(ringList.length).fill(-1);
 
-  // 書き込み用の円（毎コマ。a は Float32Array、at は頂点の始まり）
+  // 書き込み用の円（毎コマ。at は頂点の始まり）
   function writeVert(at, p, c) {
     dPos.array[at * 3] = p.x; dPos.array[at * 3 + 1] = p.y; dPos.array[at * 3 + 2] = p.z;
     const l = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z) || 1;
@@ -653,37 +752,6 @@ function createRenderer(canvas, opts) {
   hideRange(SH_AT, SH_SEG * 3);
   hideRange(MK_AT, MK_SEG * 12);
 
-  /* ---- ひよこ（体＋はね 2 枚） ---- */
-  const ch = M.chick();
-  const chick = new T.Group();
-  const chickBody = new T.Mesh(own(ch.body), matLambert);
-  chick.add(chickBody);
-  // はね：付け根で回す。models の pivotL/pivotR（形の原点＝付け根）。無ければ形の箱の内側の端
-  function wing(geo, pv) {
-    let root;
-    if (pv && Number.isFinite(pv.x)) {
-      root = new T.Vector3(pv.x, pv.y, pv.z);
-    } else {
-      geo.computeBoundingBox();
-      const b = geo.boundingBox;
-      const cx = (b.min.x + b.max.x) / 2;
-      root = new T.Vector3(cx < 0 ? b.max.x : b.min.x, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
-      geo.translate(-root.x, -root.y, -root.z);
-    }
-    const pivot = new T.Group();
-    pivot.userData.side = root.x < 0 ? -1 : 1; // +x 側は +角度で外へ上がる
-    pivot.position.copy(root);
-    pivot.add(new T.Mesh(own(geo), matLambert));
-    chick.add(pivot);
-    return pivot;
-  }
-  const wingL = wing(ch.wingL, ch.pivotL);
-  const wingR = wing(ch.wingR, ch.pivotR);
-  chick.scale.setScalar(CHICK_SCALE);
-  world.add(chick);
-  const rollQ = new T.Quaternion();
-  const AX_Z = new T.Vector3(0, 0, 1);
-
   /* ---- ② 雪：Points 1 回（logic の Float32Array をそのまま使う） ---- */
   let snowGeo = null;
   let snowArr = null;
@@ -704,18 +772,27 @@ function createRenderer(canvas, opts) {
   bindSnow(new Float32Array(3), 0);
   world.add(snow);
 
+  /* ---- 空の球（不透明・1 回。夜空のグラデーション・雪山・オーロラ・三日月）。scene に直接・中心は原点 ---- */
+  const skyGeo = own(new T.SphereGeometry(SKY_R, 24, 12));
+  const sky = new T.Mesh(skyGeo, matSky);
+  sky.renderOrder = -1;
+  sky.frustumCulled = false;
+  sky.matrixAutoUpdate = false;
+  scene.add(sky);
+
   /* ---- 夜空の星（全方向・動かない。scene に直接） ---- */
   let starArr = null;
   try { starArr = M.sky(220); } catch (e) { starArr = null; }
   if (!(starArr instanceof Float32Array)) starArr = new Float32Array(0);
-  const skyGeo = own(new T.BufferGeometry());
-  skyGeo.setAttribute('position', new T.BufferAttribute(starArr, 3));
-  skyGeo.computeBoundingSphere();
-  const skyStars = new T.Points(skyGeo, matStar);
+  const starGeo = own(new T.BufferGeometry());
+  starGeo.setAttribute('position', new T.BufferAttribute(starArr, 3));
+  starGeo.computeBoundingSphere();
+  const skyStars = new T.Points(starGeo, matStar);
   skyStars.matrixAutoUpdate = false;
+  skyStars.frustumCulled = false;
   scene.add(skyStars);
 
-  /* ---- ③ ガラス：半透明 1 枚・外から見る・最後に描く ---- */
+  /* ---- ③ ガラス：半透明 1 枚・中から見る・最後に描く ---- */
   const glassGeo = own(new T.SphereGeometry(R_GLASS, 32, 24));
   const glass = new T.Mesh(glassGeo, matGlass);
   glass.renderOrder = 10;
@@ -730,52 +807,37 @@ function createRenderer(canvas, opts) {
   const tmpC = new T.Color();
   let drawMs = 0;
   let cssW = 1, cssH = 1;
-  let fovD = -1, fovAspect = -1, fovBeta = -1;
-  let fovDist = num(CONST.CAM_DIST, 8.5);
+  let fovAspect = -1;
   let disposed = false;
   let markA = 0;           // 目印の濃さ 0..1
   let markR = 0.10;        // 目印の輪の内側の半径（表面の距離）
   let markWas = false;
   let tNow = 0;
+  let chunksVisible = 0;
   const markP = new T.Vector3();
   const camOut = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, ux: 0, uy: 1, uz: 0 };
-  const camRight = new T.Vector3(), camUpV = new T.Vector3(), camFwd = new T.Vector3();
+  const camUc = new T.Vector3(), camFh = new T.Vector3(), camLh = new T.Vector3(), camUpV = new T.Vector3();
+  const moonDir = skyU.uMoon.value;
   const wobAxis = new T.Vector3();
   const projOut = { x: 0, y: 0 };
   const invWorld = new T.Matrix4();
   const ray = new T.Ray();
   const ndc = new T.Vector3();
 
-  // 視野角：縦長は「星の幅が横幅の約 88%」（＋絵を上へ 0.12）、横長は「星の直径が画面の高さの約 57%」。
-  // どちらも 星の中心 − R_P×(カメラの上) が画面の下の端より内に入る広さは保つ（星そのものが切れない。家の下は少し切れてよい）。
-  function bottomTan(d, beta) {
-    // カメラ・見る点・星の中心は同じ面（U と F の面）にある。その面の 2 次元で数える
-    const k = num(CONST.LOOK_K, 0.6) * (R_P + num(CONST.ALT_CRUISE, 0.8));
-    const cu = d * Math.cos(beta), cf = -d * Math.sin(beta);
-    let vu = k - cu, vf = -cf;
-    const vl = Math.hypot(vu, vf) || 1; vu /= vl; vf /= vl;
-    let uu = Math.sin(beta), uf = Math.cos(beta);
-    const dv = uu * vu + uf * vf; uu -= dv * vu; uf -= dv * vf;
-    const ul = Math.hypot(uu, uf) || 1; uu /= ul; uf /= ul;
-    const bu = -R_P * uu - cu, bf = -R_P * uf - cf;   // 星の下の端 − カメラ
-    const z = bu * vu + bf * vf, y = bu * uu + bf * uf;
-    return z > 1e-6 ? Math.max(0, -y / z) : 1;
-  }
-  function fitFov(d, beta) {
+  // 視野角：縦長は横の視野角 HFOV_PORT（＋絵を上へ PORT_SHIFT）、横長は縦の視野角 VFOV_LAND（＋LAND_SHIFT）
+  function fitFov() {
     const aspect = cssW / cssH;
-    if (!Number.isFinite(beta)) beta = num(CONST.CAM_BETA, 35 * Math.PI / 180);
-    if (Math.abs(d - fovD) < 1e-4 && aspect === fovAspect && beta === fovBeta) return;
-    fovD = d; fovAspect = aspect; fovBeta = beta;
-    const tPort = Math.tan(Math.asin(Math.min(0.999, R_P / Math.max(R_P + 0.01, d)))) / (PORT_FILL * aspect);
-    const tLand = Math.tan(Math.asin(Math.min(0.999, R_P / Math.max(R_P + 0.01, d)))) / LAND_FILL;
-    const tBot = bottomTan(d, beta) / BOTTOM_FIT;
-    const t = Math.max(tPort, tLand, tBot);
-    camera.fov = Math.min(120, 2 * Math.atan(t) * 180 / Math.PI);
+    if (aspect === fovAspect) return;
+    fovAspect = aspect;
+    const port = aspect < 1;
+    const vfov = port ? 2 * Math.atan(Math.tan(HFOV_PORT / 2) / aspect) : VFOV_LAND;
+    camera.fov = Math.min(120, vfov / DEG);
     camera.aspect = aspect;
     camera.updateProjectionMatrix();
-    if (aspect < 1) {
-      // 縦長だけ絵を上へ（y_ndc に +PORT_SHIFT。pick の unproject も同じ行列を使う）
-      camera.projectionMatrix.elements[9] = -PORT_SHIFT;
+    const shift = port ? PORT_SHIFT : LAND_SHIFT;
+    if (shift !== 0) {
+      // y_ndc に +shift（pick の unproject・project も同じ行列を使う）
+      camera.projectionMatrix.elements[9] = -shift;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     }
   }
@@ -785,9 +847,9 @@ function createRenderer(canvas, opts) {
     cssW = Math.max(1, Math.floor(Number(w) || canvas.clientWidth || 1));
     cssH = Math.max(1, Math.floor(Number(h) || canvas.clientHeight || 1));
     renderer.setSize(cssW, cssH, false);
-    fovD = -1;
-    fitFov(fovDist, fovBeta >= 0 ? fovBeta : NaN);
-    snowMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
+    fovAspect = -1;
+    fitFov();
+    snowU.uMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
     matStar.size = STAR_PX * renderer.getPixelRatio();
   }
 
@@ -847,26 +909,43 @@ function createRenderer(canvas, opts) {
     if (pdirty) dPos.needsUpdate = true;
   }
 
-  function updateChick(state) {
+  // ペンギン：足もと → ピッチ（+X まわりに −pitch）→ バンク（+Z まわりに tiltT×BANK）→ ゆらすの 1 回転 → 大きさ
+  function updatePenguin(state, dt) {
     const k = state.chick;
     if (!k) return;
     const ux = num(k.ux, 0), uy = num(k.uy, 1), uz = num(k.uz, 0);
-    basis(mtx, ux, uy, uz, num(k.fx, 0), num(k.fy, 0), num(k.fz, 1), 1, 0);
-    chick.quaternion.setFromRotationMatrix(mtx);
-    // 回る側へ少し傾ける（tiltT が正＝右へ）
-    rollQ.setFromAxisAngle(AX_Z, Math.max(-1, Math.min(1, num(k.tiltT, 0))) * 0.35);
-    chick.quaternion.multiply(rollQ);
-    chick.position.set(num(k.x, ux * 2.8), num(k.y, uy * 2.8), num(k.z, uz * 2.8));
-    // はね：ずっとパタパタ（logic の ph）
-    const a = 0.55 * Math.sin(num(k.ph, 0));
-    wingL.rotation.z = a * wingL.userData.side;
-    wingR.rotation.z = a * wingR.userData.side;
+    const pm = penguin.matrix;
+    basis(pm, ux, uy, uz, num(k.fx, 0), num(k.fy, 0), num(k.fz, 1), 1, 0);
+    const ra = R_P + num(k.alt, 0.8);
+    pm.setPosition(num(k.x, ux * ra), num(k.y, uy * ra), num(k.z, uz * ra));
+    const pitch = Math.max(-0.6, Math.min(0.6, num(k.pitch, 0)));
+    if (pitch !== 0) pm.multiply(mtx2.makeRotationX(-pitch));
+    const bank = Math.max(-1, Math.min(1, num(k.tiltT, 0))) * BANK;
+    if (bank !== 0) pm.multiply(mtx2.makeRotationZ(bank));
+    const hopT = num(k.hopT, 0);
+    if (!calm && hopT > 0 && HOP_T > 0) pm.multiply(mtx2.makeRotationZ(2 * Math.PI * (1 - Math.min(1, hopT / HOP_T))));
+    pm.scale(tmpW.set(scaleK, scaleK, scaleK));
+    penguin.matrixWorldNeedsUpdate = true;
+    // ひれ：かきの位相 ph。滑空中は後ろへ流して少し下げる（0.3 秒で近づける）
+    const gl = num(k.glideT, 0) > 0 ? 1 : 0;
+    glideK += (gl - glideK) * Math.min(1, dt / GLIDE_POSE_T);
+    if (Math.abs(gl - glideK) < 1e-3) glideK = gl;
+    const ph = num(k.ph, 0);
+    const a = (0.85 * Math.sin(ph) + 0.25 * Math.sin(2 * ph)) * (1 - glideK) + (-0.2) * glideK;
+    const b = 0.3 * Math.cos(ph) * (1 - glideK) + 0.5 * glideK;
+    for (let i = 0; i < 2; i++) {
+      const f = flips[i];
+      eul.set(0, b * f.side, a * f.side);
+      mtx3.makeRotationFromEuler(eul);
+      mtx.makeTranslation(f.piv.x, f.piv.y, f.piv.z).multiply(mtx3).premultiply(pm);
+      writePiece(f.pc, mtx);
+    }
     // 丸い影：足もとの星の表面。高いほど小さく・うすく
     const alt = Math.max(0, num(k.alt, 0.8));
     const s = Math.max(0.4, 1 - alt * 0.4);
     groundColorAt(ux, uy, uz, cEdge);
     cCenter.copy(cEdge).multiplyScalar(0.55 + 0.25 * (1 - s));
-    writeDisc(SH_AT, ux, uy, uz, 0.16 * CHICK_SCALE * s, 0.02, SH_SEG, cCenter, cEdge);
+    writeDisc(SH_AT, ux, uy, uz, 0.2 * scaleK * s, 0.02, SH_SEG, cCenter, cEdge);
     dPos.needsUpdate = true;
     dCol.needsUpdate = true;
     dNor.needsUpdate = true;
@@ -933,6 +1012,7 @@ function createRenderer(canvas, opts) {
     for (let i = 0; i < hats.length; i++) {
       const h = hats[i];
       if (h.t > 0) h.t = Math.max(0, h.t - dt);
+      if (!chunkOn[h.ci]) { writePiece(h.pc, mtx.makeScale(0, 0, 0)); continue; }   // 雪だるまの区画が隠れているときは ぼうしも隠す
       const p = h.t > 0 ? Math.sin((1 - h.t / HAT_T) * Math.PI) : 0;
       mtx.copy(h.base).multiply(mtx2.makeTranslation(0, 0.07 * p, 0)).multiply(mtx3.makeRotationX(-0.35 * p));
       writePiece(h.pc, mtx);
@@ -942,7 +1022,8 @@ function createRenderer(canvas, opts) {
       if (bell.t > 0) bell.t = Math.max(0, bell.t - dt);
       const tau = BELL_T - bell.t;
       const a = bell.t > 0 ? 0.4 * Math.sin(2 * Math.PI * 1.6 * tau) * (bell.t / BELL_T) : 0;
-      mtx.copy(bell.base).multiply(mtx2.makeRotationX(a));
+      if (!chunkOn[bell.ci]) mtx.makeScale(0, 0, 0);   // 教会の区画が隠れているときは鐘も隠す
+      else mtx.copy(bell.base).multiply(mtx2.makeRotationX(a));
       writePiece(bell.pc, mtx);
     }
     moverPos.needsUpdate = true;
@@ -968,16 +1049,59 @@ function createRenderer(canvas, opts) {
     camera.up.set(num(c.ux, 0), num(c.uy, 1), num(c.uz, 0));
     camera.lookAt(c.tx, c.ty, c.tz);
     camera.updateMatrixWorld();
-    // 視野角は logic のカメラの距離 d で決める（ゆれ込みの位置の長さは使わない＝ゆらしても絵の大きさが変わらない）
-    fovDist = num(state.cam && state.cam.d, num(CONST.CAM_DIST, 8.5));
-    fitFov(fovDist, state.cam ? Number(state.cam.beta) : NaN);
-    // カメラの 右・上・前（月と半球の光の向き・ゆれの軸）
-    camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+    fitFov();
+    // カメラの場所の上 Ûc・水平の前 Fh・左 Lh（月の向き・地平線の高さ）
+    const dist = camera.position.length() || 1;
+    camUc.copy(camera.position).divideScalar(dist);
+    camFh.set(c.tx - c.x, c.ty - c.y, c.tz - c.z);
+    camFh.addScaledVector(camUc, -camFh.dot(camUc));
+    if (camFh.lengthSq() < 1e-12) camFh.set(num(c.ux, 0), num(c.uy, 1), num(c.uz, 0)).addScaledVector(camUc, -camUc.dot(camFh));
+    camFh.normalize();
+    camLh.crossVectors(camUc, camFh);
+    const dip = Math.acos(Math.min(1, R_P / Math.max(R_P, dist)));
+    horizonU.uUp.value.copy(camUc);
+    horizonU.uDip.value = dip;
+    const h = MOON_H - dip;
+    moonDir.copy(camFh).multiplyScalar(Math.cos(MOON_AZ)).addScaledVector(camLh, Math.sin(MOON_AZ))
+      .multiplyScalar(Math.cos(h)).addScaledVector(camUc, Math.sin(h)).normalize();
+    moon.position.copy(camera.position).addScaledVector(moonDir, 20);
     camUpV.setFromMatrixColumn(camera.matrixWorld, 1);
-    camFwd.setFromMatrixColumn(camera.matrixWorld, 2).negate();
-    // 月：カメラの左上から星の中心を照らす
-    moon.position.copy(camera.position).addScaledVector(camUpV, 7).addScaledVector(camRight, -6);
     hemi.position.copy(camUpV);
+    snowU.uCam.value.copy(camera.position);
+    if (!calm) skyU.uT.value = tNow;
+    updateChunks(dist, dip);
+  }
+
+  // 区画 d の灯り・木の星を出す／隠す（InstancedMesh 1 つのまま。隠すときは大きさ 0 の行列）
+  const ZERO_M = new T.Matrix4().makeScale(0, 0, 0);
+  function showGlows(d, vis) {
+    let a = false, b = false;
+    for (let i = 0; i < glowList.length; i++) {
+      if (itemCi[glowList[i].si] !== d) continue;
+      glow.setMatrixAt(i, vis ? glowList[i].m : ZERO_M); a = true;
+    }
+    for (let i = 0; i < starList.length; i++) {
+      if (itemCi[starList[i].si] !== d) continue;
+      starMesh.setMatrixAt(i, vis ? starList[i].m : ZERO_M); b = true;
+    }
+    if (a) glow.instanceMatrix.needsUpdate = true;
+    if (b) starMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // 地平線の向こう（カメラの足もとの向きから 地平線の角＋CHUNK_PAD より外）の区画は描かない
+  function updateChunks(dist, dip) {
+    const lim = Math.cos(Math.min(Math.PI, dip + CHUNK_PAD));
+    const u = camUc;
+    let n = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunkC[i];
+      const vis = c[0] * u.x + c[1] * u.y + c[2] * u.z >= lim;
+      chunks[i].visible = vis;
+      const d = chunkDir[i], on = vis ? 1 : 0;
+      if (chunkOn[d] !== on) { chunkOn[d] = on; showGlows(d, vis); }
+      if (vis) n++;
+    }
+    chunksVisible = n;
   }
 
   function updateWobble(state) {
@@ -987,7 +1111,8 @@ function createRenderer(canvas, opts) {
       return;
     }
     const ang = WOB_A * (wobT / WOB_T) * Math.sin(2 * Math.PI * WOB_HZ * (WOB_T - wobT));
-    wobAxis.copy(camera.position).negate();
+    // 軸はカメラの見る向き（約束 §4.3）
+    wobAxis.setFromMatrixColumn(camera.matrixWorld, 2).negate();
     if (wobAxis.lengthSq() < 1e-9) wobAxis.set(0, 0, -1);
     wobAxis.normalize();
     world.quaternion.setFromAxisAngle(wobAxis, ang);
@@ -1007,7 +1132,7 @@ function createRenderer(canvas, opts) {
         } else if (type === 'kane' && bell) {
           bell.t = BELL_T;
         } else if (type === 'go' && e && Number.isFinite(e.x) && Number.isFinite(e.y) && Number.isFinite(e.z)) {
-          // タップを受け付けた：ひよこの真下で すぐ circle になっても目印を出す
+          // タップを受け付けた：ペンギンの真下で すぐ circle になっても目印を出す
           markP.set(e.x, e.y, e.z);
           if (markP.lengthSq() > 1e-12) {
             markP.normalize();
@@ -1020,7 +1145,7 @@ function createRenderer(canvas, opts) {
     }
     updateCamera(state);
     updateWobble(state);
-    updateChick(state);
+    updatePenguin(state, dt);
     updateLights(state, dt);
     updateMark(state, dt);
     updateMovers(state, dt);
@@ -1030,7 +1155,7 @@ function createRenderer(canvas, opts) {
     drawMs = performance.now() - t0;
   }
 
-  // 画面の点 → 星の表面の点（logic の座標。ゆれを除く）
+  // 画面の点 → 星の表面の点（logic の座標。ゆれを除く）。空・山・ガラスは null
   function pick(clientX, clientY) {
     if (disposed) return null;
     const x = Number(clientX), y = Number(clientY);
@@ -1100,10 +1225,18 @@ function createRenderer(canvas, opts) {
       snow: snowGeo ? snowGeo.drawRange.count : 0,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
-      chunks: 1,
+      chunks: chunks.length,
+      chunksVisible,
       glows: glowList.length,
       movers: people.length,
     };
+  }
+
+  // ペンギンの見た目の倍率（0.8〜2.0 に切る。測るためだけ。影も合わせる）
+  function setScale(k) {
+    const v = Number(k);
+    scaleK = Number.isFinite(v) ? Math.max(0.8, Math.min(2.0, v)) : CHICK_SCALE;
+    return scaleK;
   }
 
   function setDpr(n) {
@@ -1111,7 +1244,7 @@ function createRenderer(canvas, opts) {
     const v = Number(n);
     renderer.setPixelRatio(Number.isFinite(v) && v > 0 ? Math.min(4, v) : (window.devicePixelRatio || 1));
     renderer.setSize(cssW, cssH, false);
-    snowMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
+    snowU.uMaxPt.value = SNOW_MAX_PX * renderer.getPixelRatio();
     matStar.size = STAR_PX * renderer.getPixelRatio();
   }
 
@@ -1127,7 +1260,7 @@ function createRenderer(canvas, opts) {
 
   resize(canvas.clientWidth || canvas.width, canvas.clientHeight || canvas.height);
 
-  return { resize, frame, pick, project, stats, setDpr, dispose, renderer, scene, camera };
+  return { resize, frame, pick, project, stats, setScale, setDpr, dispose, renderer, scene, camera };
 }
 
 function makeDotTexture(T) {
@@ -1170,7 +1303,7 @@ vec3 groundCol(vec3 p) {
     if (dot(uPl[i], uPl[i]) > 0.5) dp = min(dp, acos(clamp(dot(p, uPl[i]), -1.0, 1.0)));
   }
   float dq = uPond.w > 0.0 ? acos(clamp(dot(p, uPond.xyz), -1.0, 1.0)) : 10.0;
-  float as = max(fwidth(ds), 1e-4), ap = max(fwidth(dp), 1e-4), aq = max(fwidth(dq), 1e-4);
+  float as = max(fwidth(ds), 1e-5), ap = max(fwidth(dp), 1e-5), aq = max(fwidth(dq), 1e-5);
   vec3 c = mix(uSnowC, uStreetC, 1.0 - smoothstep(uW - as, uW + as, ds));
   c = mix(c, uPlazaC, 1.0 - smoothstep(uPR - ap, uPR + ap, dp));
   if (uPond.w > 0.0) c = mix(c, uPondC, 1.0 - smoothstep(uPond.w - aq, uPond.w + aq, dq));
@@ -1178,38 +1311,104 @@ vec3 groundCol(vec3 p) {
 }
 `;
 
-/* ガラス：外から見る球。ふちほど白く（フレネル風）＋光の筋 2 本（画面に固定＝見る向きの法線で） */
+/* 空の球：カメラからの向き d で塗る（不透明・1 回）。色は sRGB のまま出す（ShaderMaterial は色の変換をしない） */
+const SKY_VS = /* glsl */`
+varying vec3 vWorld;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const SKY_FS = /* glsl */`
+uniform vec3 uUp;
+uniform float uDip;
+uniform vec3 uMoon;
+uniform float uT;
+varying vec3 vWorld;
+const vec3 C_HOR = vec3(0.102, 0.165, 0.353);   // #1a2a5a
+const vec3 C_TOP = vec3(0.027, 0.051, 0.141);   // #070d24
+const vec3 C_SNOW = vec3(0.875, 0.902, 0.949);  // #dfe6f2
+const vec3 C_ROCK = vec3(0.165, 0.208, 0.314);  // #2a3550
+const vec3 C_AUR = vec3(0.302, 1.0, 0.659);     // #4dffa8
+const vec3 C_AUR2 = vec3(0.62, 0.42, 1.0);      // うすい紫（帯の上のふち）
+void main() {
+  vec3 d = normalize(vWorld - cameraPosition);
+  float e = asin(clamp(dot(d, uUp), -1.0, 1.0)) + uDip;   // 地平線からの高さ（rad）
+  // 夜空：地平線の近くは少し明るい紺 → 上は こい紺
+  vec3 col = mix(C_HOR, C_TOP, smoothstep(0.0, 0.75, e));
+  // オーロラ（地平線から ${(10).toFixed(0)}〜${(30).toFixed(0)}°）：世界の向きの波 3 つ。空の色に足す
+  float h = (e - ${AURORA_LO.toFixed(5)}) / ${(AURORA_HI - AURORA_LO).toFixed(5)};
+  if (h > -0.05 && h < 1.05) {
+    float band = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.65, 1.0, h));
+    float w = sin(dot(d, vec3(4.1, 1.3, -2.2)) + 0.03 * uT) * sin(dot(d, vec3(-1.2, 2.3, 5.1)))
+            + 0.8 * sin(dot(d, vec3(-3.3, 2.0, 3.6)) + 0.03 * uT) * sin(dot(d, vec3(2.6, -4.4, 0.9)))
+            + 0.6 * sin(dot(d, vec3(1.7, -2.9, -4.0)) + 0.03 * uT) * sin(dot(d, vec3(-5.0, -0.8, 2.1)));
+    float a = band * (0.3 + 0.7 * smoothstep(-0.3, 1.2, w));
+    a *= 0.75 + 0.25 * sin(dot(d, vec3(23.0, 9.0, -17.0)));   // 縦の すじ
+    col += mix(C_AUR, C_AUR2, smoothstep(0.55, 0.95, h)) * a * 0.42;
+  }
+  // 三日月：光る円 − 少しずらした円。まわりに うすい光
+  float cm = dot(d, uMoon);
+  if (cm > 0.9) {
+    vec3 q = d - uMoon * cm;
+    vec3 tu = normalize(uUp - uMoon * dot(uUp, uMoon));
+    vec3 tl = cross(uMoon, tu);
+    float rm = 0.040;
+    float aa = max(fwidth(length(q)), 1e-4);
+    float r1 = length(q);
+    float r2 = length(q - (tu * 0.55 + tl * 0.62) * rm);
+    float lit = (1.0 - smoothstep(rm - aa, rm + aa, r1)) * smoothstep(rm * 0.92 - aa, rm * 0.92 + aa, r2);
+    col += vec3(0.85, 0.85, 0.75) * 0.22 * exp(-r1 / 0.07);
+    col = mix(col, vec3(1.0, 0.97, 0.86), lit);
+  }
+  // 雪山（地平線から ${(7).toFixed(0)}° まで）：決まった向きの波 4 つ（低い周波数 3〜9 で山なみの高さ、高い周波数で峰）。上 3 割は雪の白
+  float m = 0.5 + 0.5 * (0.45 * sin(dot(d, vec3(3.0, 1.2, -2.1)) + 0.3)
+                       + 0.25 * sin(dot(d, vec3(-4.4, 2.9, 3.3)) + 1.7));
+  float rg = 0.6 * (1.0 - abs(sin(dot(d, vec3(11.0, -7.0, 9.0)) + 2.9)))
+           + 0.4 * (1.0 - abs(sin(dot(d, vec3(-13.0, -15.0, 8.0)) + 4.1)));
+  m = clamp(0.15 + 0.85 * m * (0.35 + 0.65 * rg), 0.0, 1.0);
+  float top = m * ${MOUNT_MAX.toFixed(5)};
+  float ae = max(fwidth(e), 1e-5);
+  float mt = (1.0 - smoothstep(top - ae, top + ae, e)) * step(-0.02, e);
+  if (mt > 0.0) {
+    float sl = max(0.70 * top, ${(0.4 * MOUNT_MAX).toFixed(5)});   // 高い峰の上だけ白く（低い尾根は青灰のまま）
+    float sn = smoothstep(sl - ae, sl + ae, e);
+    vec3 mc = mix(C_ROCK, C_SNOW, sn);
+    mc *= 0.85 + 0.15 * clamp(e / max(top, 1e-4), 0.0, 1.0);
+    col = mix(col, mc, mt);
+  }
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+/* ガラス：中から見る球（BackSide）。斜めほど白く＋世界に固定の光の弧 2 本 */
 const GLASS_VS = /* glsl */`
 varying vec3 vN;
-varying vec3 vV;
+varying vec3 vW;
+varying vec3 vObj;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vN = normalize(normalMatrix * normal);
-  vV = -mv.xyz;
-  gl_Position = projectionMatrix * mv;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  vObj = normalize(position);
+  vN = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
 const GLASS_FS = /* glsl */`
 varying vec3 vN;
-varying vec3 vV;
-// 球のふちに沿う弧（見る向きの法線 n の、画面の角 a0〜a1・ふちからの近さ r0〜r1）
-float arc(vec3 n, float a0, float a1, float r0, float r1) {
-  float a = atan(n.y, n.x);
-  float r = length(n.xy);
-  float wa = smoothstep(a0, a0 + 0.25, a) * smoothstep(a1, a1 - 0.25, a);
-  float wr = smoothstep(r0, r0 + 0.03, r) * smoothstep(r1, r1 - 0.03, r);
-  return wa * wr;
-}
+varying vec3 vW;
+varying vec3 vObj;
+const vec3 G1 = vec3(0.6, 0.8, 0.0);
+const vec3 G2 = vec3(-0.30151134, 0.50251891, 0.80403025);
 void main() {
   vec3 n = normalize(vN);
-  vec3 v = normalize(vV);
-  float ndv = clamp(dot(n, v), 0.0, 1.0);
-  float fres = pow(1.0 - ndv, 2.5);
-  // 光の筋 2 本：左上の太い弧と、右下の細い弧（画面に固定）
-  float s1 = arc(n, 1.75, 2.75, 0.78, 0.90);
-  float s2 = arc(n, -1.25, -0.45, 0.84, 0.91) * 0.6;
-  float streak = max(s1, s2);
-  float a = 0.03 + 0.42 * fres + 0.30 * streak;
-  vec3 col = mix(vec3(0.70, 0.80, 1.0), vec3(1.0), clamp(streak + 0.3 * fres, 0.0, 1.0));
-  gl_FragColor = vec4(col, clamp(a, 0.0, 0.75));
+  vec3 v = normalize(cameraPosition - vW);
+  float a = 0.01 + 0.22 * pow(1.0 - abs(dot(n, v)), 3.0);
+  vec3 p = normalize(vObj);
+  float d1 = abs(dot(p, G1)), d2 = abs(dot(p, G2));
+  float w1 = max(fwidth(d1), 1e-4), w2 = max(fwidth(d2), 1e-4);
+  float arc = max(1.0 - smoothstep(0.02 - w1, 0.02 + w1, d1), 1.0 - smoothstep(0.02 - w2, 0.02 + w2, d2));
+  a += 0.25 * arc * (1.0 - smoothstep(0.0, 0.02, min(d1, d2)) * 0.5);
+  vec3 col = mix(vec3(0.72, 0.82, 1.0), vec3(1.0), clamp(arc + 0.5 * a, 0.0, 1.0));
+  gl_FragColor = vec4(col, clamp(a, 0.0, 0.6));
 }`;
