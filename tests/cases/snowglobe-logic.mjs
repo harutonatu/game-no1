@@ -500,6 +500,8 @@ export const tests = [
       const r2 = fx((z) => { const c = z.chick; c.swA = -1; c.swT = 0.2; c.pitch = 5; c.glideT = -3; c.glideNext = -1; z.cam.alt = 99; });
       check('負の swA → SWIM_A_WANDER・swT ≦ 0.2 → SWIM_T_WANDER・pitch は ±PITCH_MAX に切る・負の glideT → 0・負の glideNext → GLIDE_EVERY[0]・cam.alt は [ALT_MIN, ALT_MAX] に切る',
         r2 && r2.chick.swA === C.SWIM_A_WANDER && r2.chick.swT === C.SWIM_T_WANDER && r2.chick.pitch === C.PITCH_MAX && r2.chick.glideT === 0 && r2.chick.glideNext === C.GLIDE_EVERY[0] && r2.cam.alt === C.ALT_MAX, r2 && [r2.chick, r2.cam]);
+      const r5 = fx((z) => { z.cam.back = 1e6; z.cam.up = 1e6; z.cam.pitch = 1e6; }), r6 = fx((z) => { z.cam.back = -1e6; z.cam.up = 0; z.cam.pitch = -1; });
+      check('大きすぎる・小さすぎる cam.back は 1.2〜5・up は 0.5〜3・pitch は 10〜70° に切る（1e6・−1e6 でも）', r5 && r5.cam.back === 5 && r5.cam.up === 3 && near(r5.cam.pitch, 70 * DEG, 1e-12) && r6 && r6.cam.back === 1.2 && r6.cam.up === 0.5 && near(r6.cam.pitch, 10 * DEG, 1e-12) && badNums(L.camera(r5)).length === 0, r5 && [r5.cam, r6 && r6.cam]);
       const r3 = fx((z) => { z.chick.pitch = -9; z.chick.sw = Infinity; });
       check('pitch −9 → −PITCH_MAX・sw Infinity → 0', r3 && r3.chick.pitch === -C.PITCH_MAX && r3.chick.sw === 0, r3 && r3.chick);
       const r4 = fx((z) => { const c = z.chick; c.sw = NaN; c.swA = NaN; c.swT = -1; c.pitch = NaN; c.glideT = NaN; c.glideNext = NaN; z.cam.alt = NaN; z.cam.back = null; z.cam.up = undefined; z.cam.pitch = '1'; });
@@ -522,7 +524,7 @@ export const tests = [
     },
   },
   {
-    id: 'GL9', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：雪（数が変わらない・既定 2000・calm 800・上限 3000・毎刻みのあと全部の粒がカメラ〔ゆれなし〕から SNOW_LOCAL＋0.2 以内・R_P ≦ r ≦ R_GLASS − 0.1・中心へ降りる・30 秒飛んでもカメラから 5.7 以内が 95% 以上・ゆらす で止まっていた粒の 80% 以上が外へ舞う）',
+    id: 'GL9', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：雪（数が変わらない・既定 2000・calm 800・上限 3000・毎刻みのあと全部の粒がカメラ〔ゆれなし〕から SNOW_LOCAL＋0.2 以内・R_P ≦ r ≦ R_GLASS − 0.1・中心へ降りる・30 秒飛んでもカメラから 5.7 以内が 95% 以上・縦長の視野に入る粒が 100 以上・置き直しは見る向きの前の 4.5〜5.5 の殻・ゆらす で止まっていた粒の 80% 以上が外へ舞う）',
     run({ check, root }) {
       const L = load(root);
       const C = L.CONST;
@@ -583,12 +585,12 @@ export const tests = [
       let lo = Infinity, hi = -Infinity;
       for (let i = 0; i < v.snow.n; i++) if (v.snow.rest[i] === 0) { const P = v.snow.pos, V = v.snow.vel, r = Math.hypot(P[3 * i], P[3 * i + 1], P[3 * i + 2]); const vin = -(V[3 * i] * P[3 * i] + V[3 * i + 1] * P[3 * i + 1] + V[3 * i + 2] * P[3 * i + 2]) / r; lo = Math.min(lo, vin); hi = Math.max(hi, vin); }
       check('降る速さ（中心向き）は粒ごとに 0.12〜0.30 u/s', lo >= 0.12 - 0.02 && hi <= 0.30 + 0.02 && hi - lo > 0.1, [lo, hi]);
-      // 着いた粒は R_P＋0.01 で止まり、3〜6 秒で（または カメラから遠くなって）カメラのまわりの上半分へ置き直す
+      // 着いた粒は R_P＋0.01 で止まり、3〜6 秒で（または カメラから遠くなって）カメラの見る向きの前の殻へ置き直す
       const h = L.create(8, { snow: 600 });
       let restR = null, restMax = 0, done = 0, upper = 0, early = 0;
       const landed = new Map();
       run(L, h, 30, {}, 1 / 120, (q) => {
-        const P = q.snow.pos, cP = camRef(L, q).P, cl = len(...cP);
+        const P = q.snow.pos, kr = camRef(L, q), cP = kr.P;
         for (let i = 0; i < q.snow.n; i++) {
           restMax = Math.max(restMax, q.snow.rest[i]);
           if (q.snow.rest[i] > 0 && !landed.has(i)) { landed.set(i, q.t); if (restR === null) restR = len(P[3 * i], P[3 * i + 1], P[3 * i + 2]); }
@@ -596,11 +598,41 @@ export const tests = [
             const dt0 = q.t - landed.get(i); landed.delete(i); done++;
             if (dt0 < 3 - 0.02) early++;
             const d = [P[3 * i] - cP[0], P[3 * i + 1] - cP[1], P[3 * i + 2] - cP[2]];
-            if (dot(d, cP) / cl >= -0.05 || len(P[3 * i], P[3 * i + 1], P[3 * i + 2]) > C.R_GLASS - 0.25) upper++;
+            const dl = len(...d);
+            if (dl >= 4.5 - 1e-4 && dl <= C.SNOW_LOCAL + 1e-4 && dot(d, kr.v) >= -1e-6) upper++;
           }
         }
       });
-      check(`表面に着いた粒は r＝R_P＋0.01 で止まり（止まる時間 ≦ 6 秒）、置き直すときはカメラのまわりの上半分へ（置き直し ${done}・上半分 ${upper}・3 秒前にカメラから遠くなった ${early}）`, restR !== null && near(restR, C.R_P + 0.01, 1e-4) && restMax <= 6 && done >= 50 && upper === done, { restR, restMax, done, upper, early });
+      check(`表面に着いた粒は r＝R_P＋0.01 で止まり（止まる時間 ≦ 6 秒）、置き直すときはカメラの見る向きの前の 4.5〜5.5 の殻へ（置き直し ${done}・殻の中 ${upper}・3 秒前にカメラから遠くなった ${early}）`, restR !== null && near(restR, C.R_P + 0.01, 1e-4) && restMax <= 6 && done >= 50 && upper === done, { restR, restMax, done, upper, early });
+      // 縦長の視野（横の視野角 40°・393×852 の四角すい）に入る粒：wander 中の 10〜30 秒で 100 粒以上（置き直しは見る向きの前へ）
+      const TX = Math.tan(20 * DEG), TY = TX * 852 / 393;
+      const inView = (q) => {
+        const k = L.camera(q), v = [(k.tx - k.x) / 5, (k.ty - k.y) / 5, (k.tz - k.z) / 5], u = [k.ux, k.uy, k.uz], rt = cross(v, u), P = q.snow.pos;
+        let n = 0;
+        for (let i = 0; i < q.snow.n; i++) { const d = [P[3 * i] - k.x, P[3 * i + 1] - k.y, P[3 * i + 2] - k.z], zz = dot(d, v); if (zz >= 0.1 && Math.abs(dot(d, rt)) <= TX * zz && Math.abs(dot(d, u)) <= TY * zz) n++; }
+        return n;
+      };
+      const views = [];
+      for (const sd0 of [7, 11, 23]) {
+        const w = L.create(sd0, {});
+        let mn = Infinity, cnt = 0;
+        run(L, w, 30, {}, 1 / 120, (q, i) => { if (q.t >= 10 && i % 60 === 0 && q.mode === 'wander') { mn = Math.min(mn, inView(q)); cnt++; } });
+        views.push([sd0, mn, cnt]);
+      }
+      check(`縦長の視野（横 40°）に入る粒が wander 中の 10〜30 秒で 100 粒以上（種 7・11・23 の最小：${views.map((x) => x[1]).join('・')}）`, views.every((x) => x[1] >= 100 && x[2] >= 10), views);
+      // 置き直しは カメラの見る向きの半球・カメラから 4.5〜5.5 の殻（決まらなければ水平の前 4.5）
+      const h2 = L.create(12, { snow: 2000 });
+      let reN = 0, reBad = [];
+      const prevP = Float32Array.from(h2.snow.pos);
+      run(L, h2, 10, {}, 1 / 120, (q) => {
+        const k = camRef(L, q), P = q.snow.pos;
+        for (let i = 0; i < q.snow.n; i++) {
+          const j = 3 * i, jump = len(P[j] - prevP[j], P[j + 1] - prevP[j + 1], P[j + 2] - prevP[j + 2]);
+          if (jump > 0.5) { reN++; const d = [P[j] - k.P[0], P[j + 1] - k.P[1], P[j + 2] - k.P[2]], dl = len(...d); if (!(dl >= 4.5 - 1e-4 && dl <= C.SNOW_LOCAL + 1e-4 && dot(d, k.v) >= -1e-6)) reBad.length < 3 && reBad.push([q.t, i, dl, dot(d, k.v)]); }
+          prevP[j] = P[j]; prevP[j + 1] = P[j + 1]; prevP[j + 2] = P[j + 2];
+        }
+      });
+      check(`置き直した粒は カメラの見る向きの半球で、カメラから 4.5〜SNOW_LOCAL の所（10 秒で ${reN} 粒）`, reN > 500 && reBad.length === 0, reBad);
       // ゆらす：止まっていた粒が外へ舞う
       const g = L.create(6, {});
       run(L, g, 25);

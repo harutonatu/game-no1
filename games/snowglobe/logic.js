@@ -355,6 +355,8 @@
     S_PH[i] = TAU * frac(i * 0.5698402910 + 0.071);
   }
   const R_REST = R_P + 0.01;
+  // cam.back・up・pitch の範囲（repair で切る）
+  const CAM_BACK_LIM = [1.2, 5], CAM_UP_LIM = [0.5, 3], CAM_PITCH_LIM = [10 * DEG, 70 * DEG];
   const SNOW_IN = R_P + 0.02, SNOW_OUT = C.R_GLASS - 0.1, SNOW_FALLBACK = C.R_GLASS - 0.2;
   const rand2 = (s, ab) => ab[0] + (ab[1] - ab[0]) * rnd(s);
 
@@ -436,12 +438,19 @@
   }
 
   // ---------------- 雪（§3.5。カメラのまわりだけ） ----------------
-  // 雪のためのカメラの位置（ゆれなし）。stepCam のあと毎刻み・create で出す（作り置き）
-  const CAMP = new Float64Array(3);
+  // 雪のためのカメラの位置・見る向き v・水平の前 Fh・横 S（ゆれなし）。stepCam のあと毎刻み・create で出す（作り置き）
+  const CAMP = new Float64Array(3), CAMV = new Float64Array(3), CAMH = new Float64Array(3), CAMS = new Float64Array(3);
   const camTmp = { x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, ux: 0, uy: 0, uz: 0 };
+  // 置き直す殻（カメラからの距離）：render の SNOW_FADE（4.5 → 5.5 で粒が小さくなる）の範囲なので、急に現れない
+  const SNOW_RE_IN = 4.5, SNOW_RE_IN3 = SNOW_RE_IN * SNOW_RE_IN * SNOW_RE_IN;
   function updateCamP(s) {
     camPose(s, camTmp, false);
     CAMP[0] = camTmp.x; CAMP[1] = camTmp.y; CAMP[2] = camTmp.z;
+    const vx = (camTmp.tx - camTmp.x) / 5, vy = (camTmp.ty - camTmp.y) / 5, vz = (camTmp.tz - camTmp.z) / 5;
+    const p = s.cam.pitch, cp = Math.cos(p), sp = Math.sin(p);
+    CAMV[0] = vx; CAMV[1] = vy; CAMV[2] = vz;
+    CAMH[0] = cp * vx + sp * camTmp.ux; CAMH[1] = cp * vy + sp * camTmp.uy; CAMH[2] = cp * vz + sp * camTmp.uz;   // Fh
+    CAMS[0] = vy * camTmp.uz - vz * camTmp.uy; CAMS[1] = vz * camTmp.ux - vx * camTmp.uz; CAMS[2] = vx * camTmp.uy - vy * camTmp.ux;   // v × up（右）
   }
   function snowOk(x, y, z) {
     const dx = x - CAMP[0], dy = y - CAMP[1], dz = z - CAMP[2];
@@ -449,19 +458,34 @@
     const r2 = x * x + y * y + z * z;
     return r2 >= SNOW_IN * SNOW_IN && r2 <= SNOW_OUT * SNOW_OUT;
   }
-  // カメラのまわりの球（upper なら上半分）の一様な点を粒 i に置く。8 回で決まらなければ中心から R_GLASS − 0.2 へ写す
-  function placeSnow(s, i, upper) {
+  // 粒 i を置く。
+  //   ahead が false（create）：カメラのまわりの球の一様な点。8 回で決まらなければ中心から R_GLASS − 0.2 へ写す
+  //   ahead が true（置き直し）：カメラの見る向きの半球の、カメラから 4.5〜5.5 の殻の一様な点。8 回で決まらなければ
+  //     カメラから水平の前（横へ ±0.6 rad）へ 4.5 の点。それでも置ける所でなければ中心からの半径を [R_P + 0.02, R_GLASS − 0.2] に切る
+  function placeSnow(s, i, ahead) {
     const P = s.snow.pos, V = s.snow.vel, R = C.SNOW_LOCAL;
-    const cl = Math.hypot(CAMP[0], CAMP[1], CAMP[2]) || 1, cx = CAMP[0] / cl, cy = CAMP[1] / cl, cz = CAMP[2] / cl;
     let x = 0, y = 0, z = 0, ok = false;
     for (let t = 0; t < 8 && !ok; t++) {
-      let ax, ay, az;
-      do { ax = rnd(s) * 2 - 1; ay = rnd(s) * 2 - 1; az = rnd(s) * 2 - 1; } while (ax * ax + ay * ay + az * az > 1);
-      if (upper && ax * cx + ay * cy + az * cz < 0) { ax = -ax; ay = -ay; az = -az; }
-      x = CAMP[0] + ax * R; y = CAMP[1] + ay * R; z = CAMP[2] + az * R;
+      let ax, ay, az, l2;
+      do { ax = rnd(s) * 2 - 1; ay = rnd(s) * 2 - 1; az = rnd(s) * 2 - 1; l2 = ax * ax + ay * ay + az * az; } while (l2 > 1 || l2 < 1e-6);
+      let d = R;
+      if (ahead) {
+        const l = Math.sqrt(l2);
+        ax /= l; ay /= l; az /= l;
+        if (ax * CAMV[0] + ay * CAMV[1] + az * CAMV[2] < 0) { ax = -ax; ay = -ay; az = -az; }
+        d = Math.cbrt(SNOW_RE_IN3 + (R * R * R - SNOW_RE_IN3) * rnd(s));
+      }
+      x = CAMP[0] + ax * d; y = CAMP[1] + ay * d; z = CAMP[2] + az * d;
       ok = snowOk(x, y, z);
     }
-    if (!ok) { const r = Math.hypot(x, y, z) || 1, k = SNOW_FALLBACK / r; x *= k; y *= k; z *= k; }
+    if (!ok && ahead) {
+      const a = (rnd(s) * 2 - 1) * 0.6, ca = Math.cos(a), sa = Math.sin(a);
+      x = CAMP[0] + SNOW_RE_IN * (ca * CAMH[0] + sa * CAMS[0]);
+      y = CAMP[1] + SNOW_RE_IN * (ca * CAMH[1] + sa * CAMS[1]);
+      z = CAMP[2] + SNOW_RE_IN * (ca * CAMH[2] + sa * CAMS[2]);
+      ok = snowOk(x, y, z);
+      if (!ok) { const r = Math.hypot(x, y, z) || 1, k = clamp(r, SNOW_IN, SNOW_FALLBACK) / r; x *= k; y *= k; z *= k; }
+    } else if (!ok) { const r = Math.hypot(x, y, z) || 1, k = SNOW_FALLBACK / r; x *= k; y *= k; z *= k; }
     const r = Math.hypot(x, y, z) || 1, j = 3 * i;
     P[j] = x; P[j + 1] = y; P[j + 2] = z;
     V[j] = -x / r * S_FALL[i]; V[j + 1] = -y / r * S_FALL[i]; V[j + 2] = -z / r * S_FALL[i];
@@ -828,6 +852,9 @@
     if (!fin(m.back)) m.back = C.CAM_BACK;
     if (!fin(m.up)) m.up = C.CAM_UP;
     if (!fin(m.pitch)) m.pitch = C.CAM_PITCH;
+    m.back = clamp(m.back, CAM_BACK_LIM[0], CAM_BACK_LIM[1]);   // 大きすぎる数も直す（デバッグの cam の範囲）
+    m.up = clamp(m.up, CAM_UP_LIM[0], CAM_UP_LIM[1]);
+    m.pitch = clamp(m.pitch, CAM_PITCH_LIM[0], CAM_PITCH_LIM[1]);
     for (let k = 0; k < s.lights.length; k++) { const L = s.lights[k]; if (!fin(L.t) || L.t < 0) L.t = 0; if (!fin(L.cool) || L.cool < 0) L.cool = 0; }
     for (let i = 0; i < s.people.length; i++) {
       const p = s.people[i], p0 = WORLD.people0[i % WORLD.people0.length];

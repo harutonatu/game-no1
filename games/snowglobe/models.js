@@ -1,5 +1,5 @@
-// models.js（ひよこの スノードーム）部品の形。外部のモデルは使わず、球・円錐・箱・円柱の組み立て。
-// 約束：docs/snowglobe-contract.md §4.4（第 2 版）。BufferGeometry は position・normal・color の 3 つだけ・index なし。
+// models.js（ペンギンの スノードーム）部品の形。外部のモデルは使わず、球・円錐・箱・円柱の組み立て。
+// 約束：docs/snowglobe-contract.md §4.4（第 3 版）。BufferGeometry は position・normal・color の 3 つだけ・index なし。
 // 向き：前＝+z、y が上。単位は logic.js の SCENE（§3.5）と同じ u。
 // 物の原点は足もと（y=0）。planet() だけは星の中心が原点。
 import * as THREE from "./vendor/three.module.min.js";
@@ -87,7 +87,7 @@ function prism(w, h, len, color, pos) {
 // ---------------------------------------------------------------- ペンギン（泳ぐ姿勢）
 // 原点＝お腹のいちばん下・前＝+z・背＝+y・左＝+x。ひれ 2 枚は別の形（付け根が原点。flipL は +x・flipR は −x へ伸びる）。
 export function penguin() {
-  const BK = 0x1d2330, WH = 0xf4f6fb, OR = 0xf39a2b, GR = 0x5a6070;
+  const BK = 0x34466e, EY = 0x1d2330, WH = 0xf4f6fb, OR = 0xf39a2b, GR = 0x5a6070;
   const recolor = (g, fn) => {
     const p = g.attributes.position, c = g.attributes.color;
     for (let v = 0; v < p.count; v++) {
@@ -103,10 +103,12 @@ export function penguin() {
   const head = part(sphere(0.075, 8, 6), BK, { pos: [0, 0.14, 0.12] });
   recolor(head, (x, y, z) => (z > 0.145 && Math.abs(x) > 0.045 && y < 0.15) ? WH : null);
   parts.push(head);
+  // 頭の上の白い目の斑点（後ろからも見える。小さな 2 つ）
+  for (const sx of [-1, 1]) parts.push(part(sphere(0.012, 4, 3), WH, { pos: [sx * 0.05, 0.18, 0.09] }));
   parts.push(part(cone(0.025, 0.06, 6), OR, { pos: [0, 0.13, 0.22], rot: [Math.PI / 2, 0, 0] }));
   for (const sx of [-1, 1]) {
     parts.push(part(sphere(0.018, 6, 4), WH, { pos: [sx * 0.06, 0.16, 0.15] }));
-    parts.push(part(sphere(0.010, 6, 4), BK, { pos: [sx * 0.068, 0.162, 0.164] }));
+    parts.push(part(sphere(0.010, 6, 4), EY, { pos: [sx * 0.068, 0.162, 0.164] }));
     // 足：後ろへ流した小さな三角（体に結合）
     parts.push(part(cone(0.025, 0.06, 3), OR, { pos: [sx * 0.04, 0.05, -0.23], rot: [-Math.PI / 2, 0, 0], scale: [1, 1, 0.4] }));
   }
@@ -125,6 +127,7 @@ export function penguin() {
     const o = part(g, BK);
     const nr = o.attributes.normal;
     recolor(o, (x, y, z, v) => nr.getY(v) < -0.5 ? GR : null);
+    recolor(o, (x) => Math.abs(x) > 0.13 ? WH : null);   // ひれの先を少し白く
     return o;
   };
   return {

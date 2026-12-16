@@ -775,7 +775,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
   /* ---- 空の球（不透明・1 回。夜空のグラデーション・雪山・オーロラ・三日月）。scene に直接・中心は原点 ---- */
   const skyGeo = own(new T.SphereGeometry(SKY_R, 24, 12));
   const sky = new T.Mesh(skyGeo, matSky);
-  sky.renderOrder = -1;
+  sky.renderOrder = 5;   // 不透明の最後（深さの判定はそのまま。ガラスは半透明列で必ずあと）
   sky.frustumCulled = false;
   sky.matrixAutoUpdate = false;
   scene.add(sky);
@@ -1175,6 +1175,7 @@ gl_PointSize = min(gl_PointSize, uMaxPt);
     // 物（家・教会・木など）の球：中心 n·(R_P + h/2)・半径 max(r, h/2)。地面より手前で当たったら その物の足もと
     let best = tg >= 0 ? tg : Infinity, bk = -1;
     for (let k = 0; k < SCENE.length; k++) {
+      if (!chunkOn[itemCi[k]]) continue;   // 隠れている区画の物は当たらない（見えない家へ向かわない）
       const it = SCENE[k];
       const h = num(it.h, 0), rr = Math.max(num(it.r, 0), h / 2);
       if (!(rr > 0)) continue;
@@ -1407,8 +1408,9 @@ void main() {
   vec3 p = normalize(vObj);
   float d1 = abs(dot(p, G1)), d2 = abs(dot(p, G2));
   float w1 = max(fwidth(d1), 1e-4), w2 = max(fwidth(d2), 1e-4);
-  float arc = max(1.0 - smoothstep(0.02 - w1, 0.02 + w1, d1), 1.0 - smoothstep(0.02 - w2, 0.02 + w2, d2));
-  a += 0.25 * arc * (1.0 - smoothstep(0.0, 0.02, min(d1, d2)) * 0.5);
+  float arc = max(1.0 - smoothstep(0.009 - w1, 0.009 + w1, d1), 1.0 - smoothstep(0.009 - w2, 0.009 + w2, d2));
+  arc *= smoothstep(0.45, 0.9, 1.0 - abs(dot(n, v)));   // ふちに寄せる（画面の中ほどは出さない）
+  a += 0.12 * arc;
   vec3 col = mix(vec3(0.72, 0.82, 1.0), vec3(1.0), clamp(arc + 0.5 * a, 0.0, 1.0));
   gl_FragColor = vec4(col, clamp(a, 0.0, 0.6));
 }`;

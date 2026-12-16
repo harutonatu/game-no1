@@ -1,5 +1,5 @@
 /* ペンギンの スノードーム：つなぎ（main.js）
- * 約束：docs/snowglobe-contract.md 第 2 版（§4.5〜§4.7・§6.2・§6.3）
+ * 約束：docs/snowglobe-contract.md 第 3 版（§4.5〜§4.7・§6.2・§6.3）
  * 使う部品：SnowLogic（中身・logic.js）・SnowRender（3D の絵・render.js〔module〕。`snowrender` の知らせで使えるようになる）・SnowInput（指・input.js）・YubiSfx（音）・YubiDebug（?debug=1）。
  * - 保存は snowglobe.help（"1" だけ有効）の 1 つだけ。壊れていても・書けなくても落ちない。ゲームの中身は保存しない。
  * - 物理は logic が固定刻み（1/120 秒）で回す。ここは dt（0.1 秒まで）を渡すだけ。隠れたら rAF を止め、戻ったら dt を 0 から。
