@@ -967,13 +967,15 @@ ONLY=CL22,CW17 M=MC62,MC63,MC64,MC65,MC66,MC67 PORT=8987 node tests/mutants/muta
 | MC60 ぼくのまち：表に戻ったとき、ほかで書き換わったかを見ない（古いページが書き戻す。X-20） | —（full だけ） | 検出（CW15） |
 | MC61 ぼくのまち：開き直しの知らせ（X-24）の目印を付けない | 見逃し（full だけで確かめる） | 検出（CW15） |
 
-### ペンギンの スノードームの変異テスト（MG1〜MG74。2026-12-16。約束 docs/snowglobe-contract.md §8・§10.1）
+### ペンギンの スノードームの変異テスト（MG1〜MG76。2026-12-16。約束 docs/snowglobe-contract.md §8・§10.1）
 
 ペンギンの スノードーム（`games/snowglobe/`）の中身の仕組みを変えたときだけ、この分だけ流します。
 
 ```sh
 # ロジック分（logic.js の MG）は GL だけで見つかる。画面側の MG は GW も足す（WORKERS=2）
-ONLY=GL1,GL2,…,GL18,GW1,…,GW18 M=MG1,MG2,…,MG74 PORT=8900 node tests/mutants/mutate.mjs full
+ONLY=GL1,GL2,…,GL18,GW1,…,GW18 M=MG1,MG2,…,MG76 PORT=8900 node tests/mutants/mutate.mjs full
 ```
 
 v99 の MG47〜MG55：道のそばの平ら（FLAT_IN_U）／山の先読み（MTN_LOOK_U）／周の最後に教会へ戻る／タップのあと旅へ戻る／月が時刻を見る／サンタが煙突に入る／タップが山の斜面に当たる（rayGround。GW4）／サンタが state.rng を使わない／そりが屋根へ降りる。MG56〜MG62（眺めるモード。GW17）：描くのを半分にする（watchSkips）／タップでもどる／Wake Lock を取る／指を離してから見張りを入れ直す／モード中は「？」を無効に／消したボタンの inert／入った直後の #watchHint。MG41 は `ALT_FLOOR: 0.20,`→`0,`、MG45 は render.js の `const vis = true;`。v100（決定 #98）の MG63〜MG66：カメラの前とペンギンの前のずれに上限をかけない（GL7）／circle のカメラの U を主役へ寄せない（GL7）／手前で速さを落とし始める距離が 1.0（GL4）／回る速さの上限が v99 の 1.3（GL3）。決定 #99 の MG67・MG68：そりの降りる点をずらさない（GL18）／SANTA_K だけ変えて SANTA_HALF_U を直さない（GW15）。v101（決定 #100）の MG69〜MG72：トナカイの脚を作らない（GW18）／箱のリボンを作らない（GW18）／箱を前の版の所（道の上）に置く（GL18）／1 軒の箱がみな同じ色（GL18）。流すときは `ONLY=GL18,GW18 M=MG69,MG70,MG71,MG72`。MG40 の置換元は `ARRIVE: 0.75,`。v102（決定 #101）の MG73・MG74：`#stage` を上の帯の下から始める（`top: 0` を戻す。GW10・GW17）／空の球に空の雪山を戻す（GW14）。流すときは `ONLY=GW10,GW14,GW17 M=MG73,MG74`。
+
+v103 の MG75・MG76（決定 #102）：カメラの前の回る速さの上限 `CAM_YAW_MAX` を 2 倍にする／上限をかけない → どちらも GL7 ⑩ が見つける。MG63（ずれに上限をかけない）は v103 から GL7 の「ずれが上限をこえて 1.5 秒続いたら上限の速さで回る」が見つける（`ONLY=GL7 M=MG63,MG75,MG76`）。

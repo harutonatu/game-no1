@@ -99,6 +99,7 @@
     CAM_BACK: 2.6, CAM_UP: 2.8, CAM_PITCH: 40 * DEG,
     CAM_TAU_UP: 0.5, CAM_TAU_FWD: 4.8, CAM_TAU_ALT: 1.0,
     CAM_LAG_MAX: 90 * DEG, CAM_LAG_W: 0.5,   // カメラの前とペンギンの前のずれの上限・こえた分を戻す速さ rad/s（circle 以外。決定 #98）
+    CAM_YAW_MAX: 0.25, CAM_YAW_ACC: 0.4,   // カメラの前 F が U のまわりに回る速さの上限 rad/s・その速さの変わり方の上限 rad/s²（どのモードでも。乗り物酔い対策。決定 #102）
     CAM_CIRC_MIX: 0.4,   // circle のカメラの U の目当てを、目当ての点から主役の方へ寄せる割合（決定 #98）
     CAM_SHAKE_T: 0.4, CAM_SHAKE_A: 0.06,
     N_SNOW: 1400, N_SNOW_CALM: 560, N_SNOW_MAX: 3000,
@@ -535,6 +536,7 @@
   const A_FWD = 1 - Math.exp(-STEP / C.CAM_TAU_FWD);
   const COS_ARRIVE = Math.cos(C.ARRIVE / R_P);
   const COS_LAG = Math.cos(C.CAM_LAG_MAX), LAG_STEP = C.CAM_LAG_W * STEP;
+  const YAW_DW = C.CAM_YAW_ACC * STEP;
   // 先読みの点（前へ j·MTN_LOOK_U。j = 0〜4）
   const LOOK_C = new Float64Array(5), LOOK_S = new Float64Array(5);
   for (let j = 0; j < 5; j++) { LOOK_C[j] = Math.cos(j * C.MTN_LOOK_U / R_P); LOOK_S[j] = Math.sin(j * C.MTN_LOOK_U / R_P); }
@@ -1010,7 +1012,7 @@
   }
   function camToChick(s) {
     const c = s.chick, m = s.cam;
-    m.Ux = c.ux; m.Uy = c.uy; m.Uz = c.uz; m.Fx = c.fx; m.Fy = c.fy; m.Fz = c.fz;
+    m.Ux = c.ux; m.Uy = c.uy; m.Uz = c.uz; m.Fx = c.fx; m.Fy = c.fy; m.Fz = c.fz; m.yw = 0;
     m.alt = c.altBase;
   }
   function newTour() { return { lap: 0, i: 0, n: 0, home: 2, tap: 0, way: new Int16Array(C.TOUR_MAX).fill(-1) }; }
@@ -1032,7 +1034,7 @@
       chick: { q: new Float64Array(4), alt: C.ALT_CRUISE, altBase: C.ALT_CRUISE, speed: C.V_CRUISE, yawRate: 0, ph: 0, tiltT: 0, hopT: 0,
         sw: 0, swA: C.SWIM_A_WANDER, swT: C.SWIM_T_WANDER, pitch: 0, glideT: 0, glideNext: 0,
         x: 0, y: 0, z: 0, ux: 0, uy: 0, uz: 0, fx: 0, fy: 0, fz: 0 },
-      cam: { Ux: 0, Uy: 1, Uz: 0, Fx: 0, Fy: 0, Fz: 1, alt: C.ALT_CRUISE, shakeT: 0, back: C.CAM_BACK, up: C.CAM_UP, pitch: C.CAM_PITCH },
+      cam: { Ux: 0, Uy: 1, Uz: 0, Fx: 0, Fy: 0, Fz: 1, yw: 0, alt: C.ALT_CRUISE, shakeT: 0, back: C.CAM_BACK, up: C.CAM_UP, pitch: C.CAM_PITCH },
       snow: null,
       lights: SCENE.map((it) => ({ id: it.id, t: 0, cool: 0 })),
       people: WORLD.people0.map((p) => ({ s: p.s, a: p.a, v: p.v, side: p.side, ph: p.ph, stopT: p.stopT })),
@@ -1289,7 +1291,26 @@
       Fx = c.fx - k2 * Ux; Fy = c.fy - k2 * Uy; Fz = c.fz - k2 * Uz;
       l = Math.hypot(Fx, Fy, Fz) || 1;
     }
-    m.Ux = Ux; m.Uy = Uy; m.Uz = Uz; m.Fx = Fx / l; m.Fy = Fy / l; m.Fz = Fz / l;
+    Fx /= l; Fy /= l; Fz /= l;
+    // 回る速さの上限（決定 #102）：前の F を今の U に直交させた向き o から、上で出した F までの U のまわりの角 δ を、
+    // 速さ yw（rad/s）で回す分だけにする。yw は δ/STEP へ 1 刻みに CAM_YAW_ACC·STEP までだけ近づき、|yw| ≦ CAM_YAW_MAX
+    {
+      const ko = m.Fx * Ux + m.Fy * Uy + m.Fz * Uz;
+      let ox = m.Fx - ko * Ux, oy = m.Fy - ko * Uy, oz = m.Fz - ko * Uz;
+      const ol = Math.hypot(ox, oy, oz);
+      if (ol > 1e-6) {
+        ox /= ol; oy /= ol; oz /= ol;
+        // w ＝ U × o（o から U のまわりに +90° の向き）
+        const wx = Uy * oz - Uz * oy, wy = Uz * ox - Ux * oz, wz = Ux * oy - Uy * ox;
+        const d = Math.atan2(Fx * wx + Fy * wy + Fz * wz, Fx * ox + Fy * oy + Fz * oz);
+        const yw0 = fin(m.yw) ? m.yw : 0;
+        const yw = clamp(clamp(d / STEP, yw0 - YAW_DW, yw0 + YAW_DW), -C.CAM_YAW_MAX, C.CAM_YAW_MAX);
+        const a = yw * STEP, ca = Math.cos(a), sa = Math.sin(a);
+        Fx = ca * ox + sa * wx; Fy = ca * oy + sa * wy; Fz = ca * oz + sa * wz;
+        m.yw = yw;
+      } else m.yw = 0;
+    }
+    m.Ux = Ux; m.Uy = Uy; m.Uz = Uz; m.Fx = Fx; m.Fy = Fy; m.Fz = Fz;
     // 高さは max(altBase, Hc − up + CAM_GCLEAR) へ（うねり・hop にはついていかない。山を越えた後ろの斜面でめり込まない）
     const aT = Math.max(c.altBase, Hc - up + C.CAM_GCLEAR);
     m.alt = aT + (m.alt - aT) * E_CALT;
@@ -1420,6 +1441,8 @@
     else if (!(fin(g.x) && fin(g.y) && fin(g.z)) || Math.hypot(g.x, g.y, g.z) < 1e-6) backToWay(s);
     const m = s.cam;
     if (!(fin(m.Ux) && fin(m.Uy) && fin(m.Uz) && fin(m.Fx) && fin(m.Fy) && fin(m.Fz)) || Math.hypot(m.Ux, m.Uy, m.Uz) < 1e-6) camToChick(s);
+    if (!fin(m.yw)) m.yw = 0;
+    m.yw = clamp(m.yw, -C.CAM_YAW_MAX, C.CAM_YAW_MAX);
     if (!fin(m.alt)) m.alt = c.altBase;
     m.alt = clamp(m.alt, C.ALT_MIN, ALT_TOP);
     if (!fin(m.shakeT) || m.shakeT < 0) m.shakeT = 0;

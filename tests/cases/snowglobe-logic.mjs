@@ -107,11 +107,11 @@ export const tests = [
       check('公開する物が §4.2 の 15 個だけ・凍っている・WORLD.items === SCENE', Object.keys(L).sort().join() === names.slice().sort().join() && Object.isFrozen(L) && Object.isFrozen(L.CONST) && Object.isFrozen(L.WORLD) && Object.isFrozen(L.SCENE) && L.SCENE.every(Object.isFrozen) && L.WORLD.items === L.SCENE && Object.isFrozen(L.WORLD.streets[0].n) && Object.isFrozen(L.WORLD.people0[0]) && Object.isFrozen(L.WORLD.villages[0].n) && Object.isFrozen(L.WORLD.peaks[0].n) && Object.isFrozen(L.WORLD.ranges[0]) && Object.isFrozen(L.CONST.HOUSE_TOP[0]), Object.keys(L));
       const s = L.create(1, {});
       const keys = (o) => Object.keys(o).sort().join(',');
-      check('state の形が §4.2 のとおり（v:4・tour・santa・chick に sw swA swT pitch glideT glideNext・cam に alt back up pitch・d と beta は無い・人 18）',
+      check('state の形が §4.2 のとおり（v:4・tour・santa・chick に sw swA swT pitch glideT glideNext・cam に alt back up pitch yw・d と beta は無い・人 18）',
         s.v === 4 && keys(s) === 'acc,calm,cam,chick,goal,lights,mode,people,recent,rng,santa,shakeT,snow,t,tour,v,wobT,wph1,wph2' &&
         keys(s.goal) === 'k,t,x,y,z' && s.recent instanceof Int16Array && s.recent.length === 4 &&
         keys(s.chick) === 'alt,altBase,fx,fy,fz,glideNext,glideT,hopT,ph,pitch,q,speed,sw,swA,swT,tiltT,ux,uy,uz,x,y,yawRate,z' && s.chick.q instanceof Float64Array && s.chick.q.length === 4 &&
-        keys(s.cam) === 'Fx,Fy,Fz,Ux,Uy,Uz,alt,back,pitch,shakeT,up' && !('d' in s.cam) && !('beta' in s.cam) &&
+        keys(s.cam) === 'Fx,Fy,Fz,Ux,Uy,Uz,alt,back,pitch,shakeT,up,yw' && s.cam.yw === 0 && !('d' in s.cam) && !('beta' in s.cam) &&
         s.snow.pos instanceof Float32Array && s.snow.vel instanceof Float32Array && s.snow.rest instanceof Float32Array && s.snow.pos.length === 3 * s.snow.n && s.snow.rest.length === s.snow.n &&
         s.lights.length === L.SCENE.length && s.lights.every((x, i) => x.id === L.SCENE[i].id && x.t === 0 && x.cool === 0) &&
         s.people.length === 18 && s.people.every((p) => keys(p) === 'a,ph,s,side,stopT,v') && badNums(s).length === 0,
@@ -424,7 +424,7 @@ export const tests = [
     },
   },
   {
-    id: 'GL7', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：カメラ（飛行視点：中心からの距離が [R_P+ALT_MIN+CAM_UP−0.15, R_P+MTN_H[0]+ALT_MAX+CAM_UP+0.15]・R_GLASS−1 より内・地面と家にめり込まない・ペンギンが山に隠れない・ペンギンへの向きと見る向き ≦ 30°・見る向きの回る速さ ≦ 0.9 rad/s・circle の 6 秒で見る向きの変わり ≦ 20°・ゆらす で 0.4 秒ゆれる・calm はゆれない・上は直交で長さ 1・out を返す・星の裏でも同じ・峰の上でも ③④⑤⑨）',
+    id: 'GL7', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：カメラ（飛行視点：中心からの距離が [R_P+ALT_MIN+CAM_UP−0.15, R_P+MTN_H[0]+ALT_MAX+CAM_UP+0.15]・R_GLASS−1 より内・地面と家にめり込まない・ペンギンが山に隠れない・ペンギンへの向きと見る向き ≦ 30°・見る向きの回る速さ ≦ 0.5 rad/s・カメラの前の回る速さ ≦ CAM_YAW_MAX〔0.25 rad/s〕・その変わり ≦ CAM_YAW_ACC・ずれが上限をこえたら上限の速さで戻す・circle の 6 秒で見る向きの変わり ≦ 20°・ゆらす で 0.4 秒ゆれる・calm はゆれない・上は直交で長さ 1・out を返す・星の裏でも同じ・峰の上でも ③④⑤⑨）',
     run({ check, root, tier }) {
       const L = load(root);
       const C = L.CONST;
@@ -468,7 +468,7 @@ export const tests = [
             maxA = Math.max(maxA, a);
             if (a > 30 * DEG) bad.a.length < 3 && bad.a.push([s0, q.t, a / DEG]);
             if (Math.abs(dot(v, [k.ux, k.uy, k.uz])) > 1e-9 || !near(len(k.ux, k.uy, k.uz), 1, 1e-9)) bad.up.length < 3 && bad.up.push([s0, q.t]);
-            if (pv && q.cam.shakeT === 0) { const w = ang(pv, v) * 60; maxW = Math.max(maxW, w); if (w > 0.9) bad.w.length < 3 && bad.w.push([s0, q.t, w]); }
+            if (pv && q.cam.shakeT === 0) { const w = ang(pv, v) * 60; maxW = Math.max(maxW, w); if (w > 0.5) bad.w.length < 3 && bad.w.push([s0, q.t, w]); }
             pv = v;
           });
         }
@@ -481,7 +481,7 @@ export const tests = [
       check(`② カメラの足もとから r＋0.3 以内の物の上では |P| − R_P − g − h ≧ 0.5（家にめり込まない。物の上を通った刻み ${m.near0}）`, m.bad.bury.length === 0 && m.near0 > 50, { bad: m.bad.bury, n: m.near0 });
       check(`⑨ カメラ → ペンギンの線分の 7 点がどれも地面より 0.1 以上上（ペンギンが山に隠れない。最小 ${m.minSeg.toFixed(3)}）`, m.bad.seg.length === 0, m.bad.seg);
       check(`③ ペンギンへの向きと見る向きの角 ≦ 30°（最大 ${(m.maxA / DEG).toFixed(1)}°）`, m.bad.a.length === 0, m.bad.a);
-      check(`④ 見る向きの回る速さ ≦ 0.9 rad/s（ゆれていない刻み・最大 ${m.maxW.toFixed(3)}）`, m.bad.w.length === 0 && m.maxW > 0.01, m.bad.w);
+      check(`④ 見る向きの回る速さ ≦ 0.5 rad/s（v103。決定 #102。ゆれていない刻み・最大 ${m.maxW.toFixed(3)}）`, m.bad.w.length === 0 && m.maxW > 0.01, m.bad.w);
       check('⑦ 上の向きは見る向きに直交・長さ 1', m.bad.up.length === 0, m.bad.up);
       // ⑧ 星の裏（−y の上に placeChick）でも ①〜④
       const f = measure(tier === 'full' ? 10 : 4, true);
@@ -512,7 +512,7 @@ export const tests = [
             if (q.mode === 'circle' && q.t < 6) mv = Math.max(mv, ang(vv0, v));
             const a = ang([c.x - k.x, c.y - k.y, c.z - k.z], v); pA = Math.max(pA, a);
             if (a > 30 * DEG) pb.a.length < 3 && pb.a.push([pi, q.t, a / DEG]);
-            if (pv && q.cam.shakeT === 0) { const w = ang(pv, v) * 60; pW = Math.max(pW, w); if (w > 0.9) pb.w.length < 3 && pb.w.push([pi, q.t, w]); }
+            if (pv && q.cam.shakeT === 0) { const w = ang(pv, v) * 60; pW = Math.max(pW, w); if (w > 0.5) pb.w.length < 3 && pb.w.push([pi, q.t, w]); }
             pv = v;
             const sc = segClear(k, c); pS = Math.min(pS, sc);
             if (sc < 0.1) pb.seg.length < 3 && pb.seg.push([pi, q.t, sc]);
@@ -520,7 +520,7 @@ export const tests = [
           pV = Math.max(pV, mv);
           if (mv > 20 * DEG) pb.v.push([pi, mv / DEG]);
         }
-        check(`峰の上（峰 0・3・6・9）でも ③ 角 ≦ 30°（最大 ${(pA / DEG).toFixed(1)}°）・④ ≦ 0.9 rad/s（最大 ${pW.toFixed(3)}）・⑤ circle の 6 秒の変わり ≦ 20°（最大 ${(pV / DEG).toFixed(1)}°）・⑨ 線分が地面より 0.1 以上上（最小 ${pS.toFixed(3)}）`,
+        check(`峰の上（峰 0・3・6・9）でも ③ 角 ≦ 30°（最大 ${(pA / DEG).toFixed(1)}°）・④ ≦ 0.5 rad/s（最大 ${pW.toFixed(3)}）・⑤ circle の 6 秒の変わり ≦ 20°（最大 ${(pV / DEG).toFixed(1)}°）・⑨ 線分が地面より 0.1 以上上（最小 ${pS.toFixed(3)}）`,
           Object.values(pb).every((b) => b.length === 0), pb);
       }
       // wander では F が ペンギンの f を追う（⑤ の空振り防止）
@@ -531,26 +531,48 @@ export const tests = [
       L.placeChick(c5, 0.01, -1, 0.02);   // 目当てから遠い所（6 秒で着かない）
       c5.cam.Fx = -c5.chick.fx; c5.cam.Fy = -c5.chick.fy; c5.cam.Fz = -c5.chick.fz;
       c5.cam.Fx += 0.3 * tl[0]; c5.cam.Fy += 0.3 * tl[1]; c5.cam.Fz += 0.3 * tl[2];
-      // CAM_TAU_FWD 4.8（決定 #98）：上限 CAM_LAG_MAX をこえた分は CAM_LAG_W で戻すので 2 秒で上限の中、9 秒で 30° 以内
-      run(L, c5, 2);
-      const lag2 = ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick));
-      run(L, c5, 7);
-      check(`wander の間は F が ペンギンの f を追う（真後ろ近くから 2 秒で CAM_LAG_MAX 以内〔${(lag2 / DEG).toFixed(1)}°〕・9 秒で 30° 以内）`, c5.mode !== 'circle' && lag2 <= C.CAM_LAG_MAX + 1 * DEG && ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) < 30 * DEG, [lag2 / DEG, ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick)) / DEG]);
-      // ずれの上限（決定 #98）：circle 以外で、上限の中に入ったあとは 回り続けても CAM_LAG_MAX＋25° をこえない
+      // v103（決定 #102）：F は U のまわりに CAM_YAW_MAX（0.25 rad/s）までしか回らない。真後ろ近く（163°）から 14 秒で 35° 以内（実測 31°）
+      const lag0 = ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick));
+      run(L, c5, 14);
+      const lag14 = ang([c5.cam.Fx, c5.cam.Fy, c5.cam.Fz], F(c5.chick));
+      check(`wander の間は F が ペンギンの f を追う（真後ろ近く〔${(lag0 / DEG).toFixed(1)}°〕から 14 秒で 35° 以内〔${(lag14 / DEG).toFixed(1)}°〕）`, c5.mode !== 'circle' && lag0 > 150 * DEG && lag14 < 35 * DEG, [lag0 / DEG, lag14 / DEG]);
+      // ⑩ カメラの前の回る速さ（決定 #102）：前の刻みの F を今の U に直交させた向きから今の F までの角 ÷ 刻み ≦ CAM_YAW_MAX・
+      //    その速さ（向きつき）の 1 刻みの変わり ≦ CAM_YAW_ACC·刻み（急に回り出さない）。どのモードでも（タップあり＝go・circle・wander、calm も）
+      //    ずれの上限（決定 #98）：circle 以外で、ずれが CAM_LAG_MAX＋5° をこえて（175° 未満で）1.5 秒続いた刻みは、CAM_YAW_MAX の 99% 以上で回っている（上限をこえた分を戻す。MG63）
       {
-        let mx = 0, nIn = 0;
+        let mxW = 0, mxA = 0, n = 0, nLag = 0, longF = 0, sumF = 0, nNC = 0;
+        const bw = [], ba = [], bl = [];
         for (let k = 1; k <= 6; k++) {
-          const q0 = L.create(k, { snow: 0 }), rr = lcg(k * 7);
-          let inCap = false;
-          run(L, q0, 120, () => (rr() < 0.003 ? tapIn(randDir(rr)) : {}), 1 / 60, (q) => {
-            if (q.mode === 'circle') { inCap = false; return; }
-            const m = q.cam, Uc = [m.Ux, m.Uy, m.Uz], f = F(q.chick), kk = dot(f, Uc);
-            const a = ang([m.Fx, m.Fy, m.Fz], [f[0] - kk * Uc[0], f[1] - kk * Uc[1], f[2] - kk * Uc[2]]);
-            if (a <= C.CAM_LAG_MAX + 1e-6) inCap = true;
-            if (inCap) { nIn++; mx = Math.max(mx, a); }
-          });
+          for (const calm of [false, true]) {
+            if (calm && k > 2) continue;
+            const q0 = L.create(k, { snow: 0, calm }), rr = lcg(k * 7);
+            let pF = null, pw = null, over = 0, runF = 0;
+            // 1/120 秒ごと（STEP と同じ。1 回に 1 刻み）に測る。タップの割合は 1/60 秒ごとの 0.003 と同じ見込み
+            run(L, q0, 180, () => (rr() < 0.0015 ? tapIn(randDir(rr)) : {}), 1 / 120, (q) => {
+              const m = q.cam, Uc = [m.Ux, m.Uy, m.Uz], Fc = [m.Fx, m.Fy, m.Fz];
+              let w = null;
+              if (pF) {
+                const kq = dot(pF, Uc), o = unit([pF[0] - kq * Uc[0], pF[1] - kq * Uc[1], pF[2] - kq * Uc[2]]);
+                w = Math.atan2(dot(Fc, cross(Uc, o)), dot(Fc, o)) * 120;
+                n++;
+                if (Math.abs(w) > mxW) mxW = Math.abs(w);
+                if (Math.abs(w) > Math.min(C.CAM_YAW_MAX, 0.25) + 1e-9) bw.length < 3 && bw.push([k, calm, q.t, w]);
+                if (pw !== null) { const a = Math.abs(w - pw) * 120; if (a > mxA) mxA = a; if (a > Math.min(C.CAM_YAW_ACC, 0.4) + 1e-6) ba.length < 3 && ba.push([k, calm, q.t, a]); }
+              }
+              pF = Fc; pw = w;
+              if (q.mode === 'circle') { over = 0; runF = 0; return; }
+              nNC++;
+              const f = F(q.chick), kk = dot(f, Uc), a = ang(Fc, [f[0] - kk * Uc[0], f[1] - kk * Uc[1], f[2] - kk * Uc[2]]);
+              if (a > 120 * DEG) { sumF++; runF++; if (runF > longF) longF = runF; } else runF = 0;
+              if (a > C.CAM_LAG_MAX + 5 * DEG && a < 175 * DEG) over++; else over = 0;
+              if (over >= 180 && w !== null) { nLag++; if (Math.abs(w) < 0.99 * C.CAM_YAW_MAX) bl.length < 3 && bl.push([k, calm, q.t, a / DEG, w]); }
+            });
+          }
         }
-        check(`カメラの前とペンギンの前のずれ：circle 以外で上限の中に入ったあとは CAM_LAG_MAX＋25° 以下（最大 ${(mx / DEG).toFixed(1)}°・刻み ${nIn}）`, mx <= C.CAM_LAG_MAX + 25 * DEG && nIn > 10000, mx / DEG);
+        check(`⑩ カメラの前の回る速さ ≦ min(CAM_YAW_MAX ${C.CAM_YAW_MAX}, 0.25) rad/s（種 1〜6＋calm 1〜2・180 秒・タップあり・1/120 秒の毎刻み ${n}・最大 ${mxW.toFixed(4)}）・その変わり ≦ min(CAM_YAW_ACC ${C.CAM_YAW_ACC}, 0.4) rad/s²（最大 ${mxA.toFixed(3)}）`,
+          bw.length === 0 && ba.length === 0 && mxW > 0.95 * C.CAM_YAW_MAX && n > 170000, { bw, ba });
+        check(`ずれの上限：circle 以外でずれが CAM_LAG_MAX＋5° をこえて 1.5 秒続いたら、CAM_YAW_MAX の 99% 以上で回る（刻み ${nLag}）。参考：ずれ 120° 超の割合 ${(100 * sumF / nNC).toFixed(1)}%・最長 ${(longF / 120).toFixed(1)} 秒（≦ 14 秒）`,
+          bl.length === 0 && nLag > 2000 && longF <= 14 * 120, { bl, longF: longF / 120 });
       }
       check('cam.alt は altBase へ近づく（うねりにはついていかない）', (() => { const z = L.create(4, { snow: 0 }); let m2 = 0; run(L, z, 20, {}, 1 / 60, (q) => { m2 = Math.max(m2, Math.abs(q.cam.alt - q.chick.altBase)); }); return m2 < 0.5 && Math.abs(z.cam.alt - z.chick.alt) > 0 && near(z.cam.alt, z.chick.altBase, 0.4); })(), null);
       // §3.10.3 の式
@@ -608,15 +630,15 @@ export const tests = [
       check('外から壊された q・alt・speed・yawRate・mode・cam・t でも落ちず、有限に戻す（mode は wander）', ok && badNums(br).length === 0 && br.mode === 'wander' && near(Math.hypot(...br.chick.q), 1, 1e-9) && br.chick.alt >= C.ALT_MIN && br.chick.alt <= C.ALT_MAX, badNums(br));
       // 第 3 版で増えた項目（dt 0 で repair だけ通す）
       const fx = (set) => { const z = L.create(1, { snow: 0 }); set(z); let thr = false; try { L.step(z, {}, 0); } catch (e) { thr = true; } return thr ? null : z; };
-      const r1 = fx((z) => { const c = z.chick; c.sw = NaN; c.swA = NaN; c.swT = NaN; c.pitch = NaN; c.glideT = NaN; c.glideNext = NaN; z.cam.alt = NaN; z.cam.back = NaN; z.cam.up = 'x'; z.cam.pitch = Infinity; });
-      check('数でない sw → 0・swA → SWIM_A_WANDER・swT → SWIM_T_WANDER・pitch → 0・glideT → 0・glideNext → GLIDE_EVERY[0]・cam.alt → altBase・cam.back/up/pitch → CONST',
+      const r1 = fx((z) => { const c = z.chick; c.sw = NaN; c.swA = NaN; c.swT = NaN; c.pitch = NaN; c.glideT = NaN; c.glideNext = NaN; z.cam.alt = NaN; z.cam.back = NaN; z.cam.up = 'x'; z.cam.pitch = Infinity; z.cam.yw = NaN; });
+      check('数でない sw → 0・swA → SWIM_A_WANDER・swT → SWIM_T_WANDER・pitch → 0・glideT → 0・glideNext → GLIDE_EVERY[0]・cam.alt → altBase・cam.back/up/pitch → CONST・cam.yw → 0',
         r1 && r1.chick.sw === 0 && r1.chick.swA === C.SWIM_A_WANDER && r1.chick.swT === C.SWIM_T_WANDER && r1.chick.pitch === 0 && r1.chick.glideT === 0 && r1.chick.glideNext === C.GLIDE_EVERY[0] &&
-        r1.cam.alt === r1.chick.altBase && r1.cam.back === C.CAM_BACK && r1.cam.up === C.CAM_UP && r1.cam.pitch === C.CAM_PITCH, r1 && [r1.chick, r1.cam]);
+        r1.cam.alt === r1.chick.altBase && r1.cam.back === C.CAM_BACK && r1.cam.up === C.CAM_UP && r1.cam.pitch === C.CAM_PITCH && r1.cam.yw === 0, r1 && [r1.chick, r1.cam]);
       const r2 = fx((z) => { const c = z.chick; c.swA = -1; c.swT = 0.2; c.pitch = 5; c.glideT = -3; c.glideNext = -1; z.cam.alt = 99; });
       check('負の swA → SWIM_A_WANDER・swT ≦ 0.2 → SWIM_T_WANDER・pitch は ±PITCH_MAX に切る・負の glideT → 0・負の glideNext → GLIDE_EVERY[0]・cam.alt は [ALT_MIN, MTN_H[0]＋ALT_MAX] に切る',
         r2 && r2.chick.swA === C.SWIM_A_WANDER && r2.chick.swT === C.SWIM_T_WANDER && r2.chick.pitch === C.PITCH_MAX && r2.chick.glideT === 0 && r2.chick.glideNext === C.GLIDE_EVERY[0] && r2.cam.alt === C.MTN_H[0] + C.ALT_MAX, r2 && [r2.chick, r2.cam]);
-      const r5 = fx((z) => { z.cam.back = 1e6; z.cam.up = 1e6; z.cam.pitch = 1e6; }), r6 = fx((z) => { z.cam.back = -1e6; z.cam.up = 0; z.cam.pitch = -1; });
-      check('大きすぎる・小さすぎる cam.back は 1.2〜5・up は 0.5〜3・pitch は 10〜70° に切る（1e6・−1e6 でも）', r5 && r5.cam.back === 5 && r5.cam.up === 3 && near(r5.cam.pitch, 70 * DEG, 1e-12) && r6 && r6.cam.back === 1.2 && r6.cam.up === 0.5 && near(r6.cam.pitch, 10 * DEG, 1e-12) && badNums(L.camera(r5)).length === 0, r5 && [r5.cam, r6 && r6.cam]);
+      const r5 = fx((z) => { z.cam.back = 1e6; z.cam.up = 1e6; z.cam.pitch = 1e6; z.cam.yw = 1e6; }), r6 = fx((z) => { z.cam.back = -1e6; z.cam.up = 0; z.cam.pitch = -1; z.cam.yw = -1e6; });
+      check('大きすぎる・小さすぎる cam.back は 1.2〜5・up は 0.5〜3・pitch は 10〜70°・yw は ±CAM_YAW_MAX に切る（1e6・−1e6 でも）', r5 && r5.cam.yw === C.CAM_YAW_MAX && r6 && r6.cam.yw === -C.CAM_YAW_MAX && r5.cam.back === 5 && r5.cam.up === 3 && near(r5.cam.pitch, 70 * DEG, 1e-12) && r6 && r6.cam.back === 1.2 && r6.cam.up === 0.5 && near(r6.cam.pitch, 10 * DEG, 1e-12) && badNums(L.camera(r5)).length === 0, r5 && [r5.cam, r6 && r6.cam]);
       const r3 = fx((z) => { z.chick.pitch = -9; z.chick.sw = Infinity; });
       check('pitch −9 → −PITCH_MAX・sw Infinity → 0', r3 && r3.chick.pitch === -C.PITCH_MAX && r3.chick.sw === 0, r3 && r3.chick);
       const r4 = fx((z) => { const c = z.chick; c.sw = NaN; c.swA = NaN; c.swT = -1; c.pitch = NaN; c.glideT = NaN; c.glideNext = NaN; z.cam.alt = NaN; z.cam.back = null; z.cam.up = undefined; z.cam.pitch = '1'; });
