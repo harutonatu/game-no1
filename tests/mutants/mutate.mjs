@@ -723,8 +723,12 @@ const M = [
   ['MG54 ペンギンの スノードーム：サンタが state.rng を使う（ペンギンの動きがサンタで変わる。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const santaRnd = (s) => rnd(s.santa);', 'const santaRnd = (s) => rnd(s);'],
   ['MG55 ペンギンの スノードーム：そりが屋根でなく地面へ降りる（land の目当ての高さを roof でなく g に。見つける：GL18）', 'ルール', 'games/snowglobe/logic.js', 'const aEnd = roofAlt(k) + 0.02;', 'const aEnd = SCENE[k].g + 0.02;'],
   ['MG56 ペンギンの スノードーム：眺めるモードで描くのを半分にしない（watchSkips が増えない。見つける：GW17）', '画面', 'games/snowglobe/main.js', 'watchSkipFlag = watching ? !watchSkipFlag : false;', 'watchSkipFlag = false;'],
-  ['MG57 ペンギンの スノードーム：眺めるモードがタップでもどらない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'if (watching && e.isTrusted !== false) setWatching(false); }, true);', 'if (false) setWatching(false); }, true);'],
+  ['MG57 ペンギンの スノードーム：眺めるモードがタップでもどらない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'if (!watching || e.isTrusted === false) return;', 'return;'],
   ['MG58 ペンギンの スノードーム：眺めるモードで Wake Lock を取らない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'if (on) requestWake(); else releaseWake();', 'if (on) { } else releaseWake();'],
+  ['MG59 ペンギンの スノードーム：もどしたタップの見張りを、指を離してから入れ直さない（長押しのタップが行き先になる）（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'const done = () => { watchGuardUntil = nowMs() + 300; ', 'const done = () => { '],
+  ['MG60 ペンギンの スノードーム：眺めるモード中も「？」キーであそびかたが開く（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'onHelp() { if (watching) return; toggleHelp(); }', 'onHelp() { toggleHelp(); }'],
+  ['MG61 ペンギンの スノードーム：消したボタンに inert を付けない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'e.inert = on; ', ''],
+  ['MG62 ペンギンの スノードーム：入った直後の #watchHint を出さない（見つける：GW17）', '画面', 'games/snowglobe/main.js', 'hint.hidden = !on;', 'hint.hidden = true;'],
 ];
 const tiers = which === 'both' ? ['smoke', 'full'] : [which];
 const PICK = process.env.M ? process.env.M.split(',') : null;

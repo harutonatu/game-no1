@@ -393,11 +393,11 @@ export const tests = [
   {
     id: 'GW6', tier: 'full', title: 'スノードーム 構図（飛行視点）：iPhone 15・15 Pro Max の縦横で、ループを止めて時刻を決め（5・7.3・20・41 秒）、さらに峰の上（goto { peak: 0 }・advance(2)）で __snow.project() の chick・horizon：地平線とペンギンの y・x が B の実測に余りを足した範囲・上の行が空の色（月とサンタの点は除く）・下の行が地面か物',
     async run({ browser, check }) {
-      // 範囲：B の実測（縦：地平線 y −0.122〜0.002・ペンギン x −0.074〜0.269・y 0.026〜0.237／横：地平線 −0.391〜−0.185・ペンギン y −0.143〜0.212）に余りを足した物。
+      // v99 レビュー後（決定 #96。PORT_SHIFT・LAND_SHIFT 0.30。start・5・7.3・20・41 秒・峰 0・3・6・9 の実測：縦 地平線 −0.112〜0.014・ペンギン x −0.075〜0.236・y −0.022〜0.166／横 地平線 −0.342〜−0.150・ペンギン y −0.201〜0.089）に余りを足した。以前の B の実測（縦：地平線 y −0.122〜0.002・ペンギン x −0.074〜0.269・y 0.026〜0.237／横：地平線 −0.391〜−0.185・ペンギン y −0.143〜0.212）に余りを足した物。
       // 約束 §8.2 の第 4 版の外枠（縦の地平線 [−0.2, 0.35]・ペンギン y [0.0, 0.6]・横の地平線 [−0.45, 0.15]・ペンギン y [−0.2, 0.55]）の内側に収める
       const RANGE = {
-        port: { hor: [-0.2, 0.1], penY: [0.0, 0.4], penX: [-0.4, 0.5] },
-        land: { hor: [-0.45, -0.1], penY: [-0.2, 0.35], penX: [-0.5, 0.5] },
+        port: { hor: [-0.2, 0.1], penY: [-0.1, 0.4], penX: [-0.4, 0.5] },
+        land: { hor: [-0.45, -0.1], penY: [-0.35, 0.3], penX: [-0.5, 0.5] },
       };
       for (const v of [...PORTRAITS(), ...LANDSCAPES()]) {
         const portrait = v.h > v.w;
@@ -415,13 +415,16 @@ export const tests = [
           check(`${lb}：画面のいちばん上の行が空の色（${rows.top ? rows.top.sky : '?'}/${rows.top ? rows.top.n : '?'} 点。月・サンタの近くは除く。読んだ色 ${JSON.stringify(rows.top && rows.top.seen)}）`, !rows.err && rows.top.sky >= rows.top.n * 0.9, rows);
           check(`${lb}：画面のいちばん下の行の真ん中の半分が地面か物（pick が当たる ${rows.bot ? rows.bot.ground : '?'}/${rows.bot ? rows.bot.n : '?'} 点。外れ ${JSON.stringify(rows.bot && rows.bot.miss)}）`, !rows.err && rows.bot.ground === rows.bot.n, rows);
         };
+        await measure(`${v.label}（はじめ）`);
         for (const T of [5, 7.3, 20, 41]) {
           await page.evaluate((T) => { const s = window.__snow.state(); window.__snow.advance(Math.max(0, T - s.t)); }, T);
           await measure(`${v.label}（${T} 秒）`);
         }
-        // 峰の上（山脈 0 の主峰）
-        await page.evaluate(() => { const S = window.__snow, L = S.logic, n = L.WORLD.peaks[0].n; L.placeChick(S.state(), n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]); S.advance(2); });
-        await measure(`${v.label}（峰の上）`);
+        // 峰の上（山脈 0・3・6・9 の主峰）
+        for (const pk of [0, 3, 6, 9]) {
+          await page.evaluate((pk) => { const S = window.__snow, L = S.logic, n = L.WORLD.peaks[pk].n; L.placeChick(S.state(), n.x !== undefined ? n.x : n[0], n.y !== undefined ? n.y : n[1], n.z !== undefined ? n.z : n[2]); S.advance(2); }, pk);
+          await measure(`${v.label}（峰 ${pk} の上）`);
+        }
         await ctx.close();
       }
     },
@@ -569,7 +572,7 @@ export const tests = [
       const lim = (s) => s && s.calls > 0 && s.calls <= 16 && s.triangles > 0 && s.triangles <= 50000 && s.transparent <= 1 && s.lights <= 2 && s.pointLights === 0 && s.shadow === false && s.snow <= 3000 && s.gifts <= 12;
       const a = await pick();
       check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦5 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 1400）`, lim(a) && a.snow === 1400, a);
-      check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦10）・gifts ${a.gifts}（≦12）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 10 && a.gifts <= 12, a);
+      check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦8）・gifts ${a.gifts}（≦12）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 8 && a.gifts <= 12, a);
       check(`ピクセル比は端末のまま（dpr ${a.dpr}。この画面は 2）`, a.dpr === 2, a);
       // 6 つの村・2 つの林・峰 4・山の家 1 の上
       const spots = [['村 +x', [1, 0, 0]], ['村 −x', [-1, 0, 0]], ['村 +y', [0, 1, 0]], ['村 −y', [0, -1, 0]], ['村 +z', [0, 0, 1]], ['村 −z', [0, 0, -1]],
@@ -585,7 +588,7 @@ export const tests = [
           }
           const ok = L.placeChick(S.state(), n[0], n[1], n[2]); S.advance(1); return { ok, st: S.stats() };
         }, at);
-        const good = s.ok && lim(s.st) && s.st.movers === 18 && s.st.chunks === 12 && s.st.chunksVisible <= 10;
+        const good = s.ok && lim(s.st) && s.st.movers === 18 && s.st.chunks === 12 && s.st.chunksVisible <= 8;
         per.push(`${name} ${s.st.calls}/${s.st.triangles}/${s.st.chunksVisible}`);
         if (!good) bad.push({ name, s });
         worst.calls = Math.max(worst.calls, s.st.calls); worst.triangles = Math.max(worst.triangles, s.st.triangles); worst.vis = Math.max(worst.vis, s.st.chunksVisible);
@@ -608,6 +611,15 @@ export const tests = [
         const r = await d.page.evaluate(async () => { const D = window.YubiDebug; const u = async (n, a) => { const v = await D.run(n, a); return v && v.ok ? v.result : { error: v && v.error }; }; return { lo: await u('cam', { back: 0, up: 0, pitch: 0 }), hi: await u('cam', { back: 99, up: 99, pitch: 99 }), sc: await u('scale', { k: 99 }), sc0: await u('scale', { k: 0.1 }) }; });
         check(`デバッグの cam は back 1.2〜5・up 0.5〜3・pitch 10〜70 度に切る（${JSON.stringify(r.lo)}／${JSON.stringify(r.hi)}）`, r.lo && r.hi && r.lo.back === 1.2 && r.lo.up === 0.5 && Math.abs(r.lo.pitch - 10) < 0.01 && r.hi.back === 5 && r.hi.up === 3 && Math.abs(r.hi.pitch - 70) < 0.01, r);
         check(`デバッグの scale は 0.8〜2.0 に切る（${JSON.stringify(r.sc0)}／${JSON.stringify(r.sc)}）`, r.sc && r.sc0 && r.sc.k === 2 && r.sc0.k === 0.8, r);
+        // いちばん遠く・低く見渡すカメラ（back 5・up 3・pitch 10 度）でも、見える区画は 8 以下・描く回数 16 以下（CHUNK_MAX 8）
+        const wide = await d.page.evaluate(async () => {
+          const S = window.__snow, L = S.logic, D = window.YubiDebug;
+          await D.run('cam', { back: 5, up: 3, pitch: 10 });
+          let vis = 0, calls = 0;
+          for (const v of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [1, -1, 1], [-1, -1, -1], [0, 0, -1]]) { L.placeChick(S.state(), v[0], v[1], v[2]); S.advance(1); const t = S.stats(); vis = Math.max(vis, t.chunksVisible); calls = Math.max(calls, t.calls); }
+          return { vis, calls };
+        });
+        check(`いちばん広いカメラでも chunksVisible ${wide.vis} が 8 以下・描く回数 ${wide.calls} が 16 以下`, wide.vis <= 8 && wide.calls <= 16, wide);
         await d.ctx.close();
       }
       // 動きを減らす
@@ -840,6 +852,36 @@ export const tests = [
       const pt2 = await farTapPoint(page);
       await t.tap(pt2.cx, pt2.cy);
       check('実時間：0.3 秒あとのタップは行き先になる（tour.tap 1・mode go）', await until(page, () => window.__snow.state().tour.tap === 1, null, 5000), await st(page));
+      // ---- v99 レビューの直し（決定 #95④）----
+      await page.evaluate(() => { window.__snow.state().tour.tap = 0; });
+      const fs = await page.evaluate(() => getComputedStyle(document.getElementById('watchBtn')).fontSize);
+      check(`［ながめる］の文字が 16px（${fs}）`, fs === '16px', fs);
+      await page.keyboard.press('?');   // あそびかたを開く（眺めていないとき。次の「眺め中は開かない」の対）
+      const hp = await until(page, () => !document.getElementById('helpOverlay').hidden, null, 3000);
+      const dts = await page.evaluate(() => [...document.querySelectorAll('dl.howto dt')].map((e) => e.textContent.trim()));
+      check(`あそびかたに「ながめる」の行がある（${dts.join('・')}）`, hp && dts.some((x) => /ながめる/.test(x)), dts);
+      await page.keyboard.press('?');
+      await until(page, () => document.getElementById('helpOverlay').hidden, null, 3000);
+      if (!(await page.evaluate(() => document.getElementById('helpOverlay').hidden))) await page.evaluate(() => { const b = document.getElementById('helpClose') || document.querySelector('#helpOverlay button'); if (b) b.click(); });
+      await sleep(300);
+      await page.evaluate(() => document.getElementById('watchBtn').click());
+      check('実時間：入った直後に #watchHint が出ている（role=status）', await until(page, () => { const h = document.getElementById('watchHint'); return !!h && !h.hidden && h.getAttribute('role') === 'status'; }, null, 2000), await page.evaluate(() => document.getElementById('watchHint') && document.getElementById('watchHint').outerHTML));
+      const inert = await page.evaluate(() => ['topBar', 'shakeBtn', 'watchBtn'].map((id) => document.getElementById(id).inert));
+      check(`モード中、消したボタン（topBar・ゆらす・ながめる）が inert（${inert.join(',')}）`, inert.every((x) => x === true), inert);
+      await page.keyboard.press('?');
+      await sleep(300);
+      const helpHid = await page.evaluate(() => ({ hid: document.getElementById('helpOverlay').hidden, w: window.__snow.state().watching }));
+      check('モード中に「？」キー（Shift+/）を押してもあそびかたは開かない・眺めるままのこと', helpHid.hid === true && helpHid.w === true, helpHid);
+      check('実時間：#watchHint は 3 秒ほどで消える', await until(page, () => document.getElementById('watchHint').hidden, null, 6000), await page.evaluate(() => document.getElementById('watchHint').hidden));
+      // もどすタップを 450ms 押し続けて離す：行き先にならない
+      const pt3 = await farTapPoint(page);
+      await page.evaluate(() => { window.__snow.state().tour.tap = 0; });
+      await t.tap(pt3.cx, pt3.cy, 450);
+      await sleep(200);
+      const hold = await page.evaluate(() => { const s = window.__snow.state(); return { tap: s.tour.tap, mode: s.mode, w: s.watching, cls: document.body.classList.contains('watching') }; });
+      check(`実時間：モードを出るタップを 450ms 押し続けて離しても行き先にならない（tour.tap ${hold.tap}・mode ${hold.mode}）・もどっている`, hold.w === false && hold.cls === false && hold.tap === 0, hold);
+      const inert2 = await page.evaluate(() => ['topBar', 'shakeBtn', 'watchBtn'].map((id) => document.getElementById(id).inert));
+      check(`もどしたら inert が外れる（${inert2.join(',')}）`, inert2.every((x) => x === false), inert2);
       await ctx.close();
       // wakeLock が無い
       const n = await openG(browser, 'GW17 no wakeLock', { opts: { initScript: () => { Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }); } } });
