@@ -259,13 +259,13 @@ export function tree() {
 }
 
 // ---------------------------------------------------------------- 小さなもみの木
-// 円錐 2 段（6 面）＋幹。高さ 0.70。
+// 円錐 2 段（6 面）＋幹。高さ 0.70。三角形 40（幹と雪の帽子は底なし。余裕づくり）。
 export function fir() {
   return merge([
-    part(cyl(0.035, 0.045, 0.14, 5), C.woodD, { pos: [0, 0.07, 0] }),
+    part(new THREE.CylinderGeometry(0.035, 0.045, 0.14, 5, 1, true), C.woodD, { pos: [0, 0.07, 0] }),
     part(cone(0.20, 0.36, 6), C.greenD, { pos: [0, 0.27, 0] }),
     part(cone(0.14, 0.34, 6), C.greenL, { pos: [0, 0.53, 0] }),
-    part(cone(0.05, 0.1, 6), C.snow, { pos: [0, 0.65, 0] })
+    part(new THREE.ConeGeometry(0.05, 0.1, 6, 1, true), C.snow, { pos: [0, 0.65, 0] })
   ]);
 }
 
@@ -343,7 +343,7 @@ export function person(i) {
 }
 
 // ---------------------------------------------------------------- 星（小さな丸い世界）の表面
-// IcosahedronGeometry(R, 16)（5780 三角形）を非 index に。頂点の色：雪／道の帯／広場／池。
+// IcosahedronGeometry(R, 16)（4500 三角形。16 から減らした余裕づくり）を非 index に。頂点の色：雪／道の帯／広場／池。
 // streets＝道（大円）の法線 [[x,y,z]…]、width＝帯の半幅（rad）、plazas＝広場の向き、plazaRad＝広場の半径（rad）、pond＝{ n, rad }。
 export function planet(o) {
   o = o || {};
@@ -351,7 +351,7 @@ export function planet(o) {
   const streets = o.streets || [], plazas = o.plazas || [];
   const width = o.width != null ? o.width : 0.07, plazaRad = o.plazaRad != null ? o.plazaRad : 0.2;
   const pond = o.pond || null;
-  let g = new THREE.IcosahedronGeometry(R, 16);
+  let g = new THREE.IcosahedronGeometry(R, 14);
   if (g.index) g = g.toNonIndexed();
   g.deleteAttribute("uv");
   const pa = g.attributes.position.array;

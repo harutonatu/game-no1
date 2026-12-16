@@ -53,7 +53,7 @@ const MOON_I = 1.9;        // 月の光
 const SKY_HORIZON = 0x1a2a5a; // 夜空：地平線の近く（clear の色も これ）
 // 地面の色（sRGB。星の表面はフラグメントで道・広場・池を塗る）
 const GROUND_SNOW = 0xeef4fc, GROUND_STREET = 0x8f9ab2, GROUND_PLAZA = 0xb39a80, GROUND_POND = 0xa6d6ef;
-const CAP_SEG = 14;        // 光の輪・動かない丸い影の円の分け数
+const CAP_SEG = 10;        // 光の輪・動かない丸い影の円の分け数
 const SH_SEG = 16;         // ペンギンの影
 const MK_SEG = 20;         // タップの目印
 
