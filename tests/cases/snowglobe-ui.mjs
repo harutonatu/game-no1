@@ -499,13 +499,13 @@ export const tests = [
     },
   },
   {
-    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：6 つの村の上（goto で ±x・±y・±z）と 2 つの林の上（(1,1,1)・(−1,−1,−1)）で advance(1) のあと、描く回数 16 以下・三角形 2 万以下・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 2000・movers 18・chunks 12・chunksVisible 6 以下・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 800・ゆらしても wobT と cam.shakeT が 0。デバッグの cam・scale は範囲に切る',
+    id: 'GW11', tier: 'full', title: 'スノードーム 描く数の上限（数で見るので揺れない）：6 つの村の上（goto で ±x・±y・±z）と 2 つの林の上（(1,1,1)・(−1,−1,−1)）で advance(1) のあと、描く回数 16 以下・三角形 2 万以下・半透明 1・光 2（点光源 0）・影なし・雪 3000 以下で既定 1400・movers 18・chunks 12・chunksVisible 6 以下・ピクセル比は端末のまま（2）。ゆらす・タップのあとも超えない。動きを減らす（calm）では雪 560・ゆらしても wobT と cam.shakeT が 0。デバッグの cam・scale は範囲に切る',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'GW11');
       const pick = async () => page.evaluate(() => { window.__snow.advance(0.2); return window.__snow.stats(); });
       const lim = (s) => s && s.calls > 0 && s.calls <= 16 && s.triangles > 0 && s.triangles <= 20000 && s.transparent <= 1 && s.lights <= 2 && s.pointLights === 0 && s.shadow === false && s.snow <= 3000;
       const a = await pick();
-      check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦2 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 2000）`, lim(a) && a.snow === 2000, a);
+      check(`始め：描く ${a.calls} 回（≦16）・三角形 ${a.triangles}（≦2 万）・半透明 ${a.transparent}（≦1）・光 ${a.lights}（≦2）・点光源 ${a.pointLights}（0）・影 ${a.shadow}（なし）・雪 ${a.snow}（既定 1400）`, lim(a) && a.snow === 1400, a);
       check(`動く小物 movers ${a.movers}（人 18）・区画 chunks ${a.chunks}（12）・見えている区画 chunksVisible ${a.chunksVisible}（≦6）`, a.movers === 18 && a.chunks === 12 && a.chunksVisible <= 6, a);
       check(`ピクセル比は端末のまま（dpr ${a.dpr}。この画面は 2）`, a.dpr === 2, a);
       // 6 つの村・2 つの林の上
@@ -540,7 +540,7 @@ export const tests = [
       // 動きを減らす
       const k = await openG(browser, 'GW11 calm', { opts: { reducedMotion: 'reduce' } });
       const s0 = await st(k.page), cs = await k.page.evaluate(() => { window.__snow.advance(0.2); return window.__snow.stats(); });
-      check(`動きを減らす設定では calm が true・雪が 800（${s0.calm}・${cs.snow}）`, s0.calm === true && cs.snow === 800 && s0.snowN === 800, { s0, cs });
+      check(`動きを減らす設定では calm が true・雪が 560（${s0.calm}・${cs.snow}）`, s0.calm === true && cs.snow === 560 && s0.snowN === 560, { s0, cs });
       await k.page.tap('#shakeBtn');
       await k.page.evaluate(() => window.__snow.advance(0.3));
       const s1 = await st(k.page);

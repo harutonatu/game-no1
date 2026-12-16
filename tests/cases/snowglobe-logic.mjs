@@ -524,11 +524,11 @@ export const tests = [
     },
   },
   {
-    id: 'GL9', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：雪（数が変わらない・既定 2000・calm 800・上限 3000・毎刻みのあと全部の粒がカメラ〔ゆれなし〕から SNOW_LOCAL＋0.2 以内・R_P ≦ r ≦ R_GLASS − 0.1・中心へ降りる・30 秒飛んでもカメラから 5.7 以内が 95% 以上・縦長の視野に入る粒が 100 以上・置き直しは見る向きの前の 4.5〜5.5 の殻・ゆらす で止まっていた粒の 80% 以上が外へ舞う）',
+    id: 'GL9', tier: 'smoke', node: true, title: 'ペンギンの スノードーム：雪（数が変わらない・既定 1400・calm 560・上限 3000・毎刻みのあと全部の粒がカメラ〔ゆれなし〕から SNOW_LOCAL＋0.2 以内・R_P ≦ r ≦ R_GLASS − 0.1・中心へ降りる・30 秒飛んでもカメラから 5.7 以内が 95% 以上・縦長の視野に入る粒が 70 以上・置き直しは見る向きの前の 4.5〜5.5 の殻・ゆらす で止まっていた粒の 80% 以上が外へ舞う）',
     run({ check, root }) {
       const L = load(root);
       const C = L.CONST;
-      check('既定 2000・calm 800・上限 3000（99999 でも 3000）・負は 0', L.create(1, {}).snow.n === 2000 && L.create(1, { calm: true }).snow.n === 800 && L.create(1, { snow: 99999 }).snow.n === 3000 && L.create(1, { snow: 3000 }).snow.n === 3000 && L.create(1, { snow: -5 }).snow.n === 0 && L.create(1, { snow: 'x' }).snow.n === 0 && L.create(1, { calm: true }).calm === true, null);
+      check('既定 1400・calm 560・上限 3000（99999 でも 3000）・負は 0', L.create(1, {}).snow.n === 1400 && L.create(1, { calm: true }).snow.n === 560 && L.create(1, { snow: 99999 }).snow.n === 3000 && L.create(1, { snow: 3000 }).snow.n === 3000 && L.create(1, { snow: -5 }).snow.n === 0 && L.create(1, { snow: 'x' }).snow.n === 0 && L.create(1, { calm: true }).calm === true, null);
       const q0 = L.create(2, {}); const arr0 = q0.snow.pos;
       check('setSnowCount：0〜3000 に切って雪の配列を作り直す（配列の長さも合う・中は全部有限）', (() => {
         const r = [L.setSnowCount(q0, 1000), q0.snow.n, q0.snow.pos.length, q0.snow.pos !== arr0, Array.from(q0.snow.pos).every(Number.isFinite), L.setSnowCount(q0, 99999), q0.snow.n, L.setSnowCount(q0, -5), q0.snow.n, q0.snow.pos.length, L.setSnowCount(q0, 'x'), L.setSnowCount(null, 5)];
@@ -573,7 +573,7 @@ export const tests = [
       const vIn = -fall.sum / Math.max(1, fall.n) * 120;
       check(`中心へ降りる（止まっていない粒の 10 秒の r の変わりの平均が負：中心向き ${vIn.toFixed(3)} u/s）`, fall.n > 100000 && vIn > 0.1 && vIn < 0.35, { vIn, n: fall.n });
       check(`ペンギンが 30 秒飛んでも、カメラから 5.7 以内の粒が 95% 以上（30 秒・40 秒：${near57.map((x) => (x * 100).toFixed(1) + '%').join('・')}）`, near57.length === 2 && near57.every((x) => x >= 0.95), near57);
-      check('粒の数は変わらない（配列の長さも）', s.snow.n === 2000 && s.snow.pos.length === 6000 && s.snow.vel.length === 6000 && s.snow.rest.length === 2000, null);
+      check('粒の数は変わらない（配列の長さも）', s.snow.n === 1400 && s.snow.pos.length === 4200 && s.snow.vel.length === 4200 && s.snow.rest.length === 1400, null);
       // 星の裏・calm・3000 粒でも カメラのまわり
       const far = L.create(5, { snow: 3000 }); L.placeChick(far, 0.02, -1, 0.01);
       maxD = 0; bad.far.length = 0; bad.r.length = 0;
@@ -604,7 +604,7 @@ export const tests = [
         }
       });
       check(`表面に着いた粒は r＝R_P＋0.01 で止まり（止まる時間 ≦ 6 秒）、置き直すときはカメラの見る向きの前の 4.5〜5.5 の殻へ（置き直し ${done}・殻の中 ${upper}・3 秒前にカメラから遠くなった ${early}）`, restR !== null && near(restR, C.R_P + 0.01, 1e-4) && restMax <= 6 && done >= 50 && upper === done, { restR, restMax, done, upper, early });
-      // 縦長の視野（横の視野角 40°・393×852 の四角すい）に入る粒：wander 中の 10〜30 秒で 100 粒以上（置き直しは見る向きの前へ）
+      // 縦長の視野（横の視野角 40°・393×852 の四角すい）に入る粒：wander 中の 10〜30 秒で 70 粒以上（置き直しは見る向きの前へ）
       const TX = Math.tan(20 * DEG), TY = TX * 852 / 393;
       const inView = (q) => {
         const k = L.camera(q), v = [(k.tx - k.x) / 5, (k.ty - k.y) / 5, (k.tz - k.z) / 5], u = [k.ux, k.uy, k.uz], rt = cross(v, u), P = q.snow.pos;
@@ -619,7 +619,7 @@ export const tests = [
         run(L, w, 30, {}, 1 / 120, (q, i) => { if (q.t >= 10 && i % 60 === 0 && q.mode === 'wander') { mn = Math.min(mn, inView(q)); cnt++; } });
         views.push([sd0, mn, cnt]);
       }
-      check(`縦長の視野（横 40°）に入る粒が wander 中の 10〜30 秒で 100 粒以上（種 7・11・23 の最小：${views.map((x) => x[1]).join('・')}）`, views.every((x) => x[1] >= 100 && x[2] >= 10), views);
+      check(`縦長の視野（横 40°）に入る粒が wander 中の 10〜30 秒で 70 粒以上（種 7・11・23 の最小：${views.map((x) => x[1]).join('・')}）`, views.every((x) => x[1] >= 70 && x[2] >= 10), views);
       // 置き直しは カメラの見る向きの半球・カメラから 4.5〜5.5 の殻（決まらなければ水平の前 4.5）
       const h2 = L.create(12, { snow: 2000 });
       let reN = 0, reBad = [];
@@ -659,7 +659,7 @@ export const tests = [
     },
   },
   {
-    id: 'GL10', tier: 'full', node: true, solo: true, flaky: { why: 'Node で step の時間を測る', checks: /ms/ }, title: 'ペンギンの スノードーム：重さ（雪 2000＋人 18＋灯り 78・Node で step(1/60) の中央 0.5ms 以内・1 刻み（1/120）の中央 0.25ms 以内）',
+    id: 'GL10', tier: 'full', node: true, solo: true, flaky: { why: 'Node で step の時間を測る', checks: /ms/ }, title: 'ペンギンの スノードーム：重さ（雪 1400＋人 18＋灯り 78・Node で step(1/60) の中央 0.5ms 以内・1 刻み（1/120）の中央 0.25ms 以内）',
     run({ check, root }) {
       const L = load(root);
       const s = L.create(1, {});
@@ -676,7 +676,7 @@ export const tests = [
       check(`step(1/60) の中央 ≦ 0.5ms（${med.toFixed(3)}ms）`, med <= 0.5, med);
       check(`1 刻み（1/120）の中央 ≦ 0.25ms（${med1.toFixed(3)}ms）`, med1 <= 0.25, med1);
       const nl = L.SCENE.filter((o) => o.light).length;
-      check(`灯りのある物 78（${nl}）・人 18・雪 2000`, nl === 78 && s.people.length === 18 && s.snow.n === 2000, nl);
+      check(`灯りのある物 78（${nl}）・人 18・雪 1400`, nl === 78 && s.people.length === 18 && s.snow.n === 1400, nl);
     },
   },
   {
