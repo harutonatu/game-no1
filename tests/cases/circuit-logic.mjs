@@ -22,12 +22,12 @@ const finite = (s) => [s.x, s.y, s.z, s.yaw, s.speed, s.rpm].every(Number.isFini
 
 export const tests = [
   {
-    id: 'NL1', tier: 'smoke', title: 'サーキット：コースが 1 周つながっている・車 4 台・10 色・配信するファイルが sw.js の APP_FILES と同じ',
+    id: 'NL1', tier: 'smoke', title: 'サーキット：コースが 1 周つながっている・車 6 台・10 色・配信するファイルが sw.js の APP_FILES と同じ',
     async run({ check, root }) {
       const G = await load(root), T = G.track;
       let gap = 0; for (let i = 0; i < T.n; i++) { const j = (i + 1) % T.n; gap = Math.max(gap, Math.hypot(T.x[j] - T.x[i], T.y[j] - T.y[i], T.z[j] - T.z[i])); }
       check(`点の間がどこも 3m 以内（最大 ${gap.toFixed(2)}m・${T.n} 点）＝終わりと始まりもつながる`, T.n > 1000 && gap > 0 && gap < 3, gap);
-      check('車 4 台の id が gt・mr・tc・ls（保存に使うので変えない）・色 10', G.CARS.map((c) => c.id).join() === 'gt,mr,tc,ls' && G.COLORS.length === 10, G.CARS.map((c) => c.id));
+      check('車 6 台の id が gt・mr・tc・ls・dr・tg（保存に使うので変えない）・色 10', G.CARS.map((c) => c.id).join() === 'gt,mr,tc,ls,dr,tg' && G.COLORS.length === 10, G.CARS.map((c) => c.id));
       const dir = path.join(root, 'games/circuit'), sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
       const listed = [...sw.matchAll(/"\.\/games\/circuit\/([^"]+)"/g)].map((m) => m[1]).sort(), actual = fs.readdirSync(dir).sort();
       check(`games/circuit/ の ${actual.length} ファイルが全部 APP_FILES にある（オフラインで開ける）`, sw.includes('"./games/circuit/"') && JSON.stringify(listed) === JSON.stringify(actual), { listed, actual });
@@ -36,10 +36,10 @@ export const tests = [
     },
   },
   {
-    id: 'NL2', tier: 'full', title: 'サーキット：4 台とも、晴れと雨で 1 周まわれる（自動運転。90〜160 秒・雨のほうが遅い・数がこわれない）', timeout: 120000,
+    id: 'NL2', tier: 'full', title: 'サーキット：6 台とも、晴れと雨で 1 周まわれる（自動運転。90〜160 秒・雨のほうが遅い・数がこわれない）', timeout: 120000,
     async run({ check, root }) {
       const G = await load(root);
-      for (let c = 0; c < 4; c++) {
+      for (let c = 0; c < G.CARS.length; c++) {
         const t = [0, 1].map((wet) => { const r = mk(G, { car: c, wet }); let ok = true; drive(r, 260, (i) => { if (i % 60 === 0 && !finite(r.sims[0].state)) ok = false; }); return { ph: r.phase, t: r.player.lapTimes[0], ok }; });
         check(`${G.CARS[c].name}：晴れ ${t[0].t?.toFixed(1)} 秒・雨 ${t[1].t?.toFixed(1)} 秒`, t.every((x) => x.ok && x.t > 90 && x.t < 170) && t[1].t > t[0].t, t);
       }
@@ -93,7 +93,7 @@ export const tests = [
         }
         return { t: r.player.lapTimes[0], hits, brk: brk / n, dec };
       };
-      for (let c = 0; c < 4; c++) for (const [every, wet, name, maxHits] of [[12, 0, '晴れ', 0], [30, 0, '反応の遅い人', 3], [12, 1, '雨', 1]]) {
+      for (let c = 0; c < G.CARS.length; c++) for (const [every, wet, name, maxHits] of [[12, 0, '晴れ', 0], [30, 0, '反応の遅い人', 3], [12, 1, '雨', 1]]) {
         const x = go(c, every, wet);
         check(`${G.CARS[c].name}・${name}：1 周 ${x.t?.toFixed(1)} 秒・壁 ${x.hits} 回・勝手なブレーキ ${(x.brk * 100).toFixed(0)}%（15% 以下。直す前は 29〜42%）・急減速 ${x.dec.toFixed(2)}G`, x.t > 80 && x.hits <= maxHits && x.brk <= 0.15 && x.dec <= 1.05, x);
       }

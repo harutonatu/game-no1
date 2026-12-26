@@ -19,6 +19,14 @@ export const CARS=[
   spec:{mass:1050,power:225,torque:285,peakRpm:5600,drive:'FR',cg:.42,wheelbase:2.42,track:1.50,wheelR:.315,wf:.50,df:0,grip:.99,aero:.30,cda:.70,brake:1.16,steerLock:.60,
    gears:[3.05,2.15,1.64,1.31,1.09,.93],final:3.98,redline:8000,maxRpm:8300,idle:950,cyl:4},
   dims:{length:3.96,width:1.78,height:1.20,wheelbase:2.42,trackF:1.50,trackR:1.50,wheelR:.315}},
+ {id:'dr',name:'ライゴウ T6',maker:'KUROMINE 黒嶺',cls:'TURBO',desc:'90 年代生まれの大きな 2 ドア・ターボ。まっすぐならどこまでも伸びる直線番長。重いので、曲がる前は早めのブレーキを。',
+  spec:{mass:1560,power:440,torque:690,peakRpm:4500,drive:'FR',cg:.49,wheelbase:2.72,track:1.60,wheelR:.342,wf:.55,df:0,grip:.985,aero:.40,cda:.76,brake:1.17,steerLock:.55,
+   gears:[3.10,2.08,1.52,1.18,.95,.78],final:3.62,redline:7600,maxRpm:7900,idle:900,cyl:6,turbo:true},
+  dims:{length:4.66,width:1.92,height:1.35,wheelbase:2.72,trackF:1.60,trackR:1.61,wheelR:.342}},
+ {id:'tg',name:'コマドリ H',maker:'SAWANE 沢音',cls:'TOUGE',desc:'80 年代の峠で育った、軽いハッチバックの FR。力はひかえめでも、ひらりと曲がる。腕の見せどころが多い一台。',
+  spec:{mass:950,power:130,torque:158,peakRpm:5400,drive:'FR',cg:.42,wheelbase:2.38,track:1.44,wheelR:.300,wf:.52,df:0,grip:.97,aero:.18,cda:.66,brake:1.12,steerLock:.62,
+   gears:[3.40,2.22,1.62,1.26,1.03],final:3.92,redline:7700,maxRpm:8000,idle:950,cyl:4},
+  dims:{length:4.06,width:1.72,height:1.27,wheelbase:2.38,trackF:1.44,trackR:1.45,wheelR:.300}},
 ];
 // metal=金属粉の量 0..1, flake=粒のきらめき 0..1, a/b=塗り分けの色
 export const COLORS=[

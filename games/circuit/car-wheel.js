@@ -38,6 +38,8 @@ export function buildWheel(R,W,D,lv){ // lv 3..0
  else if(S==='v10')for(let i=0;i<5;i++){const a=i/5*T;spoke(a-.10,a-.20,.026,.022);spoke(a+.10,a+.20,.026,.022);}
  else if(S==='y5')for(let i=0;i<5;i++){const a=i/5*T;spoke(a,a+.02,.052,.026);spoke(a+.05,a+.40,.024,.020);spoke(a-.05,a-.30,.020,.016);}
  else if(S==='s7')for(let i=0;i<7;i++){const a=i/7*T;spoke(a,a,.046,.034);}
+ else if(S==='s6')for(let i=0;i<6;i++){const a=i/6*T;spoke(a,a,.060,.040);}
+ else if(S==='d8')for(let i=0;i<8;i++){const a=i/8*T;spoke(a,a,.030,.036);}
  else for(let i=0;i<8;i++){const a=i/8*T;spoke(a+.03,a+.24,.021,.017);spoke(a-.03,a-.24,.021,.017);}
  // 中心のふたとナット
  const hs=lv>1?28:12;P.geo(new THREE.CylinderGeometry(R*.155,R*.175,.05,hs),rim,mat4(hw*.42-.030,0,0,0,0,-Math.PI/2),w);

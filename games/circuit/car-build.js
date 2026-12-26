@@ -66,10 +66,19 @@ function build(id,level){const S=shape(id),D=DETAIL[id],{d,c,F,P,R}=S,L=LV[level
     part.geo(new THREE.SphereGeometry(r*.98,fine?24:10,fine?12:6,0,6.3,0,1.35),{c:'#dfe9ff',r:.05,m:.25,l:5},mat4(o[0]*s,o[1],o[2]-r*.62,Math.PI/2,0,0,1,.75,1));part.geo(new THREE.TorusGeometry(r*1.08,r*.07,6,fine?28:12),{c:'#b9bfc6',r:.15,m:1},mat4(o[0]*s,o[1],o[2]));}}
  });
  if(near)details(S,D,{paint,glass,part,fine,level});else{wing(S,D,part,paint,false);}
- const wW=[.265,.305].map(w=>w*(id==='ls'?.86:id==='tc'?.93:1));
+ if(D.popup)popup(S,D,part,paint,near,fine);
+ const wW=[.265,.305].map(w=>w*(id==='ls'?.86:id==='tg'?.80:id==='tc'?.93:1));
  return{paint:paint.build(),glass:near?glass.build():null,part:part.build(),wheel:buildWheel(R,.28,D,L.w),caliper:near?buildCaliper(R,.28,D,L.w):null,R,wW,
   hubs:[[dm.width/2-.018,d.fa],[dm.width/2-.010,d.ra]],D,S,tris:0};
 }
+// 起き上がった前照灯：ボンネットから生えた、ふたが車体の色の箱。前の面に四角い灯り
+function popup(S,D,part,paint,near,fine){const{x,z,w,h,d}=D.popup,yb=(a,b)=>S.yT(a,b)-.012,top=S.yT(x,z)+h,f=z+d*.5,r=z-d*.5;
+ for(const s of[1,-1]){const F=i=>{const t=i?1:-1,X=x+t*w/2;return{o:[X*s,0,0],u:[0,0,1],v:[0,1,0],sec:[[r,yb(X,r)],[r+.05,top-.022],[f-.02,top],[f,top-.012],[f-.014,yb(X,f)]]};};
+  const b=paint.count;paint.loft(2,F(0).sec,F,{c:'#fff',r:1});for(let i=b;i<paint.count;i++){paint.uv[i*2]=uvSpot[0];paint.uv[i*2+1]=uvSpot[1];}
+  const y0=yb(x,f)+.026,y1=top-.020,cy=(y0+y1)/2,H=y1-y0;if(H<.02)continue;
+  part.box(w*.90,H,.008,{c:'#0b0c0e',r:.3,m:.4},x*s,cy,f-.004);if(!near)part.box(w*.8,H*.72,.004,{c:'#8c97a4',r:.18,m:.5,l:0},x*s,cy,f+.003);
+  else{part.box(w*.80,H*.76,.006,{c:'#dfe9ff',r:.06,m:.25,l:5},x*s,cy,f+.002);for(const k of fine?[-.3,-.1,.1,.3]:[0])part.box(.004,H*.76,.004,{c:'#8f98a3',r:.2,m:.8},(x+k*w)*s,cy,f+.006);
+   part.box(w*.84,.006,.012,{c:'#b9bfc6',r:.15,m:1},x*s,y1-.004,f+.002);part.box(w*.84,.006,.012,{c:'#b9bfc6',r:.15,m:1},x*s,y0+.004,f+.002);}}}
 function wing(S,D,part,paint,near){const w=D.wing;const chord=t=>w.chord*(1-.12*t*t);const af=[[0,0],[.06,.040],[.18,.070],[.38,.080],[.62,.064],[.85,.036],[1,.014],[.85,.002],[.6,.012],[.35,.016],[.12,-.006],[.03,-.012]];const n=near?25:5;
  const sec=t=>{const c=chord(t),a=.27+.05*(1-t*t);return af.map(([u,v])=>{const z=-(u-.4)*c,y=v*c*.95;return[z*Math.cos(a)-y*Math.sin(a)*0+0,-z*Math.sin(a)*1+y];});};
  if(w.duck){// 跳ね上がったトランクの端：車体に沿う低い羽
@@ -93,7 +102,7 @@ function details(S,D,{paint,glass,part,fine,level}){const{d,c,F,P,R,car,id}=S,dm
  // 後ろの整流板
  const zr=S.zR(0,.30);for(const x of D.fins)for(const s of[1,-1])part.loft(2,[[.42,.012],[-.045,.17],[-.045,.02],[.0,-.0]],i=>({o:[(x+(i?.007:-.007))*s,.115,zr],u:[0,0,1],v:[0,1,0]}),CARB);
  // 排気管
- for(const[x,y,r]of D.exh){const z=S.zR(Math.abs(x),y);for(const s of x*((D.exh.find(e=>e[0]===-x)||[0])[0])<0?[1]:[1,-1]){const sg=fine?24:12;const g=new THREE.LatheGeometry([[r*.86,-.10],[r*.86,.030],[r*.93,.038],[r,.030],[r,-.10]].map(p=>new THREE.Vector2(...p)).reverse(),sg);part.geo(g,{c:'#8d8a86',r:.22,m:1},mat4(x*s,y,z-.012,-PI/2));part.geo(new THREE.LatheGeometry([[r*.86,.034],[r*.84,-.10],[.001,-.10]].map(p=>new THREE.Vector2(...p)),sg),{c:'#0b0a0a',r:.8,m:.3},mat4(x*s,y,z-.012,-PI/2));}}
+ for(const[x,y,r]of D.exh){const z=S.zR(Math.abs(x),y);for(const s of D.exh1||x*((D.exh.find(e=>e[0]===-x)||[0])[0])<0?[1]:[1,-1]){const sg=fine?24:12;const g=new THREE.LatheGeometry([[r*.86,-.10],[r*.86,.030],[r*.93,.038],[r,.030],[r,-.10]].map(p=>new THREE.Vector2(...p)).reverse(),sg);part.geo(g,{c:'#8d8a86',r:.22,m:1},mat4(x*s,y,z-.012,-PI/2));part.geo(new THREE.LatheGeometry([[r*.86,.034],[r*.84,-.10],[.001,-.10]].map(p=>new THREE.Vector2(...p)),sg),{c:'#0b0a0a',r:.8,m:.3},mat4(x*s,y,z-.012,-PI/2));}}
  // 後ろの赤い灯り（中央の高い所・雨の日の灯り）
  {const y=id==='tc'?1.315:id==='ls'?.90:.0;const zc=S.zR(0,.27);part.box(.16,.042,.02,{c:'#ff0a08',r:.3,m:0,l:3},0,.27,zc-.004);}
  // ドアミラー：なめらかな殻＋鏡＋支え
@@ -107,12 +116,12 @@ function details(S,D,{paint,glass,part,fine,level}){const{d,c,F,P,R,car,id}=S,dm
  // けん引の輪
  part.geo(new THREE.TorusGeometry(.026,.006,6,16),{c:'#d01010',r:.5,m:0},mat4(.30,id==='mr'?.30:.52,S.zF(.30,id==='mr'?.30:.52)+.012,0,PI/2,0));
  // 屋根の小さなアンテナ
- if(id==='tc'||id==='ls'){const z=id==='tc'?-.95:-.62,y=S.yT(0,z);part.loft(2,[[.07,-.005],[-.06,-.005],[-.06,.045],[-.03,.045]],i=>({o:[i?.008:-.008,y,z],u:[0,0,1],v:[0,1,0]}),{c:'#0b0c0d',r:.3,m:0});}
+ if(id==='tc'||id==='ls'||D.ant){const z=D.ant||(id==='tc'?-.95:-.62),y=S.yT(0,z);part.loft(2,[[.07,-.005],[-.06,-.005],[-.06,.045],[-.03,.045]],i=>({o:[i?.008:-.008,y,z],u:[0,0,1],v:[0,1,0]}),{c:'#0b0c0d',r:.3,m:0});}
  // ---- 車内
- const zc=d.ws[0],yB=z=>c.bw(z),z0=zc-.12,z1=id==='gt'?-1.05:id==='mr'?-.52:id==='tc'?-1.35:-.85,n=8,belt=d.ws[1]-.02;
+ const zc=d.ws[0],yB=z=>c.bw(z),z0=zc-.12,z1=D.back?D.back:id==='gt'?-1.05:id==='mr'?-.52:id==='tc'?-1.35:-.85,n=8,belt=d.ws[1]-.02;
  for(let i=0;i<n;i++){const a=lerp(z0,z1,i/n),b=lerp(z0,z1,(i+1)/n);for(const s of[1,-1]){const xa=yB(a)-.0,xb=yB(b)-.0;const q=[[xa*s,belt+.005,a],[xb*s,belt+.005,b],[(xb+.02)*s,.2,b],[(xa+.02)*s,.2,a]];part.quad(...q,INT,true);}}
- part.quad([-.9,.2,z0],[.9,.2,z0],[.9,.2,z1],[-.9,.2,z1],INT,true);
- {const w=yB(z1),r=id==='mr'?S.yT(0,z1)-.09:belt+.0;part.quad([-w,.2,z1],[w,.2,z1],[w*.92,r,z1-.03],[-w*.92,r,z1-.03],INT,true);if(id==='gt'||id==='ls'||id==='tc'){const z2=z1-.7;part.quad([-w,belt-.03,z1],[w,belt-.03,z1],[w*.7,belt-.03,z2],[-w*.7,belt-.03,z2],INT,true);}}
+ {const w=D.back?c.W(0)-.14:.9;part.quad([-w,.2,z0],[w,.2,z0],[w,.2,z1],[-w,.2,z1],INT,true);}
+ {const w=yB(z1),r=id==='mr'?S.yT(0,z1)-.09:belt+.0;part.quad([-w,.2,z1],[w,.2,z1],[w*.92,r,z1-.03],[-w*.92,r,z1-.03],INT,true);if(D.back||id==='gt'||id==='ls'||id==='tc'){const z2=D.shelf||z1-.7,kw=D.shelf?.95:.7;part.quad([-w,belt-.03,z1],[w,belt-.03,z1],[w*kw,belt-.03,z2],[-w*kw,belt-.03,z2],INT,true);}}
  // ダッシュボード
  const dx=-.36,dy=belt;const zd=zc-.62+(id==='mr'?-.06:0);S.dash={x:dx,z:zd,y:dy};
  {const m=fine?22:10,wd=yB(zd)-.01;part.loft(m,Array(9).fill([0,0]),i=>{const x=lerp(-wd,wd,i/(m-1)),h=.055*Math.exp(-Math.pow((x-dx)/.19,4)),y=dy-.045+h;return{o:[x,y,zd],u:[0,0,1],v:[0,1,0],sec:[[.52,-.02],[.30,-.004-h*.8],[.10,.0],[.02,-.002],[-.012,-.016],[-.004,-.05],[.03,-.10-h],[.02,-.26-h],[.5,-.3-h]]};},{c:'#0e0f10',r:.8,m:0},{smooth:true});

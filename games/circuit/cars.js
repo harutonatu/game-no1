@@ -25,10 +25,10 @@ const glowMat=()=>new THREE.ShaderMaterial({transparent:true,depthWrite:false,bl
   #include <colorspace_fragment>
  }`});
 function glowGeo(S,D){const g={p:[],u:[],o:[],t:[],c:[],i:[]};const q=(o,w,h,t,c,pl)=>{const b=g.p.length/3;for(const[x,y]of[[-1,-1],[1,-1],[1,1],[-1,1]]){if(pl)g.p.push(x*w,.03,pl[0]+(y*.5+.5)*pl[1]);else g.p.push(x*w,y*h,0);g.u.push((x+1)/2,(y+1)/2);g.o.push(...o);g.t.push(...t);g.c.push(...c);}pl&&pl[1]>0?g.i.push(b,b+2,b+1,b,b+3,b+2):g.i.push(b,b+1,b+2,b,b+2,b+3);};
- const lamp=D.cuts.find(c=>c.kind==='lamp'),ta=D.cuts.find(c=>c.kind==='tail');const L=lamp.lens[0],tp=ta.poly,tx=tp.reduce((s,p)=>Math.max(s,p[0]),0)-.12,ty=tp.reduce((s,p)=>s+p[1],0)/tp.length;
- for(const s of[1,-1]){q([L[0]*s,L[1],S.zF(L[0],L[1])],.55,.55,[0,0,1],[.75,.86,1]);q([tx*s,ty,S.zR(tx,ty)],.62,.44,[0,1,-1],[1,.03,.02]);}
+ const lamp=D.cuts.find(c=>c.kind==='lamp'),ta=D.cuts.find(c=>c.kind==='tail');const pu=D.popup,L=pu?[pu.x,S.yT(pu.x,pu.z)+pu.h*.5]:lamp.lens[0],tp=ta.poly,tx=tp.reduce((s,p)=>Math.max(s,p[0]),0)-.12,ty=tp.reduce((s,p)=>s+p[1],0)/tp.length;
+ for(const s of[1,-1]){q([L[0]*s,L[1],pu?pu.z+pu.d*.5:S.zF(L[0],L[1])],.55,.55,[0,0,1],[.75,.86,1]);q([tx*s,ty,S.zR(tx,ty)],.62,.44,[0,1,-1],[1,.03,.02]);}
  q([0,.03,2],3.6,0,[1,2,1],[.80,.88,1],[S.car.dims.length/2-.1,22]);q([0,.03,-2],1.5,0,[1,3,1],[1,.04,.02],[-S.car.dims.length/2+.1,-3.2]);
- for(const e of D.exh)for(const s of e[0]<0?[]:[1,-1])q([e[0]*s,e[1],S.zR(Math.abs(e[0]),e[1])-.10],.20,.20,[0,4,-1],[1,.42,.12]);
+ for(const e of D.exh)for(const s of D.exh1?[1]:e[0]<0?[]:[1,-1])q([e[0]*s,e[1],S.zR(Math.abs(e[0]),e[1])-.10],.20,.20,[0,4,-1],[1,.42,.12]);
  const G=new THREE.BufferGeometry();for(const[k,a,n]of[['position',g.p,3],['uv',g.u,2],['aO',g.o,3],['aT',g.t,3],['aC',g.c,3]])G.setAttribute(k,new THREE.Float32BufferAttribute(a,n));G.setIndex(g.i);G.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.5,0),24);return G;}
 const glowCache={};
 /** quality='low'|'mid'|'high'|'ultra'、lod='player'（既定）|'near'|'far'|'auto'（相手。距離で切り替え） */
