@@ -93,7 +93,7 @@ export function attachDraw(W,Z){const{T,q}=W,n=T.n,ds=T.ds,low=q==='low',D=()=>W
  Z.piers=(chunks,blocked)=>{const{box,fr}=D();for(const K of chunks)for(let s=Math.ceil(K.a*ds/34)*34;s<K.e*ds;s+=34){const i=Math.floor(s/ds)%n;if(Z.sec[i]||T.y[i]-G<4.7)continue;const f=fr(i),o=Z.op[i],F=Z.shift(f),nar=o<=NARROW,A=!blocked(f.x,f.z,f.y),B=!blocked(F.x,F.z,F.y),h=-(f.y-G)-.5;if(A)box(K.un,f,-1.2,1.2,h,-2.7,-1.2,1.2,8);if(B)box(K.un,F,-1.2,1.2,-(F.y-G)-.5,-2.7,-1.2,1.2,8);
    if(nar&&A&&B)box(K.un,f,-4.7,o+4.7,-4,-2.7,-1.25,1.25,8,0,true);else{if(A)box(K.un,f,-4.7,4.7,-4,-2.7,-1.25,1.25,8,0,true);if(B)box(K.un,F,-4.7,4.7,-4,-2.7,-1.25,1.25,8,0,true);}}};}
 // ---- 対向車線の車：形は 1 つ。いつもカメラの近くの分だけを並べ直す（当たらない）
-export function createOncoming(W,Z){const{T,U,q,root}=W,N={low:11,mid:16,high:20,ultra:24}[q],R=620,n=T.n;
+export function createOncoming(W,Z){const{T,U,q,root}=W,N={low:11,mid:16,high:20,ultra:24}[q],R=T.length/Math.round(T.length/620),n=T.n;   // 1 周をちょうど割り切る間隔（s=0 で飛ばない）
  const g=new Geo([['position',3,Float32Array],['normal',4,Int8Array,1],['aK',2,Float32Array]],128);
  const quad=(a,b,c,d,k,e=0)=>{const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[d[0]-a[0],d[1]-a[1],d[2]-a[2]],m=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...m),V=p=>g.v(...p,m[0]/l*127,m[1]/l*127,m[2]/l*127,0,k,e);g.q(V(a),V(b),V(c),V(d));};
  // 断面（前後 z・上 y・半分の幅）をつなぐ。+z が前
