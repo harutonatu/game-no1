@@ -58,6 +58,7 @@ export const GROUPS = [
   { key: 'GL', title: 'GL ペンギンの スノードーム 計算ロジック(Node。旅・山・月・サンタ・屋根 GL15〜18 を含む)', file: 'snowglobe-logic.mjs', weight: { smoke: 0, full: 0 } },
   { key: 'GW', title: 'GW ペンギンの スノードーム 画面（開く・月とオーロラ GW14・サンタ GW15・屋根と煙突 GW16・眺めるモード GW17・WebGL なし・ボタン・タップ・キーボード・構図・戻る・保存・中断・画面内・描く数・部品が来ない・コンテキスト）', file: 'snowglobe-ui.mjs', weight: { smoke: 8, full: 60 } },
   { key: 'NL', title: 'NL あおみさき サーキット 計算ロジック(Node)', file: 'circuit-logic.mjs', weight: { smoke: 1, full: 30 } },
+  { key: 'NB', title: 'NB あおみさき サーキット 環状バトルの計算(Node)', file: 'circuit-battle-logic.mjs', weight: { smoke: 1, full: 20 } },
   { key: 'NW', title: 'NW あおみさき サーキット 画面（開く・キーで走る・WebGL なし・記録とゴースト・結果とリプレイ・こわれた保存・iPhone の画面内）', file: 'circuit-ui.mjs', weight: { smoke: 25, full: 150 } },
 ];
 

@@ -54,7 +54,10 @@ export class AIDriver{
   this.input={steer:0,steerAngle:0,throttle:0,brake:0,handbrake:0,shiftUp:false,shiftDown:false};
  }
  setWet(w){if(Math.abs(w-this.wet)<.05)return;this.wet=w;this.map=speedMap(this.T,this.sim.c,{wet:w,use:this.use,line:this.path,mus:this.sim.muScale,pws:this.sim.powerScale});}
- // ctx={ wet, cars:[{ds:前後 m(+=前), lat, v, len}…], go:bool, pace:弱い調整, cool:ゴール後の流し }
+ // 走る強さを変える（use=限界のどこまで使うか、thr=アクセルの上限）。sim.muScale / powerScale を変えたあとにも呼ぶ
+ setUse(use,thr=this.thrCap){this.use=clamp(use,.4,1.02);this.thrCap=clamp(thr,.3,1);const w=this.wet;this.wet=-1;this.setWet(w);}
+ // ctx={ wet, cars:[{ds:前後 m(+=前), lat, v, len}…], go:bool, pace:弱い調整, cool:ゴール後の流し,
+ //       ctl:外からの指図（battle.js 用。無ければ今までどおり）{cap:速さの上限 m/s, lane:走る列 m, bias:走りの線をずらす m, block:0..1 前をふさぐ度合い（0=守らない）} }
  drive(dt,ctx){
   const sim=this.sim,S=sim.state,T=this.T,p=S.trackPos,I=this.input,c=sim.c,P=this.path,n=T.n,v=Math.max(0,S.speed),sp=Math.hypot(S.vx,S.vz);this.time+=dt;
   const hw=p.width/2;this.setWet(ctx.wet||0);
@@ -81,7 +84,7 @@ export class AIDriver{
   const b=9.0*c.grip*sim.muScale*(1-.28*this.wet)*this.use;let vt=this.map[j0]*this.pace*(ctx.pace||1)*(1+this.missV);
   if(this.lo>-9||this.hi<9)for(let d=0;d<=120;d+=15){const j=at(d+3),kp=Math.abs(pathK(j)),kl=Math.abs(P.curv[j]);if(kp>kl*1.03+2e-4){const va=Math.sqrt(latA(c,1.055*c.grip*sim.muScale*(1-.28*this.wet)*this.use*.97,v)/kp);vt=Math.min(vt,Math.sqrt(va*va+2*b*.8*d));}}
   {const out=-Math.sign(pathK(j1))*(p.lateral-lat(at(2)));if(out>.8&&Math.abs(pathK(j1))>.0012)vt*=1-Math.min(.16,(out-.8)*.028);}   // 外へふくらんだら速さを落として戻る
-  vt=Math.min(vt,this.follow);if(ctx.cool)vt=Math.min(vt*.74,46);
+  vt=Math.min(vt,this.follow);if(ctx.ctl&&ctx.ctl.cap)vt=Math.min(vt,ctx.ctl.cap);if(ctx.cool)vt=Math.min(vt*.74,46);
   const m0=this.map[j0],mA=this.map[at(v*.05+12)],aff=clamp((mA*mA-m0*m0)/24,-14,12);
   const ac=(vt<m0*.97?0:aff)+(vt-v)*2.4,drag=.6*c.cda*v*v/c.mass+.15+G*p.grade,F=Math.min(c.power*1000*c.eff/Math.max(7,v),c.mass*11)/c.mass;
   let th=0,br=0;if(vt>95||vt>v+3)th=1;else{const need=ac+drag;if(need>0)th=clamp(need/F,0,1);else if(need<-.7)br=clamp(-need/(15.2*c.grip),0,1);}
@@ -121,8 +124,13 @@ export class AIDriver{
    const dl=Math.abs(o.lat-lat);if(dl<2.3){const want=1.6+(.05+.10*(1-this.agg))*v*(this.side?.5:1);fol=Math.max(1.5,o.v+(gap-want)*(gap<want?1.5:.9+.4*this.agg));if(rel>0)fol=Math.min(fol,Math.sqrt(Math.max(0,o.v)**2+2*4.5*(1-.28*this.wet)*Math.max(0,gap-1.4)));}
   }else if(this.sideT<=0)this.side=0;
   // 後ろから来たら、曲がりの手前で内側を 1 回だけ守る（攻撃的な人だけ）
-  this.defT=(this.defT||0)-dt;if(threat&&this.agg>.45&&Math.abs(kA)>.004&&Math.abs(kB)<.003&&this.defT<-6&&Math.abs(threat.lat-lat)<4)this.defT=2.2;
+  const ctl=ctx.ctl;this.defT=(this.defT||0)-dt;if(!(ctl&&ctl.block===0)&&threat&&this.agg>.45&&Math.abs(kA)>.004&&Math.abs(kB)<.003&&this.defT<-6&&Math.abs(threat.lat-lat)<4)this.defT=2.2;
   if(this.defT>0){if(kA>0)lo=Math.max(lo,Math.min(hw*.25,hi));else hi=Math.min(hi,Math.max(-hw*.25,lo));}
+  // 指図の列を保つ（近くに車がいるときは、よける動きを先にする）
+  if(ctl&&isFinite(ctl.lane)&&!near&&lo<-19&&hi>19){lo=ctl.lane-.4;hi=ctl.lane+.4;}
+  // 前をふさぐ：まっすぐで後ろから詰められたら、相手の列へ少しだけ寄る。2.5 秒だけ・続けてはしない（必ず抜ける道を残す）
+  if(ctl){this.blkT=(this.blkT??-9)-dt;if(ctl.block>0&&this.blkT<-4&&Math.abs(kA)<.002&&Math.abs(kB)<.002)for(const o of ctx.cars||[])if(o.ds<-5&&o.ds>-28&&o.v>v+.4){this.blkL=clamp(o.lat-P.lat[p.i],-2.2,2.2)*ctl.block;this.blkT=2.5;break;}
+   const to=(ctl.bias||0)+(this.blkT>0?this.blkL:0);this.shift=(this.shift||0)+clamp(to-(this.shift||0),-1.3*dt,1.3*dt);}
   // 譲る：道の幅を超えない・両側からはさまれたら真ん中
   if(lo>hi){lo=hi=(lo+hi)/2;for(const o of ctx.cars)if(o.ds>.5&&o.ds<6&&Math.abs(o.lat-lat)<3.5)fol=Math.min(fol,Math.max(o.v-1,v-2));}
   // スタート直後は自分の列をまっすぐ加速する
@@ -133,6 +141,6 @@ export class AIDriver{
   this.follow=fol;
   // 小さなミス：止まるのが少し遅い・線がふらつく
   this.missT-=dt;if(this.missT<0){if(this.missK>0){this.missK=0;this.missV=0;this.missT=(14+this.rand()*30)/(this.D.miss*(1.35-this.skill*.6));}else{this.missK=1;this.missV=(this.rand()<.6?1:-1.6)*.022*(1.2-this.skill*.5);this.missT=1.2+this.rand()*1.5;}}
-  this.wob=(Math.sin(this.time*.31+this.phase)*.22+Math.sin(this.time*.83+this.phase*2)*.12)*(1.3-this.skill*.8);
+  this.wob=(Math.sin(this.time*.31+this.phase)*.22+Math.sin(this.time*.83+this.phase*2)*.12)*(1.3-this.skill*.8)+(ctl?this.shift:0);
  }
 }
