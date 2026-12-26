@@ -20,6 +20,8 @@ const startRace = (p, cfg) => p.evaluate(async (c) => {
   for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50));
   if (g.G.kind !== 'race') throw new Error('レースが始まらない');
 }, cfg);
+// 大阪は、はじめの 1 枚だけ描く（1 枚も描かずに進めると、クラウドのソフトウェア描画が詰まって頁が返事をしなくなる）
+const paint = (p) => p.evaluate(() => { const g = window.__circuit, n = g.post.render; g.post.render = g.render; g.advance(1 / 60); g.post.render = n; });
 const live = (p, sec) => p.evaluate((s) => { const g = window.__circuit; for (let i = 0; i < s * 15; i++) g.advance(1 / 15); return { ph: g.race?.phase, scr: g.ui.screen, t: g.race?.time }; }, sec);
 
 export const tests = [
@@ -166,7 +168,7 @@ export const tests = [
       check('はじめは「交通ルールを守って」の注意', (await act('battle')) === 'battleNote' && await page.evaluate(() => /交通ルール/.test(document.querySelector('.cr').textContent)));
       await page.evaluate(() => { document.querySelector('.cr [data-main]').click(); }); check('相手の一覧に 12 組・© OpenStreetMap', await page.evaluate(() => document.querySelectorAll('.cr .rv').length === 12 && !!document.querySelector('.cr a[href="https://www.openstreetmap.org/copyright"]')));
       await act('rv:takoyaki');
-      const go = async (f) => { await f(); await page.evaluate(async () => { const g = window.__circuit; for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); if (!g.G.B) throw new Error('勝負が始まらない'); }); };
+      const go = async (f) => { await f(); await page.evaluate(async () => { const g = window.__circuit; for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); if (!g.G.B) throw new Error('勝負が始まらない'); }); await paint(page); };
       await go(() => act('fight'));
       const st = await page.evaluate(() => ({ t: window.__circuit.T.id, n: window.__circuit.race.sims.length, night: window.__circuit.ui.choice.time }));
       check('大阪・自分と相手の 2 台', st.t === 'osaka' && st.n === 2, st);
@@ -197,7 +199,7 @@ export const tests = [
             const bs = [...document.querySelectorAll('.cr button')].filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).visibility !== 'hidden'); for (const e of bs) { const b = e.getBoundingClientRect(); if (b.width < 43.5 || b.height < 43.5 || b.left < -1 || b.right > innerWidth + 1 || (!sc(e) && (b.top < -1 || b.bottom > innerHeight + 1))) bad.push([e.textContent.slice(0, 12), Math.round(b.width), Math.round(b.height)]); } return { n: bs.length, bad, sw: document.documentElement.scrollWidth <= innerWidth }; }, [s, d]);
           check(`${v.label} ${s} ${d.tab || ''}：ボタン ${r.n} 個`, r.n > 1 && !r.bad.length && r.sw, r.bad.slice(0, 5));
         }
-        await startRace(page, { mode: 'battle', course: 'osaka', rivals: ['aoki', 'akaki'], time: 'night' });
+        await startRace(page, { mode: 'battle', course: 'osaka', rivals: ['aoki', 'akaki'], time: 'night' }); await paint(page);
         const o = await page.evaluate(() => { const g = window.__circuit; g.world.update = () => {}; const P = g.input.poll; for (let i = 0; i < 20; i++) g.advance(1 / 15); g.input.setPassingVisible(true, true); const vis = (e) => { const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' ? b : null; }, bs = [...document.querySelectorAll('.crt .b')].map((e) => [e.className, vis(e)]).filter((x) => x[1]);
           const hit = [], ov = (a, b, m = 0) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m; for (let i = 0; i < bs.length; i++) { if (bs[i][1].left < 0 || bs[i][1].right > innerWidth || bs[i][1].bottom > innerHeight) hit.push(['外', bs[i][0]]); for (let j = i + 1; j < bs.length; j++) if (ov(bs[i][1], bs[j][1])) hit.push([bs[i][0], bs[j][0]]); }
           const w = document.createTreeWalker(document.querySelector('.cr'), NodeFilter.SHOW_TEXT), small = []; while (w.nextNode()) { const e = w.currentNode.parentElement; if (!w.currentNode.nodeValue.trim() || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || +getComputedStyle(e).opacity === 0) continue; const b = e.getBoundingClientRect(); if (parseFloat(getComputedStyle(e).fontSize) < 11.99) small.push(w.currentNode.nodeValue.trim()); for (const [n, q] of bs) if (ov(b, q) && !e.closest('.crt')) hit.push([w.currentNode.nodeValue.trim().slice(0, 10), n]); } return { n: bs.length, hit, small, txt: document.querySelector('.cr').textContent.includes('長堀の蒼き残像') }; });

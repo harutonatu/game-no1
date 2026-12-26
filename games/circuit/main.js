@@ -18,7 +18,7 @@ import * as garage from './garage.js';
 const Q=new URLSearchParams(location.search),clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 const withLine=t=>{const p=racePath(t);t.line=p.lat;t.lineCurv=p.curv;return t;};
 let T=withLine(AOMI);                       // いま走るコース。setCourse で差し替える
-const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>{if(!TO){const m=await import('./track-osaka.js');PLACES.push(...m.PLACES);TO=withLine(m.track);}return TO;}},T_AOMI=T,PLACES=[];let TO=null;
+const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>{if(!TO){const m=await import('./track-osaka.js');PLACES.push(...m.PLACES);TO=withLine(m.track);TO.makeCity=(await import('./city.js')).createCity;}return TO;}},T_AOMI=T,PLACES=[];let TO=null;
 // コースを替える（同じなら何もしない）。替えたら場面を作り直す。戻り値：作り直したか
 async function setCourse(id){const t=await(COURSES[id]||COURSES.aomisaki)();if(t===T)return false;T=t;ui.setTrack?.(T);return true;}
 const mk=(tag,css)=>{const e=document.createElement(tag);e.style.cssText=css;document.body.appendChild(e);return e;};
