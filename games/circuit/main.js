@@ -18,7 +18,9 @@ import * as garage from './garage.js';
 const Q=new URLSearchParams(location.search),clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 const withLine=t=>{const p=racePath(t);t.line=p.lat;t.lineCurv=p.curv;return t;};
 let T=withLine(AOMI);                       // いま走るコース。setCourse で差し替える
-const COURSES={aomisaki:async()=>T_AOMI,osaka:()=>TO||(TO=(async()=>{const m=await import('./track-osaka.js'),c=await import('./city.js');PLACES.push(...m.PLACES);const t=withLine(m.track);t.makeCity=c.createCity;return t;})().catch(e=>{TO=null;throw e;}))},T_AOMI=T,PLACES=[];let TO=null;
+// 街のコース：道・街の絵・地名を、選ばれたときに読む
+const loaded={},city=(id,trk,data)=>()=>loaded[id]||(loaded[id]=(async()=>{const[m,d,c]=await Promise.all([trk(),data(),import('./city.js')]);const t=withLine(m.track);t.places=m.PLACES;t.makeCity=W=>c.createCity(W,{...d,PLACES:m.PLACES,GROUND:m.GROUND,style:id});return t;})().catch(e=>{delete loaded[id];throw e;}));
+const COURSES={aomisaki:async()=>T_AOMI,osaka:city('osaka',()=>import('./track-osaka.js'),()=>import('./osaka-data.js')),tokyo:city('tokyo',()=>import('./track-tokyo.js'),()=>import('./tokyo-data.js'))},T_AOMI=T;
 // コースを替える（同じなら何もしない）。替えたら場面を作り直す。戻り値：作り直したか
 async function setCourse(id){const t=await(COURSES[id]||COURSES.aomisaki)();if(t===T)return false;T=t;ui.setTrack?.(T);return true;}
 const mk=(tag,css)=>{const e=document.createElement(tag);e.style.cssText=css;document.body.appendChild(e);return e;};
@@ -28,7 +30,7 @@ const root=mk('div','position:fixed;inset:0;overflow:hidden');
 const store={get(k){try{return JSON.parse(localStorage.getItem('circuit.'+k));}catch{return null;}},set(k,v){try{localStorage.setItem('circuit.'+k,JSON.stringify(v));}catch{/* 使えなくても遊べる */}}};
 const exitHref=/\/games\/[^/]+\//.test(location.pathname)?'../../':undefined;
 const ui=createUI({root,cars:CARS,colors:COLORS,track:T,onAction,exitHref});boot?.remove();
-const bui=createBattleUI({ui,root,cars:CARS,colors:COLORS,rivals:RIVALS,garage,onAction,places:PLACES});   // 環状バトルの画面と気力の表示
+const bui=createBattleUI({ui,root,cars:CARS,colors:COLORS,rivals:RIVALS,garage,onAction,places:()=>T.places||[]});   // 環状バトルの画面と気力の表示
 const input=createInput({el:root,getSettings:()=>ui.settings}),// Safari 系（WebKit。iPhone のブラウザーは全部）は、音の始まりと AudioWorklet の読み込みが重なると画面ごと固まることがある（クラウドの WebKit で再現）。予備のエンジン音を使う。?worklet=1 で試せる
  audio=createAudio({noWorklet:/Apple/.test(navigator.vendor||'')&&!Q.has('worklet')});audio.applySettings(ui.settings);
 
@@ -140,7 +142,7 @@ function onAction(type,d){switch(type){
  case'env':if(G.kind==='demo')setEnv(envFrom(d));break;
  case'start':start(d);break;
  case'restart':case'battleAgain':start(G.cfg);break;
- case'battleStart':start({...d,mode:'battle',course:'osaka'});break;
+ case'battleStart':start({...d,mode:'battle',course:d.course||'osaka'});break;
  case'career':store.set('career',d.career);break;
  case'resume':ui.hide();ui.hud.show(true);input.setTouchVisible(input.touchCapable);last=0;if(Math.abs(race.player.sim.state.speed)>3)G.wait=3;else G.paused=false;break;   // 走っている途中なら、指を置けるように 3 つ数えてから
  case'quit':G.replay=null;G.paused=false;input.setTouchVisible(false);ui.hud.show(false);{const b=!!G.B;race=null;if(pickQuality()!==quality)buildScene();demo();ui.show(b?'battle':'home');}audio.music('menu');break;
@@ -223,4 +225,4 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
  window.__circuit={G,ui,bui,input,audio,get race(){return race;},get rs(){return rs;},get models(){return models;},get renderer(){return renderer;},get post(){return post;},get camera(){return camera;},get scene(){return scene;},get world(){return world;},get quality(){return quality;},advance,start,setCourse,buildScene,get T(){return T;},stop(){running=false;},run(){running=true;last=0;requestAnimationFrame(tick);}};
  ui.show('title');requestAnimationFrame(tick);window.__ready=true;
  // 大阪の部品は選んだときに動かすが、取り寄せだけは先に済ませる（遊んでいる間に版が替わっても、新旧が混ざらない）
- setTimeout(()=>{for(const f of['track-osaka','osaka-data','city','city-lib','city-ways','city-road','city-signs','city-build']){const l=document.createElement('link');l.rel='modulepreload';l.href=new URL(f+'.js',import.meta.url).href;document.head.appendChild(l);}},3000);})().catch(e=>{console.error(e.stack||e);fail('はじめの準備でつまずきました。');});
+ setTimeout(()=>{for(const f of['track-osaka','osaka-data','track-tokyo','tokyo-data','city','city-tokyo','city-osaka','city-tunnel','city-green','city-lib','city-ways','city-road','city-signs','city-build']){const l=document.createElement('link');l.rel='modulepreload';l.href=new URL(f+'.js',import.meta.url).href;document.head.appendChild(l);}},3000);})().catch(e=>{console.error(e.stack||e);fail('はじめの準備でつまずきました。');});

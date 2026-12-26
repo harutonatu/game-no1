@@ -228,4 +228,53 @@ export const tests = [
       check(`4 か所で街が描けている（ちがう色 ${r.out.join('・')}）`, r.out.every((x) => x > 12), r.out); check(`描く回数 ${r.calls}（180 以下）・三角形 ${r.tris}（45 万以下）`, r.calls > 20 && r.calls <= 180 && r.tris <= 450000, r); check(`道の中に物の頂点が無い（調べた点 ${r.n}）`, r.n > 1000 && r.bad === 0, r); check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
     },
   },
+  {
+    id: 'NW12', tier: 'smoke', title: 'サーキット：東京の都心環状線（掘割・トンネル・高架）が描ける・描く回数が上限内・走る道と対向車線の上に物が出ていない', timeout: 150000,
+    async run({ browser, check }) {
+      const { ctx, page, errs } = await openC(browser, 'NW12');
+      await startRace(page, { mode: 'free', course: 'tokyo', opponents: 0, laps: 0, time: 'night' }); await mute(page);
+      const r = await page.evaluate(async () => { const g = window.__circuit, T = g.T, { oppo } = await import('./tokyo-data.js'), out = [], tun = []; let calls = 0, tris = 0; g.post.render = g.render; const W = g.scene.getObjectByName('world'), gr = W.getObjectByName('cground');
+        for (const s of [300, 3450, 5000, 6200, 9300, 12600]) { g.race.sims[0].reset(s, 0, 20); g.advance(1 / 60); g.advance(1 / 60); const gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(4), c = new Set(); g.renderer.setRenderTarget(null); g.advance(1 / 60); let lum = 0; for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) { gl.readPixels((w * i / 10) | 0, (h * j / 10) | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); c.add(b.join()); lum += b[0] + b[1] + b[2]; } out.push(c.size); tun.push([T.inTunnel(Math.floor(s / T.ds)), gr.visible, Math.round(lum / 243)]); calls = Math.max(calls, g.G.info.calls); tris = Math.max(tris, g.G.info.tris); }
+        // 走る道（中心から 5.4m）と対向車線（中心から 4.2m。トンネルの中は別の筒なので見ない）の、路面から 0.4〜4.5m に、動かない物の頂点が無い
+        const q = {}, at = (i) => oppo[Math.floor(i / T.n * oppo.length)] / 10; let bad = 0, n = 0, eg = null; W.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position || o.geometry.isInstancedBufferGeometry || o.name === 'sky') return; const p = o.geometry.attributes.position; o.updateWorldMatrix(true, false); const m = o.matrixWorld.elements; for (let i = 0; i < p.count; i += 2) { const a = p.getX(i), y = p.getY(i), z = p.getZ(i), X = m[0] * a + m[4] * y + m[8] * z + m[12], Y = m[1] * a + m[5] * y + m[9] * z + m[13], Z = m[2] * a + m[6] * y + m[10] * z + m[14], k = T.nearest(X, Z, 30); if (k < 0) continue; T.project(X, Z, k, q); n++; const op = at(q.i), hit = Math.abs(q.lateral) < 5.4 || (!T.inTunnel(q.i) && Math.abs(q.lateral - op) < 4.2); if (hit && Y > q.y + 0.4 && Y < q.y + 4.5) { bad++; eg = eg || [o.name, o.material?.name, Math.round(q.s), +q.lateral.toFixed(1), +(Y - q.y).toFixed(1)]; } } });
+        return { out, tun, calls, tris, bad, n, eg }; });
+      check(`6 か所で街が描けている（ちがう色 ${r.out.join('・')}）`, r.out.every((x) => x > 12), r.out); check(`トンネルの中では外の地面を描かず、暗すぎない（${r.tun.map((x) => x.join('/')).join(' ')}）`, r.tun.filter((x) => x[0]).length === 2 && r.tun.every((x) => x[0] !== x[1] && (!x[0] || x[2] > 25)), r.tun);
+      check(`描く回数 ${r.calls}（180 以下）・三角形 ${r.tris}（45 万以下）`, r.calls > 20 && r.calls <= 180 && r.tris <= 450000, r); check(`道の中に物の頂点が無い（調べた点 ${r.n}）`, r.n > 1000 && r.bad === 0, r); check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
+    },
+  },
+  {
+    id: 'NW13', tier: 'full', title: 'サーキット：東京・都心環状線の画面：新しい道の印が 1 回で消える・［大阪］［東京］の切り替えを覚える・東京の相手は東京のコースへ・準備と記録に東京が出る・4 つの大きさではみ出さない', timeout: 240000,
+    async run({ browser, check }) {
+      const { ctx, page, errs } = await openC(browser, 'NW13', { v: PHONES()[1], touch: true, store: { 'circuit.battleNote': '1' } });
+      const ev = (f, a) => page.evaluate(f, a), ids = await ev(async () => { window.__circuit.stop(); return (await import('./rivals.js')).RIVALS.filter((r) => r.city === 'tokyo').map((r) => r.id); });
+      check(`東京の相手がいる（${ids.length} 人）`, ids.length >= 8, ids); if (!ids.length) { await ctx.close(); return; }
+      const mark = () => ev(() => { window.__circuit.ui.show('home'); return /東京/.test(document.querySelector('.bent .nw')?.textContent || ''); });
+      check('ホームに新しい道の印', await mark());
+      const a = await ev(() => { const g = window.__circuit, q = (s) => document.querySelector(s); q('.cr [data-act=battle]').click(); const t0 = q('.cts .on').textContent, m = !!q('.cts .nw'), n0 = document.querySelectorAll('.cr .rv').length; q('[data-act="city:tokyo"]').click(); return { t0, m, n0, on: q('.cts .on').textContent, n: document.querySelectorAll('.cr .rv').length, open: document.querySelectorAll('.cr .rv:not(.lk)').length, foc: document.activeElement.dataset.act, km: q('.cr .scale').textContent, sel: q('.cts [aria-selected=true]').dataset.act, osm: !!q('.bv .osm') }; });
+      check('はじめは大阪の 12 組。東京に替えると東京の組だけが出て、段 1 から選べる', /大阪/.test(a.t0) && a.m && a.n0 === 12 && /東京/.test(a.on) && a.n >= 8 && a.open >= 1 && a.open < a.n && a.foc === 'city:tokyo' && a.sel === 'city:tokyo' && /13\.8 km.*14 分/.test(a.km) && a.osm, a);
+      check('印は 1 回見たら消える', !(await mark()));
+      await page.keyboard.press('Escape'); const k = await ev(() => { const g = window.__circuit, on = () => document.querySelector('.cts .on').dataset.act, key = (c) => window.dispatchEvent(new KeyboardEvent('keydown', { code: c, key: c, bubbles: true })); g.ui.show('battle'); const o = [on()]; key('KeyQ'); o.push(on()); key('KeyE'); o.push(on()); return o; });
+      check('Q・E（LB・RB）でも街を替えられる', k.join() === 'city:tokyo,city:osaka,city:tokyo', k);
+      // 大きさごとの確かめ
+      for (const v of [...PHONES(), custom(320, 568, [0, 0, 0, 0], 'SE 縦'), custom(568, 320, [0, 0, 0, 0], 'SE 横')]) {
+        await page.setViewportSize({ width: v.w, height: v.h }); const bad = await ev(async (id) => {
+          const g = window.__circuit, out = [], q = (s) => document.querySelector(s), sc = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY + getComputedStyle(p).overflowX)) return true; return false; };
+          for (const [n, d, f] of [['home'], ['battle'], ['rival', { id }], ['setup', {}, () => q('[data-row=course] button:last-child').click()], ['setup', {}, () => q('[data-row=course] button').click()], ['records', {}, () => q('[data-rec=tokyo]').click()]]) {
+            g.ui.show(n, d || {}); f?.(); await new Promise((x) => setTimeout(x, 100)); for (const m of document.getAnimations()) try { m.finish(); } catch { /* 終わりの無い動き */ } if (document.documentElement.scrollWidth > innerWidth) out.push([n, '横に動く']);
+            for (const e of document.querySelectorAll('.cr .scr button,.cr .scr a')) { const b = e.getBoundingClientRect(); if (!b.width || getComputedStyle(e).visibility === 'hidden') continue; if (b.width < 43.5 || b.height < 43.5 || b.left < -1 || b.right > innerWidth + 1 || (!sc(e) && (b.top < -1 || b.bottom > innerHeight + 1))) out.push([n, e.textContent.slice(0, 10), Math.round(b.width), Math.round(b.height), Math.round(b.right)]); }
+            const w = document.createTreeWalker(q('.cr .scr'), NodeFilter.SHOW_TEXT); while (w.nextNode()) { const e = w.currentNode.parentElement; if (w.currentNode.nodeValue.trim() && e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 11.99) out.push([n, w.currentNode.nodeValue.trim().slice(0, 8), '小さい文字']); } }
+          return out; }, ids[0]);
+        check(`${v.label}：ホーム・一覧・紹介・準備・記録のボタンが 44px 以上・はみ出さない・文字 12px 以上`, !bad.length, bad.slice(0, 6)); }
+      // 蒼岬の選びは、大阪 → 東京と回っても戻る
+      const s = await ev(() => { const g = window.__circuit, q = (x) => document.querySelector(x), c = (i) => q(`[data-row=course] button:nth-child(${i})`).click(), n = () => document.querySelectorAll('[data-row=opponents] button').length; g.ui.choice.mode = 'race'; g.ui.show('setup'); c(1); q('[data-row=opponents] button:last-child').click(); const o = [g.ui.choice.opponents]; c(2); o.push(n()); c(3); o.push(n(), g.ui.choice.course, q('.cr .course').textContent, !!q('.cr .course .osm')); c(1); o.push(g.ui.choice.opponents, n()); return o; });
+      check('準備：東京は相手 1〜2 台・長さと権利の文。蒼岬に戻すと相手 7 台のまま', s[0] === 7 && s[1] === 2 && s[2] === 2 && s[3] === 'tokyo' && /都心環状線.*13\.80 km.*14 分/.test(s[4]) && s[5] && s[6] === 7 && s[7] === 8, s);
+      // 開き直しても東京のまま → 紹介 → 東京で勝負
+      await page.setViewportSize({ width: 852, height: 393 }); await page.reload(); await page.waitForFunction(() => window.__circuit?.ui.screen === 'title', null, { timeout: 70000, polling: 200 }); await mute(page);
+      const f = await ev(async (id) => { const g = window.__circuit; g.stop(); g.ui.show('battle'); const on = document.querySelector('.cts .on').dataset.act; document.querySelector(`[data-act="rv:${id}"]`).click(); document.querySelector('[data-act=fight]').click(); for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); return { on, id: g.T.id, foe: g.G.B?.foes?.[0]?.rival?.id }; }, ids[0]);
+      check('切り替えを覚えている・東京の相手とは東京で勝負', f.on === 'city:tokyo' && f.id === 'tokyo' && f.foe === ids[0], f); await mute(page);
+      const h = await ev(() => { const g = window.__circuit; g.world.update = () => {}; for (let i = 0; i < 6; i++) g.advance(1 / 15); const m = document.querySelector('.hud .map').getBoundingClientRect(), hit = [...document.querySelectorAll('.crt .b,.hud .gg,.hud .bms,.hud .bfs')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.left < m.right && m.left < b.right && b.top < m.bottom && m.top < b.bottom; }).map((e) => e.className); return { hit, w: m.width, pl: document.querySelector('.hud .bp').textContent, names: g.T.places.map((p) => p[0]) }; });
+      check('走る画面：地図がボタン・速度計・気力の表示と重ならず、東京の地名が出る', !h.hit.length && h.w > 30 && h.names.includes(h.pl), h);
+      check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
+    },
+  },
 ];

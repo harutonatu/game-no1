@@ -57,7 +57,7 @@ export class AIDriver{
  // 走る強さを変える（use=限界のどこまで使うか、thr=アクセルの上限）。sim.muScale / powerScale を変えたあとにも呼ぶ
  setUse(use,thr=this.thrCap){this.use=clamp(use,.4,1.02);this.thrCap=clamp(thr,.3,1);const w=this.wet;this.wet=-1;this.setWet(w);}
  // ctx={ wet, cars:[{ds:前後 m(+=前), lat, v, len}…], go:bool, pace:弱い調整, cool:ゴール後の流し,
- //       ctl:外からの指図（battle.js 用。無ければ今までどおり）{cap:速さの上限 m/s, lane:走る列 m, bias:走りの線をずらす m, block:0..1 前をふさぐ度合い（0=守らない）, pace:目標の速さの倍率} }
+ //       ctl:外からの指図（battle.js 用。無ければ今までどおり）{cap:速さの上限 m/s, lane:走る列 m, bias:走りの線をずらす m, block:0..1 前をふさぐ度合い（0=守らない）, pace:目標の速さの倍率, push:せまい道で追い抜きをしかける} }
  drive(dt,ctx){
   const sim=this.sim,S=sim.state,T=this.T,p=S.trackPos,I=this.input,c=sim.c,P=this.path,n=T.n,v=Math.max(0,S.speed),sp=Math.hypot(S.vx,S.vz);this.time+=dt;
   const hw=p.width/2;this.setWet(ctx.wet||0);
@@ -104,7 +104,8 @@ export class AIDriver{
  }
  // 1 秒に 30 回：ほかの車との位置どり・小さなミス
  _think(dt,ctx,p,v){
-  const S=this.sim.state,T=this.T,P=this.path,n=T.n,hw=p.width/2-1.15,lat=p.lateral,me=2.52-.22*this.agg;let lo=-20,hi=20,fol=1e9,threat=null;
+  // nar：せまい 2 車線の勝負（東京）。真ん中を走る車も横から抜けるように、空ける幅を詰める
+  const S=this.sim.state,T=this.T,P=this.path,n=T.n,hw=p.width/2-1.15,lat=p.lateral,nar=ctx.ctl&&p.width<11,me=nar?2.15:2.52-.22*this.agg;let lo=-20,hi=20,fol=1e9,threat=null;
   const jn=(d)=>(p.i+Math.round(d/T.ds))%n;const kA=T.curv[jn(30+v*1.4)],kB=T.curv[jn(15+v*.5)],kN=Math.abs(kB)>.002?kB:kA;   // 次の曲がり（+=右）
   this.sideT-=dt;let near=null;
   for(const o of ctx.cars||[]){const ds=o.ds,dl=o.lat-lat,len=(o.len+this.sim.c.length)/2,rel=v-o.v;
@@ -112,16 +113,16 @@ export class AIDriver{
     if(dl>0)hi=Math.min(hi,o.lat-me);else lo=Math.max(lo,o.lat+me);continue;}
    if(ds>0&&ds<12+v*.55+Math.max(0,rel)*2.2&&(!near||ds<near.ds)&&o.v>-2)near=o;
    if(ds<0&&ds>-14&&o.v>v-1.5&&(!threat||ds>threat.ds))threat=o;}
-  if(near){const o=near,gap=o.ds-(o.len+this.sim.c.length)/2,rel=v-o.v,mine=this.map[jn(20)]*this.pace,quick=mine>o.v+.8-this.agg*1.2||rel>.6||(this.sim.draft>.35&&v>40);
+  if(near){const o=near,gap=o.ds-(o.len+this.sim.c.length)/2,rel=v-o.v,mine=this.map[jn(20)]*this.pace,quick=nar&&ctx.ctl.push||mine>o.v+.8-this.agg*1.2||rel>.6||(this.sim.draft>.35&&v>40);
    // どちらから抜くか：内側・広い側・いまいる側
-   const rl=o.lat+hw,rr=hw-o.lat,need=2.35+me-1.3;
+   const rl=o.lat+hw,rr=hw-o.lat,need=nar?2.2:2.35+me-1.3;
    if(quick&&gap<8+v*.42+Math.max(0,rel)*2){
     if(!this.side||this.sideT<=0){let a=rl>need?rl*.12-Math.sign(kN)*.9*Math.min(1,Math.abs(kN)*300)+(lat<o.lat?.7:0):-9,b=rr>need?rr*.12+Math.sign(kN)*.9*Math.min(1,Math.abs(kN)*300)+(lat>o.lat?.7:0):-9;
      const s=a<-5&&b<-5?0:a>b?-1:1;if(s!==this.side){this.side=s;}this.sideT=1.4;}
     if(this.side>0)lo=Math.max(lo,o.lat+me);else if(this.side<0)hi=Math.min(hi,o.lat-me);
    }else if(this.sideT<=0)this.side=0;
    // ぶつかる向きなら車間を取る
-   const dl=Math.abs(o.lat-lat);if(dl<2.3){const want=1.6+(.05+.10*(1-this.agg))*v*(this.side?.5:1);fol=Math.max(1.5,o.v+(gap-want)*(gap<want?1.5:.9+.4*this.agg));if(rel>0)fol=Math.min(fol,Math.sqrt(Math.max(0,o.v)**2+2*4.5*(1-.28*this.wet)*Math.max(0,gap-1.4)));}
+   const dl=Math.abs(o.lat-lat);if(dl<(nar?1.95:2.3)){const want=1.6+(.05+.10*(1-this.agg))*v*(this.side?.5:1);fol=Math.max(1.5,o.v+(gap-want)*(gap<want?1.5:.9+.4*this.agg));if(rel>0)fol=Math.min(fol,Math.sqrt(Math.max(0,o.v)**2+2*(nar&&ctx.ctl.push?11:4.5)*(1-.28*this.wet)*Math.max(0,gap-1.4)));}
   }else if(this.sideT<=0)this.side=0;
   // 後ろから来たら、曲がりの手前で内側を 1 回だけ守る（攻撃的な人だけ）
   const ctl=ctx.ctl;this.defT=(this.defT||0)-dt;if(!(ctl&&ctl.block===0)&&threat&&this.agg>.45&&Math.abs(kA)>.004&&Math.abs(kB)<.003&&this.defT<-6&&Math.abs(threat.lat-lat)<4)this.defT=2.2;

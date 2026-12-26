@@ -50,7 +50,7 @@ export function createWorld({scene,renderer,track:T,quality:q='high',env={time:'
   if(far){const c2=q0.copy(cam.position).addScaledVector(fwd,S.r2*.55);if(!farC||farC.distanceTo(c2)>S.r2*.13){farC=(farC||V3()).copy(c2);place(far,c2,S.r2,S.m2,900);far.shadow.needsUpdate=true;}}
   plants.update(cam,dt);props.update(dt,cam,t,cur);rain.update(cam,t);
   // 車への環境光：トンネルの中では暗く
-  const p=T.project(cam.position.x,cam.position.z,-1,pq),tv=Math.abs(p.lateral)<14?clamp(W.tunV(p.i),0,1):0;scene.environmentIntensity=1-.90*tv;out.tunnel=tv;
+  const p=T.project(cam.position.x,cam.position.z,-1,pq),tv=Math.abs(p.lateral)<14?clamp(W.tunV(p.i),0,1):0;scene.environmentIntensity=q==='low'&&cur.time==='night'?1+2*tv:1-(q==='low'?.6:.9)*tv; /* 低は点光源が無いので、夜のトンネルでは環境光で車を照らす */out.tunnel=tv;
   if(spots.length){const L=props.nearLamps(cam,2,tv);for(let i=0;i<2;i++){const l=L[i];if(l){spots[i].position.copy(l.p);spots[i].intensity=l.i;spots[i].color.setRGB(...l.c);}else spots[i].intensity=0;}}
   if(W.refl&&cur.wet&&tv<.95&&sun.shadow.map&&(!far||far.shadow.map))reflect(cam);else U.uReflOn.value=0;}
  out.update=update;out.setEnv=setEnv;out.setLights=n=>props.setLights(n);

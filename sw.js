@@ -2,7 +2,7 @@
 // ファイルを更新したら CACHE_VERSION を上げる（古いキャッシュを削除させるため）。
 // メニューに出す版は common/version.js と二重に持つ（sw.js 本体のバイトを変えて、iOS Safari でも更新を確実に検知させるため）。
 // 上げるときは version.js の version・date も一緒に変える（テスト L10 が一致を強制する）
-const CACHE_VERSION = "v106";
+const CACHE_VERSION = "v107";
 const APP_PREFIX = "yubiasobi-app-";
 const APP_CACHE = `${APP_PREFIX}${CACHE_VERSION}`;
 const FONT_CACHE = "yubiasobi-fonts";
@@ -125,13 +125,19 @@ const APP_FILES = [
   "./games/circuit/three.js",
   "./games/circuit/track.js",
   "./games/circuit/track-osaka.js",
+  "./games/circuit/track-tokyo.js",
   "./games/circuit/osaka-data.js",
+  "./games/circuit/tokyo-data.js",
   "./games/circuit/city.js",
   "./games/circuit/city-lib.js",
   "./games/circuit/city-ways.js",
   "./games/circuit/city-road.js",
   "./games/circuit/city-signs.js",
   "./games/circuit/city-build.js",
+  "./games/circuit/city-tunnel.js",
+  "./games/circuit/city-green.js",
+  "./games/circuit/city-osaka.js",
+  "./games/circuit/city-tokyo.js",
   "./games/circuit/rivals.js",
   "./games/circuit/garage.js",
   "./games/circuit/battle.js",

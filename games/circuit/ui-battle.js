@@ -7,7 +7,7 @@
 //   'garage' {tab?:'part'|'car', back?}    'battleResult' は bui.finish が出す（じかに出すなら {win,rivals:[id…],lead,time,result:settle の戻り値}）
 //   'battleNote' {next}    はじめの注意（B8）。まだ見ていないときだけ自動で挟まる（保存 circuit.battleNote）
 // onAction(type,data)
-//   'battleStart' {rivals:[id…],time,weather,wet,car,color,tune,course:'osaka'}   ［勝負に行く］
+//   'battleStart' {rivals:[id…],time,weather,wet,car,color,tune,course:'osaka'|'tokyo'}   ［勝負に行く］（course＝相手の city）
 //   'battleAgain' {}                         ［もう一度］（同じ相手・同じ条件）
 //   'career' {career}                        変わったので circuit.career に保存する
 //   'preview' {car,color,carDef,colorDef}    ガレージで見せる車（後ろの 3D 用。ui.js の preview と同じ形）
@@ -21,13 +21,13 @@
 //   foes[i].sx, sy＝相手の車の屋根の上の点（画面の px。画面の外・後ろなら null）・dist＝m。▼ と短い名前をそこへ出す（無ければ出さない）
 // bui.hud.event(ev, B)   B.events の 1 つずつ（go・foeout・win・lose・hit の知らせと、say＝相手のひとことの帯を出す）
 // bui.dispose()
-import { OSM } from './ui.js';
+import { OSM, COURSES } from './ui.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yen = (n) => (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString('ja-JP') + ' 円';
 const sec = (t) => (Math.floor(t * 10) / 10).toFixed(1) + ' 秒';   // 勝負の時間（1 分を超えても秒で）
-const KEY_NOTE = 'circuit.battleNote', KEY_CAREER = 'circuit.career';
+const KEY_NOTE = 'circuit.battleNote', KEY_CAREER = 'circuit.career', KEY_CITY = 'circuit.battleCity', KEY_TOKYO = 'circuit.tokyoSeen';   // KEY_TOKYO：新しい道の印。1＝一覧を見た（ホームの印を消す）、2＝東京の一覧を見た
 const RANK = ['', 'かけだし', '顔なじみ', '名の知れた走り屋', '環状四天王', '環状の主'];
 const POWER = [['speed', '最高速'], ['accel', '加速'], ['corner', 'カーブ'], ['brake', '止まる力']];
 const HOW = ['相手の後ろに近づいて<b>パッシング</b>（ライトをチカッと光らせる合図）。3 つ数えて勝負が始まります', '<b>前に出て、引き離す</b>。離すほど相手の気力が減ります。すぐ後ろに付いてあおるのも効きます', '相手の気力が <b>0</b> になれば勝ち。壁に当たると自分の気力が減ります'];
@@ -46,7 +46,10 @@ const CSS = `
 .cr .bent .tn{font-size:2em;display:block}.cr .bent small{display:block;font-size:max(13px,.86em);color:rgba(241,244,242,.82)}.cr .bent .rt{text-align:right;white-space:nowrap}.cr .bent .rt b{display:block;color:var(--lamp);font-size:1.1em}
 .cr .bent:focus{box-shadow:0 0 0 2px var(--lamp);transform:translateX(.3em)}
 /* 一覧 */
-.cr .bvg{display:grid;grid-template-columns:minmax(15em,20em) minmax(0,1fr);gap:2.4em;flex:1;min-height:0;padding-top:.8em}.cr .bvg>.pan{min-height:0;padding:3px 6px 1em 3px}
+.cr .bvg{display:grid;grid-template-columns:minmax(15em,20em) minmax(0,1fr);gap:2.4em;flex:1;min-height:0;padding-top:.8em}.cr .bvr{display:flex;flex-direction:column;min-height:0;min-width:0}.cr .bvr>.pan{flex:1;min-height:0;padding:3px 6px 1em 3px}
+/* 都市の切り替え */
+.cr .cts{flex:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;margin:0 6px .8em 3px}.cr .cts button{min-height:max(46px,3em);padding:.2em .9em;display:flex;align-items:center;gap:.7em;background:rgba(241,244,242,.08);color:var(--dim);border-bottom:3px solid transparent;white-space:nowrap;text-align:left}.cr .cts .tn{font-size:1.3em}.cr .cts small{font-size:max(12px,.82em);margin-left:auto}.cr .cts .on{background:linear-gradient(100deg,#3a1216,#1c1720);color:#f1f4f2;border-bottom-color:var(--tail)}.cr .cts button:focus{box-shadow:0 0 0 2px var(--lamp)}
+.cr .nw{flex:none;display:inline-block;color:var(--sod);border:1px solid var(--sod);border-radius:3px;padding:0 .45em;font-size:max(12px,.76em);line-height:1.6;font-weight:600}.cr .bent .nw{margin:.35em 0 .15em}.cr .tk{color:var(--dim);font-size:max(14px,.95em);margin:0 0 .9em}
 .cr .myc{display:flex;flex-direction:column;gap:.8em;min-height:0;align-self:start}.cr .myc small{color:var(--dim);font-size:max(12px,.82em)}.cr .myc strong{display:flex;align-items:center;gap:.5em;font-size:1.35em;font-weight:600;line-height:1.25}.cr .sw{flex:none;width:.8em;height:.8em;border-radius:50%;box-shadow:0 0 0 1px rgba(241,244,242,.5)}
 .cr .rec2{display:flex;gap:1.4em;font-size:max(14px,.95em)}.cr .rec2 b{font-size:1.5em;font-weight:600;margin-right:.15em}
 .cr .how{list-style:none;padding:.9em 1.1em;display:grid;gap:.45em;background:rgba(255,162,74,.11);border-left:3px solid var(--sod);font-size:max(14px,.92em);line-height:1.5;counter-reset:h;margin-bottom:1em}.cr .how li{display:grid;grid-template-columns:1.5em 1fr;counter-increment:h}.cr .how li::before{content:counter(h);color:var(--sod);font-weight:700}.cr .how b{color:#ffd9ae}
@@ -119,7 +122,7 @@ const CSS = `
  .cr .bres{display:block;overflow-y:auto;margin-top:auto;flex:0 1 auto}.cr .bres .pan{overflow:visible;margin-top:1em}.cr .bres .btns .go{flex:1 1 26%;padding:0 .3em!important}
  .cr .grg{width:100%}.cr .grg .gg2{justify-content:space-between}.cr .garage::before{background:rgba(var(--ink),.82)!important}.cr .rcd .btns .go,.cr .buy .go{flex:1 1 auto}.cr .bres .btns .go.pri{flex-basis:100%}}
 @media (max-width:440px){.cr .pr .pips span{display:none}.cr .pr{grid-template-columns:7em 1fr auto}.cr .pips i{width:1em}}
-@media (max-width:360px){.cr .wl{font-size:2.8em!important}.cr .hd h2{font-size:1.2em}.cr .money{font-size:1.05em}.cr .pr{grid-template-columns:6.8em 1fr auto;gap:.4em;padding-left:.6em!important;padding-right:.3em!important}.cr .pips i{width:.6em;height:7px}.cr .pips{gap:3px}.cr .gdt{padding:.7em .8em;gap:.5em}.cr .grg .gdt p{display:none}.cr .grg{gap:.4em}.cr .grg .gg2{gap:.5em}.cr .bent{padding:.5em .9em!important}.cr .bent .tn{font-size:1.6em}.cr .home .bent+.menu button{font-size:1.3em}.cr .bent .rt b{font-size:14px}}
+@media (max-width:360px){.cr .who .tn{font-size:1.7em}.cr .wl{font-size:2.8em!important}.cr .hd h2{font-size:1.2em}.cr .money{font-size:1.05em}.cr .pr{grid-template-columns:6.8em 1fr auto;gap:.4em;padding-left:.6em!important;padding-right:.3em!important}.cr .pips i{width:.6em;height:7px}.cr .pips{gap:3px}.cr .gdt{padding:.7em .8em;gap:.5em}.cr .grg .gdt p{display:none}.cr .grg{gap:.4em}.cr .grg .gg2{gap:.5em}.cr .bent{padding:.5em .9em!important}.cr .bent .tn{font-size:1.6em}.cr .home .bent+.menu button{font-size:1.3em}.cr .bent .rt b{font-size:14px}}
 @media (prefers-reduced-motion:reduce){.cr .bg .br{animation:none!important}.cr .bg.dr .br{box-shadow:0 0 0 3px #ff9d90}.cr .bg.low .br{box-shadow:0 0 0 3px #ff5a45}.cr .bq.hot,.cr .bc.on{animation:none!important}}
 `;
 
@@ -142,8 +145,14 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   const edge = (c) => { const h = hex(c), f = h.length < 7 ? '#9aa5ad' : h; return 'rgb(' + [1, 3, 5].map((i) => Math.round(parseInt(f.slice(i, i + 2), 16) * .62 + 97)).join() + ')'; };
   const mine = (id = C.car) => C.owned[id] || { color: 0, tune: {} };
   const powerOf = (id, tune) => garage.power(garage.tuneSpec(carOf(id).spec, tune || mine(id).tune || {}));
-  const list = () => garage.nextRivals(C) || [];
-  const entry = (id) => list().find((e) => e.rival.id === id);
+  // 都市：段も一覧も都市ごと（お金・車・部品は共通）。相手がいる街だけを出す
+  const cityOf = (r) => (COURSES[r?.city]?.city ? r.city : 'osaka'), CITIES = Object.keys(COURSES).filter((k) => COURSES[k].city && rivals.some((r) => cityOf(r) === k));
+  let city = read(KEY_CITY), tokyoSeen = +read(KEY_TOKYO) || 0; if (!CITIES.includes(city)) city = CITIES[0] || 'osaka';
+  const setCity = (c) => { if (c === city || !CITIES.includes(c)) return; city = c; try { localStorage.setItem(KEY_CITY, JSON.stringify(c)); } catch { /* 使えなくても遊べる */ } };
+  const markSeen = (n) => { if (n <= tokyoSeen || !CITIES.includes('tokyo')) return; tokyoSeen = n; try { localStorage.setItem(KEY_TOKYO, String(n)); } catch { /* 同じ */ } };
+  const list = (c = city) => (garage.nextRivals(C, c) || []).filter((e) => cityOf(e.rival) === c);
+  const scale = (c) => { const o = COURSES[c]; return `<p class="scale">実際の${o.name.split('・')[1]}と同じ ${o.km.toFixed(1)} km。時速 60 km なら 1 周 約 ${Math.round(o.km)} 分</p>`; };
+  const entry = (id) => list(cityOf(rOf(id))).find((e) => e.rival.id === id);
   const fought = () => (C.stats?.win || 0) + (C.stats?.lose || 0);
   const partner = (r) => (r?.partner ? rOf(r.partner) : null);
   // 賞金：同じ相手への 2 回目からは減る（garage.js の ECON.again。無ければそのまま）
@@ -159,22 +168,23 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   function battle() {
     const all = list(), me = carOf(C.car), next = suggest(all), front = frontLock(all); let h = '';
     for (let k = 1; k <= 5; k++) { const g = all.filter((e) => e.rival.rank === k); if (!g.length) continue; const done = g.filter((e) => e.beaten).length, locked = g.every((e) => e.locked);
-      h += `<h3 class="rk">段 ${k}　${RANK[k]}<small>${locked ? (k === front ? lockText(k) : 'まだ先') : `${done} / ${g.length} 組たおした`}</small></h3><div class="rvs">${g.map((e) => { const r = e.rival;
+      h += `<h3 class="rk">段 ${k}　${k === 4 && city === 'tokyo' ? '環状の幹部' : RANK[k]}<small>${locked ? (k === front ? lockText(k) : 'まだ先') : `${done} / ${g.length} 組たおした`}</small></h3><div class="rvs">${g.map((e) => { const r = e.rival;
         return e.locked ? `<button class="rv lk" data-f data-act="lock:${esc(r.id)}"><span class="yo">${esc(r.area)}</span><span class="bd l">まだ</span><span class="tn">${esc(r.name)}</span></button>`
           : `<button class="rv${e.beaten ? ' bt' : ''}" data-f ${e === next ? 'data-main' : ''} data-act="rv:${esc(r.id)}" style="--c:${edge(r.color)}"><span class="yo">${esc(r.yomi)}</span>${e.beaten ? '<span class="bd w">たおした</span>' : e.isNew ? '<span class="bd n">新しい</span>' : ''}<span class="tn">${esc(r.name)}</span><span class="wh">${esc(r.area)}　${esc(carOf(r.car).name)}${partner(r) ? '　2 台で来る' : ''}</span><span class="qt">「${esc(r.line?.meet)}」</span><span class="sp"><span>気力 <b class="n">${Math.round(r.spirit)}</b></span>${e.best > 0 ? `<span>最短 <b class="n">${sec(e.best)}</b></span>` : ''}<span class="pz">賞金 <b class="n">${yen(prizeOf(r))}</b></span></span></button>`; }).join('')}</div>`; }
     const st = C.stats || {};
     return `<div class="scr full bv"><div class="hd"><button class="bk" data-f data-act="back" aria-label="もどる">${ui.IC.back}</button><h2 class="tn">環状バトル</h2>${money()}</div><div class="bvg"><div class="myc"><small>自分の車</small><strong><i class="sw" style="background:${hex(mine().color)}"></i>${esc(me.name)}</strong>${pw(powerOf(C.car))}<div class="rec2 n"><span><b>${st.win || 0}</b>勝</span><span><b>${st.lose || 0}</b>敗</span></div><button class="go" data-f data-act="garage">ガレージ</button></div>
-<div class="pan">${!fought() || how ? howTo() : ''}${h}<div class="btns" style="margin-top:1em;align-items:center">${fought() && !how ? '<button class="go" data-f data-act="how">遊び方を見る</button>' : ''}${OSM}</div><p class="scale">実際の環状線と同じ 10.3 km。時速 60 km なら 1 周 約 10 分</p></div></div>${ui.foot()}</div>`;
+<div class="bvr">${cts()}<div class="pan">${city === 'tokyo' && !all.some((e) => e.beaten) ? '<p class="tk">東京は 2 車線で、トンネルやきついカーブがつづきます。大阪より少し手ごわい相手がそろっています。お金・車・部品は大阪と共通で、段は東京の 1 から始まります。<br><b>抜き方</b>：後ろに付くと、相手は片側へ寄ります。あいた側から抜きましょう（道をゆずらない相手もいます）。</p>' : ''}${all.some((e) => e.hard) ? '<p class="tk">大阪の主をたおしたあなたには、東京の全員が<b>本気</b>で来ます。</p>' : ''}${!fought() || how ? howTo() : ''}${h}<div class="btns" style="margin-top:1em;align-items:center">${fought() && !how ? '<button class="go" data-f data-act="how">遊び方を見る</button>' : ''}${OSM}</div>${scale(city)}</div></div></div>${ui.foot()}</div>`;
   }
+  const cts = () => (CITIES.length < 2 ? '' : `<div class="cts" role="tablist" aria-label="走る街">${CITIES.map((c) => { const l = list(c); return `<button data-f data-act="city:${c}" role="tab" aria-selected="${c === city}" class="${c === city ? 'on' : ''}"><span class="tn">${COURSES[c].short}</span>${c === 'tokyo' && tokyoSeen < 2 && c !== city ? '<span class="nw">新しい道</span>' : `<small class="n">${l.filter((e) => e.beaten).length} / ${l.length} 組</small>`}</button>`; }).join('')}</div>`);
   const suggest = (all) => { const o = all.filter((e) => !e.locked); return o.find((e) => !e.beaten) || o[o.length - 1]; };
 
   // ==== 紹介カード ====
   const traits = (r) => { const t = r.traits || {}, o = []; if (t.straight >= .25) o.push('直線がとくい'); if (t.straight <= -.25) o.push('直線はにがて'); if (t.corner >= .25) o.push('カーブがとくい'); if (t.corner <= -.25) o.push('カーブはにがて'); if (t.nerve >= .25) o.push('あわてない'); if (t.nerve <= -.25) o.push('後ろにつかれるとあせる'); return o; };
-  const who = (r, sub) => `<div class="who${sub ? ' p2' : ''}" style="--c:${edge(r.color)}"><div class="yo">${esc(r.yomi)}</div><strong class="tn">${esc(r.name)}</strong><div class="ar">${esc(r.area)}　／　${esc(carOf(r.car).name)}</div>${sub ? '' : `<p class="q">「${esc(r.line?.meet)}」</p><p class="bio">${esc(r.bio)}</p>`}${sub && r.hint ? `<p class="bio">${esc(r.hint)}</p>` : ''}<div class="chips">${traits(r).map((t) => `<span>${t}</span>`).join('')}</div></div>`;
+  const who = (r, sub) => `<div class="who${sub ? ' p2' : ''}" style="--c:${edge(r.color)}"><div class="yo">${esc(r.yomi)}</div><strong class="tn">${esc(r.name)}</strong><div class="ar">${esc(r.area)}　／　${esc(carOf(r.car).name)}</div>${sub ? '' : `<p class="q">「${esc(r.line?.meet)}」</p><p class="bio">${esc(r.bio)}</p>`}${sub && r.hint ? `<p class="bio">${esc(r.hint)}</p>` : ''}<div class="chips">${entry(r.id)?.hard ? '<span><b>本気</b>（前より速い）</span>' : ''}${traits(r).map((t) => `<span>${t}</span>`).join('')}</div></div>`;
   function rival(d) {
-    const r = rOf(d.id) || rivals[0], p = partner(r), ch = ui.choice; if (!d.env) d.env = { time: 'night', weather: 'dry' }; env = d.env; cardId = r.id;
+    const r = rOf(d.id) || rivals[0], p = partner(r), ch = ui.choice; if (!d.env) d.env = { time: 'night', weather: 'dry' }; env = d.env; cardId = r.id; setCity(cityOf(r));
     const seg = (key, label, o) => `<div class="row"><span>${label}</span><div class="seg" role="group" aria-label="${label}">${o.map(([v, n]) => `<button data-f data-act="env:${key}:${v}" class="${env[key] === v ? 'on' : ''}" aria-pressed="${env[key] === v}">${n}</button>`).join('')}</div></div>`;
-    return `<div class="scr full rvw"><div class="hd"><button class="bk" data-f data-act="back" aria-label="もどる">${ui.IC.back}</button><h2>${p ? '相手は 2 台' : r.boss ? '環状の主' : '相手'}</h2>${money()}</div><div class="rcd"><div class="pan">${who(r)}${p ? who(p, 1) : ''}<p class="scale">実際の環状線と同じ 10.3 km。時速 60 km なら 1 周 約 10 分</p></div>
+    return `<div class="scr full rvw"><div class="hd"><button class="bk" data-f data-act="back" aria-label="もどる">${ui.IC.back}</button><h2>${p ? '相手は 2 台' : r.boss ? '環状の主' : '相手'}</h2>${money()}</div><div class="rcd"><div class="pan">${who(r)}${p ? who(p, 1) : ''}${scale(cityOf(r))}</div>
 <div><div class="spv"><span>気力 <b class="n">${Math.round(r.spirit)}${p ? ' ＋ ' + Math.round(p.spirit) : ''}</b></span><span class="pz">賞金 <b class="n">${yen(prizeOf(r))}</b></span></div>${p ? '<p class="both">2 台とも気力を 0 にすれば勝ち</p>' : ''}${seg('time', '時間帯', [['night', '夜'], ['sunset', '夕'], ['day', '昼']])}${seg('weather', '天気', [['dry', '晴れ'], ['wet', '雨']])}<div class="act btns"><button class="go pri wide" data-f data-main data-act="fight">勝負に行く</button><button class="go" data-f data-act="garage">ガレージ</button></div></div></div></div>`;
   }
   let env = { time: 'night', weather: 'dry' }, cardId = '';
@@ -205,11 +215,11 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   // 負けたとき：いまのお金で買えるいちばん高い部品。無ければ、いちばん安い部品と足りない額
   const advice = () => { const o = garage.PARTS.map((p) => { const lv = mine().tune?.[p.id] || 0; return lv < p.max ? { p, y: p.price(lv + 1) } : null; }).filter(Boolean).sort((a, b) => a.y - b.y), can = o.filter((x) => x.y <= C.money).pop(); return can ? { ...can, can: 1 } : o[0]; };
   function battleResult(d) {
-    const rs = (d.rivals || []).map(rOf).filter(Boolean), r = rs[0] || {}, s = d.result || {}, first = (s.first === true || s.first > 0), fb = typeof s.first === 'number' ? s.first : 0, un = (s.unlocked || []).map(rOf).filter(Boolean), nx = suggest(list()), ad = d.win ? null : advice(), gm1 = ad?.can;
+    const rs = (d.rivals || []).map(rOf).filter(Boolean), r = rs[0] || {}, s = d.result || {}, first = (s.first === true || s.first > 0), fb = typeof s.first === 'number' ? s.first : 0, un = (s.unlocked || []).map(rOf).filter(Boolean), nx = suggest(list(cityOf(r))), ad = d.win ? null : advice(), gm1 = ad?.can;
     const btn = (a, n, m) => `<button class="go${m ? ' pri' : ''}" data-f ${m ? 'data-main' : ''} data-act="${a}">${n}</button>`, again = (m) => btn('again', 'もう一度', m), grg = (m) => btn('garage', 'ガレージ', m);
     const line = (n, v) => (v > 0 ? `<dt>${n}</dt><dd class="n">＋ ${yen(v)}</dd>` : '');
     return `<div class="scr full ${d.win ? 'win' : 'lose'}"><div class="hd"><h2 style="white-space:normal">${rs.map((x) => `<span class="tn">${esc(x.name)}</span>`).join('・')}　との勝負</h2></div><div class="bres"><div><strong class="wl tn">${d.win ? 'ぶっちぎり' : '気力切れ'}</strong><p>${d.win ? 'あなたの勝ちです。' + (first ? 'この相手には、はじめての勝ち！' : '') : 'あなたの負けです。お金は減りません。'}</p>${!d.win && d.foeLeft > 0 ? `<p class="left">相手の気力 <b class="n">あと ${Math.ceil(d.foeLeft)}</b>${d.foeLeft <= rs.reduce((t, x) => t + (x.spirit || 0), 0) * .35 ? '　おしい！' : ''}</p>` : ''}${s.record?.old > 0 ? `<p class="left">自己最短！ <b class="n">${sec(s.record.old)} → ${sec(s.record.time)}</b></p>` : ''}<p class="q" style="--c:${edge(r.color)}">「${esc(d.win ? r.line?.lose : r.line?.win)}」<small>${esc(r.name)}</small></p></div>
-<div class="pan"><dl class="pz">${line(d.win ? '賞金' : '参加のお礼', s.prize)}${line('大差・早さのごほうび', s.bonus)}${line('はじめて勝ったごほうび', fb)}<dt class="t">もらったお金</dt><dd class="n t">${yen(s.total)}</dd><dt>持っているお金</dt><dd class="n">${yen(C.money)}</dd>${d.time > 0 ? `<dt>勝負の時間</dt><dd class="n">${sec(d.time)}</dd>` : ''}${s.best > 0 ? `<dt>この相手の最短</dt><dd class="n">${sec(s.best)}</dd>` : ''}${d.best > 0 ? `<dt>いちばん離した距離</dt><dd class="n">${Math.round(d.best)} m</dd>` : ''}</dl>${un.length ? `<div class="unl">新しい相手があらわれた<br>${un.slice(0, 4).map((x) => `<span class="tn">${esc(x.name)}</span>`).join('、')}${un.length > 4 ? `　ほか ${un.length - 4} 人` : ''}</div>` : ''}${ad ? `<div class="unl">${gm1 ? `<b>${esc(ad.p.name)}（${yen(ad.y)}）</b>が買えます` : `あと ${yen(ad.y - C.money)}で <b>${esc(ad.p.name)}</b> が買えます。負けても少しずつたまります`}</div>` : ''}</div></div>
+<div class="pan"><dl class="pz">${line(d.win ? '賞金' : '参加のお礼', s.prize)}${line('大差・早さのごほうび', s.bonus)}${line('はじめて勝ったごほうび', fb)}<dt class="t">もらったお金</dt><dd class="n t">${yen(s.total)}</dd><dt>持っているお金</dt><dd class="n">${yen(C.money)}</dd>${d.time > 0 ? `<dt>勝負の時間</dt><dd class="n">${sec(d.time)}</dd>` : ''}${s.best > 0 ? `<dt>この相手の最短</dt><dd class="n">${sec(s.best)}</dd>` : ''}${d.best > 0 ? `<dt>いちばん離した距離</dt><dd class="n">${Math.round(d.best)} m</dd>` : ''}</dl>${d.win && first && r.id === 'nushi' && CITIES.includes('tokyo') ? '<div class="unl">東京の走り屋が、<b>本気</b>になりました。<br>一覧の［東京］で待っています。</div>' : ''}${un.length ? `<div class="unl">新しい相手があらわれた<br>${un.slice(0, 4).map((x) => `<span class="tn">${esc(x.name)}</span>`).join('、')}${un.length > 4 ? `　ほか ${un.length - 4} 人` : ''}</div>` : ''}${ad ? `<div class="unl">${gm1 ? `<b>${esc(ad.p.name)}（${yen(ad.y)}）</b>が買えます` : `あと ${yen(ad.y - C.money)}で <b>${esc(ad.p.name)}</b> が買えます。負けても少しずつたまります`}</div>` : ''}</div></div>
 <div class="bres" style="display:block;flex:none"><div class="act btns">${d.win && nx ? `<button class="go pri" data-f data-main data-act="rv:${esc(nx.rival.id)}">次の相手</button>${again()}${grg()}` : gm1 ? grg(1) + again() : again(1) + grg()}<button class="go" data-f data-act="battle">一覧</button></div></div></div>`;
   }
   // ==== はじめの注意（B8） ====
@@ -219,29 +229,32 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   let noteNext = null;
   const withNote = (fn) => { if (noteOk) return fn(); noteNext = fn; ui.show('battleNote', {}); };
   const goBack = (b) => ui.show(b.s, b.d);
+  // 街を替える：一覧を描き直して上から見せる。焦点は押した街に残す（いまの街なら、相手の一覧の上へ戻るだけ）
+  const toCity = (c) => { if (c !== city) { setCity(c); ui.sfx('uiMove'); ui.rerender(); const p = ui.el.querySelector('.bv .pan'); if (p) p.scrollTop = 0; markSeen(c === 'tokyo' ? 2 : 1); } ui.focus(ui.el.querySelector(`[data-act="city:${city}"]`)); };
   const X = {
     views: { battle, rival, garage: garageV, battleResult, battleNote },
-    home: () => { const all = list(), n = all.filter((e) => e.beaten).length; return `<button class="bent" data-f data-act="battle" data-hint="通り名を持つ走り屋と、気力をけずり合う勝負です。勝つと賞金で車を強くできます。"><span><strong class="tn">環状バトル</strong><small>夜の大阪で、走り屋を引き離せ</small></span><span class="rt n"><b>${yen(C.money)}</b><small>${fought() ? `${n} / ${all.length} 組たおした` : 'はじめての勝負へ'}</small></span></button>`; },
-    shown: (s) => { if (s === 'battle' && !fought()) { const p = ui.el.querySelector('.bv .pan'); if (p) p.scrollTop = 0; } if (s === 'garage') pvw(); if (s === 'rival') act('env', { ...env, wet: env.weather === 'wet' ? 1 : 0 }); },
+    home: () => { const two = CITIES.length > 1, all = CITIES.flatMap((c) => list(c)), n = all.filter((e) => e.beaten).length; return `<button class="bent" data-f data-act="battle" data-hint="通り名を持つ走り屋と、気力をけずり合う勝負です。勝つと賞金で車を強くできます。"><span><strong class="tn">環状バトル</strong><small>${two ? '夜の大阪と東京で' : '夜の大阪で'}、走り屋を引き離せ</small>${two && !tokyoSeen ? '<span class="nw">新しい道　東京・都心環状線</span>' : ''}</span><span class="rt n"><b>${yen(C.money)}</b><small>${fought() ? `${n} / ${all.length} 組たおした` : 'はじめての勝負へ'}</small></span></button>`; },
+    shown: (s) => { if (s === 'battle') markSeen(city === 'tokyo' ? 2 : 1); if (s === 'battle' && !fought()) { const p = ui.el.querySelector('.bv .pan'); if (p) p.scrollTop = 0; } if (s === 'garage') pvw(); if (s === 'rival') act('env', { ...env, wet: env.weather === 'wet' ? 1 : 0 }); },
     onNav: (n) => { if (ui.screen === 'garage' && n.dataset.sel) select(n.dataset.sel); },
-    tab: (d, s) => { if (s !== 'garage') return false; gar.tab = gar.tab === 'part' ? 'car' : 'part'; ui.sfx('uiMove'); ui.rerender(); ui.focus(ui.el.querySelector('[data-sel].on')); pvw(); return true; },
+    tab: (d, s) => { if (s === 'battle' && CITIES.length > 1) { toCity(CITIES[(CITIES.indexOf(city) + d + CITIES.length) % CITIES.length]); return true; } if (s !== 'garage') return false; gar.tab = gar.tab === 'part' ? 'car' : 'part'; ui.sfx('uiMove'); ui.rerender(); ui.focus(ui.el.querySelector('[data-sel].on')); pvw(); return true; },
     back: (s) => {
       if (!X.views[s]) return false; if (s === 'battleResult') return true; ui.sfx('uiBack');
       if (s === 'garage') goBack(gar.back); else if (s === 'rival') ui.show('battle'); else if (s === 'battleNote') { noteNext = null; ui.show('home'); } else ui.show('home'); return true;
     },
     run: (a, node) => {
       const s = ui.screen, [k, v, w] = a.split(':');
-      if (a === 'start' && ui.choice.course === 'osaka' && !noteOk) { withNote(() => { ui.show('setup'); ui.el.querySelector('[data-act=start]')?.click(); }); return true; }
+      if (a === 'start' && COURSES[ui.choice.course]?.city && !noteOk) { withNote(() => { ui.show('setup'); ui.el.querySelector('[data-act=start]')?.click(); }); return true; }
       if (a === 'battle') { ui.sfx('uiOk'); withNote(() => ui.show('battle')); return true; }
       if (a === 'garage') { ui.sfx('uiOk'); gar.back = s === 'rival' ? { s, d: { id: cardId, env } } : s === 'battleResult' ? { s, d: resData } : { s: 'battle' }; if (s === 'battleResult' && !resData?.win) gar.part = advice()?.p.id || gar.part; ui.show('garage', { tab: 'part' }); return true; }
       if (!X.views[s]) return false;
       if (a === 'noteOk') { noteOk = true; try { localStorage.setItem(KEY_NOTE, '1'); } catch { /* 使えなくても遊べる */ } ui.sfx('uiOk'); const f = noteNext || (() => ui.show('home')); noteNext = null; f(); return true; }
       if (a === 'how') { how = true; ui.sfx('uiOk'); ui.show('battle'); const p = ui.el.querySelector('.bv .pan'); if (p) p.scrollTop = 0; return true; }
       if (k === 'lock') { ui.sfx('uiNo'); const e = entry(v); const f = frontLock(list()); ui.toast(e ? (e.rival.rank > f ? 'まだ先の相手です。' : '') + lockText(f) : 'まだ勝負できません'); return true; }
+      if (k === 'city') { toCity(v); return true; }
       if (k === 'rv') { ui.sfx('uiOk'); ui.show('rival', { id: v, env }); return true; }
       if (k === 'env') { if (env[v] === w) return true; env = { ...env, [v]: w }; const b = [...ui.el.querySelectorAll(`[data-act^="env:${v}:"]`)]; b.forEach((x) => { const on = x === node; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); ui.sfx('uiMove'); act('env', { ...env, wet: env.weather === 'wet' ? 1 : 0 }); return true; }
-      if (a === 'fight') { const r = rOf(cardId), p = partner(r), m = mine(); ui.sfx('uiStart'); ui.goCourse('osaka'); done = null; act('battleStart', { rivals: p ? [r.id, p.id] : [r.id], ...env, wet: env.weather === 'wet' ? 1 : 0, car: C.car, color: m.color, tune: { ...m.tune }, course: 'osaka' }); return true; }
-      if (a === 'again') { ui.sfx('uiStart'); ui.goCourse('osaka'); done = null; act('battleAgain'); return true; }
+      if (a === 'fight') { const r = rOf(cardId), p = partner(r), m = mine(); ui.sfx('uiStart'); ui.goCourse(cityOf(r)); done = null; act('battleStart', { rivals: p ? [r.id, p.id] : [r.id], ...env, wet: env.weather === 'wet' ? 1 : 0, car: C.car, color: m.color, tune: { ...m.tune }, course: cityOf(r) }); return true; }
+      if (a === 'again') { ui.sfx('uiStart'); ui.goCourse(cityOf(rOf(resData?.rivals?.[0]))); done = null; act('battleAgain'); return true; }
       if (k === 'tab') { if (v !== gar.tab) { gar.tab = v; ui.sfx('uiMove'); ui.rerender(); ui.focus(ui.el.querySelector(`[data-act="tab:${v}"]`)); pvw(); } return true; }
       if (k === 'sel') { ui.sfx('uiMove'); select(v); if (node.matches(':focus') && !ui.el.classList.contains('touch')) ui.focus(ui.el.querySelector('.gdt [data-main]')); return true; }
       if (a === 'poor') { ui.sfx('uiNo'); ui.toast('お金が足りません。勝負に勝つと賞金がもらえます'); return true; }
@@ -274,7 +287,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   function gauge(g, o) { const max = o.max || 1, s = clamp(o.spirit || 0, 0, max), r = Math.round(s / max * 500) / 500; if (g.val >= 0 && s < g.val - 1e-4) g.at = now; g.val = s; if (g._r !== r) { g._r = r; g.br.style.setProperty('--v', r); } setT(g.v, String(Math.ceil(s))); const low = s > 0 && s / max < .25, out = !!o.out || s <= 0; cls(g.n, 'low', low); cls(g.n, 'out', out); cls(g.n, 'dr', !out && now - g.at < 220); setT(g.tag, out ? '気力切れ' : low ? 'ピンチ' : ''); }
   // 相手の車の上の ▼ と短い名前。transform だけで動かす。上の表示・指のボタン・合図にかかるときは隠す（場所は 0.3 秒ごとに測る）
   const F = document.createElement('div'); F.className = 'fm'; F.setAttribute('aria-hidden', 'true'); H.prepend(F);
-  const short = (n) => { const k = String(n).lastIndexOf('の'); return k > 0 && n.length - k > 2 ? n.slice(k + 1) : String(n); };
+  const short = (n) => { const w = rivals.find((x) => x.name === n)?.short; if (w) return w; const k = String(n).lastIndexOf('の'); return k > 0 && n.length - k > 2 ? n.slice(k + 1) : String(n); };
   let marks = [], walls = [], wallAt = -1e9, VW = 0, VH = 0;
   const measure = () => { wallAt = now; const o = F.getBoundingClientRect(); VW = o.width; VH = o.height; walls = []; for (const e of root.querySelectorAll('.crt.on .b,.bh .bms,.bh .bfs,.bh .ld,.hud .bp.on,.hud .map,.hud .gg,.hud .lamps .on,.ctr .bq.on,.ctr .bsy.on,.ctr .bc.on,.ctr .msg.on,.ctr .ww.on,.ctr .toasts>div')) { const q = e.getBoundingClientRect(); if (q.width) walls.push([q.left - o.left - 3, q.top - o.top - 3, q.right - o.left + 3, q.bottom - o.top + 3]); } for (const m of marks) { m.w = m.n.offsetWidth; m.h = m.n.offsetHeight; } };
   function mark(foes) {
@@ -290,13 +303,13 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     update(d) {
       if (!on || !d) return; now = performance.now(); const foes = d.foes || [];
       if (gf.length !== foes.length) { for (const g of gf) g.n.remove(); gf = foes.map(() => mk(1)); for (const g of gf) g.nm.classList.add('tn'); }
-      gauge(gm, d.me || {}); foes.forEach((f, i) => { setT(gf[i].nm, (foes.length > 1 ? `${i + 1} ` : '') + (f.rival?.name || '相手')); gauge(gf[i], f); });
+      gauge(gm, d.me || {}); foes.forEach((f, i) => { setT(gf[i].nm, (foes.length > 1 ? `${i + 1} ` : '') + (Math.min(innerWidth, innerHeight) < 360 ? short(f.rival?.name || '相手') : f.rival?.name || '相手')); gauge(gf[i], f); });
       // 差：勝負の前は相手までの道のり、勝負の間は前か後ろか
       const ph = d.phase, alive = foes.filter((f) => !f.out); let a = '', m = 0, k = '', back = false;
       if (ph === 'cruise' || ph === 'ready') { const g = alive.length ? alive.reduce((p, f) => (Math.abs(f.gap) < Math.abs(p.gap) ? f : p)) : null; m = g ? Math.round(g.gap) : 0; back = m < 0; a = m >= 0 ? '相手まで' : '相手は後ろ'; m = Math.abs(m); }
       else { m = Math.round(d.lead || 0); k = m > 0 ? 'a' : m < 0 ? 'z' : ''; a = m > 0 ? '▲ 前' : m < 0 ? '▼ 後ろ' : 'ならんだ'; m = Math.abs(m); }
       setT(ldS, a); if (ldB._m !== m) { ldB._m = m; ldB.innerHTML = m + '<span>m</span>'; } cls(LD, 'a', k === 'a'); cls(LD, 'z', k === 'z');
-      const pl = d.place ?? (places && d.x != null ? placeAt(places, d.x, d.z) : ''); setT(P, pl || ''); cls(P, 'on', !!pl);
+      const pl = d.place ?? (places && d.x != null ? placeAt(typeof places === 'function' ? places() : places, d.x, d.z) : ''); setT(P, pl || ''); cls(P, 'on', !!pl);
       // パッシングの合図
       const can = ph === 'cruise' && d.canPass != null && d.canPass >= 0; cls(Q, 'hot', can); if (ph !== 'cruise') cls(Q, 'miss', false); const wait = ph === 'ready' && d.count === 0; cls(Q, 'on', ph === 'cruise' || wait); if (wait) setT(Q, '相手のすぐ後ろにならびます。まっすぐ走って');
       if (ph === 'cruise') { const miss = !can && !back && now - missT < 2000; cls(Q, 'miss', miss); setT(Q, can ? (ui.settings.passAuto ? 'いまだ！ 自動でパッシングします' : d.device === 'touch' ? 'いまだ！右の［パッシング］を押す' : `いまだ、パッシング！${HINT[d.device] ?? ''}`) : back ? '相手を追いこしました。ゆっくり走って待とう' : miss ? 'まだ遠い。60 m まで近づこう' : '前の車に近づこう（60 m まで）'); }

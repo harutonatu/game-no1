@@ -2,7 +2,7 @@
 //  保存キー circuit.career（読み書きは main）。career は {v,money,car,owned,beaten,stats}
 import {CARS,COLORS} from './car-specs.js';
 import {normalizeSpec} from './physics.js';
-import {RIVALS,rivalOf,TEAMS} from './rivals.js';
+import {RIVALS,rivalOf,TEAMS,teamsOf} from './rivals.js';
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
 const int=(v,a,b,d)=>typeof v==='number'&&Number.isFinite(v)?Math.round(clamp(v,a,b)):d;
@@ -84,12 +84,15 @@ export function buyCar(c,id,color=0){if(!CARS.some(x=>x.id===id)||!has(CAR_PRICE
 export function selectCar(c,id){if(!CARS.some(x=>x.id===id))return{ok:false,reason:'unknown'};if(!has(c.owned,id))return{ok:false,reason:'none'};c.car=id;return{ok:true};}
 
 // ---- 相手の一覧。2 人組は 1 行（partner に相棒）
-const cleared=(c,rank)=>TEAMS.filter(t=>t[0].rank===rank&&c.beaten[t[0].id]>0).length;
-export const rankOpen=(c,rank)=>{for(let r=2;r<=rank;r++)if(cleared(c,r-1)<ECON.needWins[r])return false;return true;};
-export const nextRivals=c=>TEAMS.map(([r,p])=>{const locked=!rankOpen(c,r.rank),beaten=c.beaten[r.id]||0;return{rival:r,partner:p||null,locked,beaten,isNew:!locked&&!beaten,best:c.best?.[r.id]||0};});
+//  段は都市ごとに別々に進む。city を書かなければ大阪
+const cleared=(c,rank,city)=>teamsOf(city).filter(t=>t[0].rank===rank&&c.beaten[t[0].id]>0).length;
+export const rankOpen=(c,rank,city='osaka')=>{for(let r=2;r<=rank;r++)if(cleared(c,r-1,city)<ECON.needWins[r])return false;return true;};
+/** 大阪の主を倒した人には、東京の走り屋が本気を出す（はじめから速い車で行っても手ごたえがあるように） */
+export const isHard=(c,r)=>r.city==='tokyo'&&c.beaten?.nushi>0;
+export const nextRivals=(c,city='osaka')=>teamsOf(city).map(([r,p])=>{const locked=!rankOpen(c,r.rank,city),beaten=c.beaten[r.id]||0;return{rival:r,partner:p||null,locked,beaten,isNew:!locked&&!beaten,best:c.best?.[r.id]||0,hard:isHard(c,r)};});
 /** 勝負の精算。career を書き換える。foeLeft＝残った相手の気力の合計（負けのとき）。戻り値の record＝自己最短なら {time,old}（はじめてなら old:0） */
 export function settle(c,{win=false,rivals=[],lead=0,time=0,dist=0,foeLeft}={}){
- const rs=[...new Set(rivals)].map(rivalOf).filter(Boolean),open=()=>TEAMS.filter(t=>rankOpen(c,t[0].rank)).flat().map(r=>r.id),was=open();
+ const rs=[...new Set(rivals)].map(rivalOf).filter(Boolean),open=()=>TEAMS.filter(t=>rankOpen(c,t[0].rank,t[0].city)).flat().map(r=>r.id),was=open();
  const round=v=>Math.max(0,Math.round(v/1000)*1000);let prize=0,first=false,record=null;
  const full=rs.reduce((s,r)=>s+r.spirit,0),cut=Number.isFinite(foeLeft)&&full?clamp(1-foeLeft/full,0,1):0;
  for(const r of rs){const n=c.beaten[r.id]||0;if(win){prize+=r.prize*ECON.again[Math.min(n,ECON.again.length-1)];if(!n)first=true;c.beaten[r.id]=n+1;delete c.lost[r.id];}else{prize+=r.prize*(ECON.loseRate+ECON.loseClose*cut);c.lost[r.id]=Math.min(99,(c.lost[r.id]||0)+1);}}
