@@ -6,23 +6,25 @@
 // input.poll(dt, speed /*m/s*/) → 毎フレーム 1 回。戻り値（同じ object を使い回す）
 //   { steer:-1..1(+=右), throttle:0..1, brake:0..1, handbrake:0..1, shiftUp, shiftDown,      … 物理へそのまま渡せる
 //     camera, pause, reset,   … 押した瞬間だけ true
+//     passing,                … ［パッシング］を押した瞬間だけ true（setPassingVisible(true) のあいだだけ）
 //     lookBack,               … 押しているあいだ true
 //     any }                   … 何か押した瞬間 true（リプレイを止める等）
 // input.device          'key'|'pad'|'touch'（最後に使ったもの）
 // input.rumble(strong 0..1, weak 0..1, ms)   パッドの振動（Android は本体の振動）。設定 vibration=false なら何もしない
 // input.setTouchVisible(b)  指のボタンを出す/消す。html に class "cr-touch" が付き、HUD の並びも指用になる
+// input.setPassingVisible(b, hot?)  環状バトルの［パッシング］を出す/消す（はじめは消えている。キー・パッドもこのあいだだけ効く）。hot=true で光って「いま届く」を知らせる。毎フレーム呼んでよい
 // input.touchCapable    指で遊ぶ端末らしいとき true（main は setTouchVisible(input.touchCapable && レース中) でよい）
 // input.flush()         たまった「押した瞬間」を捨て、押しっぱなしを離す（ui の画面が閉じたときは自動で呼ばれる）
 // input.dispose()
-// キー：WASD/矢印=ハンドル・アクセル・ブレーキ  Space=サイド  Q/E=変速  C=カメラ  R=復帰  Esc/P=止める  B=後ろ
-// パッド(standard)：左スティック/十字=ハンドル RT=アクセル LT=ブレーキ A=サイド LB/RB=変速 Y=カメラ B=後ろ View=復帰 Menu=止める
+// キー：WASD/矢印=ハンドル・アクセル・ブレーキ  Space=サイド  Q/E=変速  C=カメラ  R=復帰  Esc/P=止める  B=後ろ  F=パッシング
+// パッド(standard)：左スティック/十字=ハンドル RT=アクセル LT=ブレーキ A=サイド LB/RB=変速 Y=カメラ B=後ろ X=パッシング View=復帰 Menu=止める
 // 決めごと：フォーカスを失う・タブが隠れる・パッドが抜けると全部離す（パッドが抜けたときは pause も出す）。
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const KEY = {
   ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down',
-  Space: 'hand', KeyB: 'look', KeyE: 'shiftUp', KeyQ: 'shiftDown', KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause',
+  Space: 'hand', KeyB: 'look', KeyE: 'shiftUp', KeyQ: 'shiftDown', KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyP: 'pause', KeyF: 'passing',
 };
-const EDGE = { shiftUp: 1, shiftDown: 1, camera: 1, reset: 1, pause: 1 };
+const EDGE = { shiftUp: 1, shiftDown: 1, camera: 1, reset: 1, pause: 1, passing: 1 };
 
 const CSS = `
 .crt{position:absolute;inset:0;z-index:30;display:none;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
@@ -42,6 +44,10 @@ const CSS = `
 .crt .H{right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 14px + var(--k)*1.42 + 24px);width:max(60px,calc(var(--k)*.72));height:48px;border-radius:12px}
 .crt .D,.crt .U{display:none;bottom:calc(var(--sb) + 14px + var(--k)*1.22 + var(--g));width:max(48px,calc(var(--k)*.72));height:48px;border-radius:12px}
 .crt.man .D,.crt.man .U{display:grid}.crt .D{left:calc(var(--sl) + 12px)}.crt .U{left:calc(var(--sl) + 12px + max(48px,var(--k)*.72) + var(--g))}
+/* パッシング（環状バトルだけ）。ほかのボタンと 24px あける */
+.crt .F{display:none;right:calc(var(--sr) + 12px + max(60px,var(--k)*.72) + 24px);bottom:calc(var(--sb) + 14px + var(--k)*1.42 + 24px);width:92px;height:56px;border-radius:12px;align-content:center;gap:1px}.crt.fight .F{display:grid}.crt .F svg{width:24px}.crt .F i{font-size:12px;letter-spacing:0}
+.crt .F.hot:not(.d){background:rgba(247,225,75,.92);border-color:#fff;color:#0b1118;animation:crtf .7s ease-in-out infinite alternate}@keyframes crtf{to{box-shadow:0 0 0 5px rgba(247,225,75,.35),0 0 22px rgba(247,225,75,.7)}}
+@media (prefers-reduced-motion:reduce){.crt .F.hot:not(.d){animation:none;box-shadow:0 0 0 4px rgba(247,225,75,.45)}}
 .crt .P,.crt .C,.crt .X{top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px}.crt .P svg,.crt .C svg,.crt .X svg{width:20px}
 .crt .X{align-content:center;gap:1px}.crt .X i{font-size:12px;letter-spacing:0}
 .crt .P{right:calc(var(--sr) + 10px)}.crt .C{right:calc(var(--sr) + 60px)}.crt .X{right:calc(var(--sr) + 110px)}
@@ -50,9 +56,10 @@ const CSS = `
 .crt.drag .W{display:block}
 .crt .W u{position:absolute;left:50%;top:50%;width:calc(var(--k)*.72);height:calc(var(--k)*.72);margin:calc(var(--k)*-.36) 0 0 calc(var(--k)*-.36);border-radius:50%;background:rgba(243,245,244,.9);box-shadow:0 2px 10px rgba(0,0,0,.35);will-change:transform}
 .crt .W::before{content:"";position:absolute;left:50%;top:22%;bottom:22%;width:1px;background:rgba(243,245,244,.45)}
-@media (orientation:portrait) and (max-width:600px){.crt{--k:clamp(62px,20.2vw,84px);--g:6px}.crt .A,.crt.auto .B{height:calc(var(--k)*1.3)}.crt .H{bottom:calc(var(--sb) + 14px + var(--k)*1.3 + 24px)}}
+@media (orientation:portrait) and (max-width:600px){.crt{--k:clamp(62px,20.2vw,84px);--g:6px}.crt .A,.crt.auto .B{height:calc(var(--k)*1.3)}.crt .H{bottom:calc(var(--sb) + 14px + var(--k)*1.3 + 24px)}.crt .F{right:calc(var(--sr) + 12px);bottom:calc(var(--sb) + 14px + var(--k)*1.3 + 96px)}.crt.man .F{bottom:calc(var(--sb) + 14px + var(--k)*1.3 + 160px)}}
 `;
 const I = {
+  pass: '<svg viewBox="0 0 24 24"><path d="M13 5c5 0 8 3 8 7s-3 7-8 7c-2-4-2-10 0-14ZM9 7 3 6M8.4 12H2.5M9 17l-6 1"/></svg>',
   l: '<svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg>', r: '<svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>',
   cam: '<svg viewBox="0 0 24 24"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.6"/></svg>',
@@ -66,8 +73,8 @@ export function createInput({ el, getSettings } = {}) {
   el = el || document.body;
   const S = () => (getSettings && getSettings()) || {};
   const held = new Set(), edges = {}, sm = { steer: 0, thr: 0, brk: 0, hand: 0 };
-  const out = { steer: 0, throttle: 0, brake: 0, handbrake: 0, shiftUp: false, shiftDown: false, camera: false, pause: false, reset: false, lookBack: false, any: false, device: 'key' };
-  let any = false, visible = false, disposed = false;
+  const out = { steer: 0, throttle: 0, brake: 0, handbrake: 0, shiftUp: false, shiftDown: false, camera: false, pause: false, reset: false, passing: false, lookBack: false, any: false, device: 'key' };
+  let any = false, visible = false, disposed = false, fight = false;
   const touchCapable = typeof matchMedia !== 'undefined' && (matchMedia('(pointer:coarse)').matches || (navigator.maxTouchPoints > 1 && !matchMedia('(pointer:fine)').matches));
   const api = { device: touchCapable ? 'touch' : 'key', touchCapable };
   const setDev = (d) => { api.device = out.device = d; };
@@ -88,17 +95,18 @@ export function createInput({ el, getSettings } = {}) {
   const css = document.createElement('style'); css.textContent = CSS; document.head.appendChild(css);
   const tl = document.createElement('div'); tl.className = 'crt'; tl.setAttribute('aria-hidden', 'true');
   tl.innerHTML = `<div class="b L">${I.l}</div><div class="b R">${I.r}</div><div class="b W"><u></u></div><div class="b A"><i>アクセル</i></div><div class="b B"><i>ブレーキ</i></div>
-<div class="b H"><i>サイド<br>ブレーキ</i></div><div class="b D"><i>−</i></div><div class="b U"><i>＋</i></div><div class="b P">${I.pause}</div><div class="b C">${I.cam}</div><div class="b X">${I.reset}<i>戻す</i></div>`;
+<div class="b H"><i>サイド<br>ブレーキ</i></div><div class="b D"><i>−</i></div><div class="b U"><i>＋</i></div><div class="b P">${I.pause}</div><div class="b C">${I.cam}</div><div class="b X">${I.reset}<i>戻す</i></div><div class="b F">${I.pass}<i>パッシング</i></div>`;
   el.appendChild(tl);
-  const E = {}; for (const c of 'LRWABHDUPCX') E[c] = tl.querySelector('.' + c); const knob = E.W.firstElementChild;
+  const E = {}; for (const c of 'LRWABHDUPCXF') E[c] = tl.querySelector('.' + c); const knob = E.W.firstElementChild;
   const ptr = new Map(); let rects = null;                              // id → {zone, x0, x}
   const layout = () => { rects = {}; for (const c in E) { const r = E[c].getBoundingClientRect(); if (r.width) rects[c] = r; } };
   const inR = (r, x, y, p) => r && x > r.left - p && x < r.right + p && y > r.top - p && y < r.bottom + p;
-  const TAP = { P: 'pause', C: 'camera', X: 'reset', D: 'shiftDown', U: 'shiftUp' };
+  const TAP = { P: 'pause', C: 'camera', X: 'reset', D: 'shiftDown', U: 'shiftUp', F: 'passing' };
   // 押した所の役目を決める。目に見えるボタンより広く受ける（親指がずれても離れない）
   const zoneAt = (x, y) => {
     if (!rects) layout();
     for (const c of 'PCX') if (inR(rects[c], x, y, 4)) return c;
+    if (inR(rects.F, x, y, 8)) return 'F';
     for (const c of 'DUH') if (inR(rects[c], x, y, c === 'H' ? 0 : 4)) return c;
     if (y < innerHeight * .3) return '';
     return x < innerWidth * .5 ? 'steer' : 'pedal';
@@ -128,7 +136,7 @@ export function createInput({ el, getSettings } = {}) {
   tl.addEventListener('pointerdown', pd); tl.addEventListener('pointermove', pm); tl.addEventListener('pointerup', pu); tl.addEventListener('pointercancel', pu); tl.addEventListener('lostpointercapture', pu);
   tl.addEventListener('touchstart', stop, { passive: false }); tl.addEventListener('touchmove', stop, { passive: false }); tl.addEventListener('contextmenu', (e) => e.preventDefault());
   let mode = '';
-  const syncMode = () => { const s = S(), m = (s.touchSteer === 'drag' ? ' drag' : '') + (s.touchAccel === 'auto' ? ' auto' : '') + (s.autoGear === false ? ' man' : '');
+  const syncMode = () => { const s = S(), m = (s.touchSteer === 'drag' ? ' drag' : '') + (s.touchAccel === 'auto' ? ' auto' : '') + (s.autoGear === false ? ' man' : '') + (fight ? ' fight' : '');
     if (m !== mode) { mode = m; tl.className = 'crt' + (visible ? ' on' : '') + m; document.documentElement.classList.toggle('cr-man', s.autoGear === false); layout(); } };
 
   // ---- パッド ----
@@ -160,7 +168,7 @@ export function createInput({ el, getSettings } = {}) {
     if (p) {
       const b = p.buttons, on = (i) => !!(b[i] && (b[i].pressed || b[i].value > .5)), hit = (i) => { const o = on(i), r = o && padPrimed && !prev[i]; prev[i] = o; return r; };
       pSteer = clamp(curve(p.axes[0] || 0) * (.85 + .15 * sens), -1, 1); pThr = trig(b[7]); pBrk = trig(b[6]); pHand = on(0) ? 1 : 0; look = on(1);
-      if (hit(5)) e.shiftUp = any = true; if (hit(4)) e.shiftDown = any = true; if (hit(3)) e.camera = any = true; if (hit(8)) e.reset = any = true; if (hit(9)) e.pause = any = true; if (hit(0) | hit(1) | hit(2)) any = true;
+      if (hit(5)) e.shiftUp = any = true; if (hit(4)) e.shiftDown = any = true; if (hit(3)) e.camera = any = true; if (hit(8)) e.reset = any = true; if (hit(9)) e.pause = any = true; if (hit(2)) e.passing = any = true; if (hit(0) | hit(1)) any = true;
       if (pSteer || pThr || pBrk || pHand || look) { setDev('pad'); } padPrimed = true;
     }
     // キーと指（0/1 → なめらか）
@@ -173,7 +181,7 @@ export function createInput({ el, getSettings } = {}) {
     const autoAcc = visible && s.touchAccel === 'auto', kb = down('down') || (visible && a.B), ka = down('up') || (visible && a.A) || (autoAcc && !kb && !a.H);
     sm.thr = toward(sm.thr, ka ? 1 : 0, 5.5, 9, dt); sm.brk = toward(sm.brk, kb ? 1 : 0, 4.6, 10, dt); sm.hand = toward(sm.hand, down('hand') || (visible && a.H) ? 1 : 0, 12, 14, dt);
     out.steer = steer; out.throttle = Math.max(sm.thr, pThr); out.brake = Math.max(sm.brk, pBrk); out.handbrake = Math.max(sm.hand, pHand);
-    out.shiftUp = !!e.shiftUp; out.shiftDown = !!e.shiftDown; out.camera = !!e.camera; out.pause = !!e.pause; out.reset = !!e.reset; out.lookBack = look || down('look'); out.any = any; any = false; out.device = api.device;
+    out.shiftUp = !!e.shiftUp; out.shiftDown = !!e.shiftDown; out.camera = !!e.camera; out.pause = !!e.pause; out.reset = !!e.reset; out.passing = fight && !!e.passing; out.lookBack = look || down('look'); out.any = any; any = false; out.device = api.device;
     return out;
   };
   let lastR = 0;
@@ -185,6 +193,7 @@ export function createInput({ el, getSettings } = {}) {
     } catch { /* 振動は無くても困らない */ }
   };
   api.setTouchVisible = (b) => { b = !!b; if (b === visible) return; visible = b; mode = ' '; syncMode(); ptr.clear(); rects = null; paint(); document.documentElement.classList.toggle('cr-touch', b); };
+  api.setPassingVisible = (b, hot = false) => { b = !!b; hot = b && !!hot; if (b !== fight) { fight = b; mode = ' '; syncMode(); rects = null; } if (E.F._hot !== hot) { E.F._hot = hot; E.F.classList.toggle('hot', hot); } };
   api.flush = flush;
   api.dispose = () => { if (disposed) return; disposed = true; release(); document.documentElement.classList.remove('cr-touch', 'cr-man'); tl.remove(); css.remove();
     window.removeEventListener('keydown', onDown); window.removeEventListener('keyup', onUp); window.removeEventListener('blur', release); window.removeEventListener('pagehide', release);
