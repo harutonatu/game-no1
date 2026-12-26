@@ -37,7 +37,9 @@ export function buildTrack(D){const CP=D.cp;
  const near=(px,pz)=>{let b=0,d=1e9;for(let i=0;i<n;i++){const q=(x[i]-px)**2+(z[i]-pz)**2;if(q<d){d=q;b=i;}}return b;};
  // トンネル・橋の [はじめ, 終わり]。無いコースは、どの i とも重ならない値
  T.tunnel=D.tunnel?D.tunnel.map(p=>near(...p)):[-1e6,-1e6-1];T.bridge=D.bridge?D.bridge.map(p=>near(...p)):[-1e6,-1e6-1];
- T.inTunnel=i=>i>=T.tunnel[0]&&i<=T.tunnel[1];T.inBridge=i=>i>=T.bridge[0]&&i<=T.bridge[1];
+ // 街のコースの区間：kind[i] 0 高架・1 掘割・2 トンネル（トンネルが何本もあるコースは sections で渡す）
+ T.kind=new Uint8Array(n);if(D.sections)for(const[k,a,l]of D.sections)if(k)for(let i=0;i<n;i++){const c=i/n*D.cp.length;if(c>=a&&c<a+l)T.kind[i]=k;}
+ T.inTunnel=D.sections?i=>T.kind[i]===2:i=>i>=T.tunnel[0]&&i<=T.tunnel[1];T.inBridge=i=>i>=T.bridge[0]&&i<=T.bridge[1];
  // ガードレールまでの距離（中心線から）
  for(let i=0;i<n;i++){const h=w[i]/2,k=T.curv[i];if(D.bar){T.barL[i]=T.barR[i]=h+D.bar;continue;}let l=h+4.5,r=h+4.5;const e=clamp(Math.abs(k)*900,0,9);if(k>0)l+=e;else r+=e;if(i>=T.tunnel[0]-14&&i<=T.tunnel[1]+14||i>=T.bridge[0]-14&&i<=T.bridge[1]+14)l=r=h+1.4;T.barL[i]=l;T.barR[i]=r;}
  T.barL=blur(T.barL,8,2);T.barR=blur(T.barR,8,2);

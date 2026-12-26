@@ -296,7 +296,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
       if (ph === 'cruise' || ph === 'ready') { const g = alive.length ? alive.reduce((p, f) => (Math.abs(f.gap) < Math.abs(p.gap) ? f : p)) : null; m = g ? Math.round(g.gap) : 0; back = m < 0; a = m >= 0 ? '相手まで' : '相手は後ろ'; m = Math.abs(m); }
       else { m = Math.round(d.lead || 0); k = m > 0 ? 'a' : m < 0 ? 'z' : ''; a = m > 0 ? '▲ 前' : m < 0 ? '▼ 後ろ' : 'ならんだ'; m = Math.abs(m); }
       setT(ldS, a); if (ldB._m !== m) { ldB._m = m; ldB.innerHTML = m + '<span>m</span>'; } cls(LD, 'a', k === 'a'); cls(LD, 'z', k === 'z');
-      const pl = d.place ?? (places && d.x != null ? placeAt(places, d.x, d.z) : ''); setT(P, pl || ''); cls(P, 'on', !!pl);
+      const pl = d.place ?? (places && d.x != null ? placeAt(typeof places === 'function' ? places() : places, d.x, d.z) : ''); setT(P, pl || ''); cls(P, 'on', !!pl);
       // パッシングの合図
       const can = ph === 'cruise' && d.canPass != null && d.canPass >= 0; cls(Q, 'hot', can); if (ph !== 'cruise') cls(Q, 'miss', false); const wait = ph === 'ready' && d.count === 0; cls(Q, 'on', ph === 'cruise' || wait); if (wait) setT(Q, '相手のすぐ後ろにならびます。まっすぐ走って');
       if (ph === 'cruise') { const miss = !can && !back && now - missT < 2000; cls(Q, 'miss', miss); setT(Q, can ? (ui.settings.passAuto ? 'いまだ！ 自動でパッシングします' : d.device === 'touch' ? 'いまだ！右の［パッシング］を押す' : `いまだ、パッシング！${HINT[d.device] ?? ''}`) : back ? '相手を追いこしました。ゆっくり走って待とう' : miss ? 'まだ遠い。60 m まで近づこう' : '前の車に近づこう（60 m まで）'); }
