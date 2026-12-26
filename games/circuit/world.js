@@ -6,6 +6,7 @@ import {makeHeight,makeTextures,createGround,bakeLightMap} from './world-ground.
 import {createProps} from './world-props.js';
 import {createPlants} from './world-plants.js';
 import {createRain} from './world-rain.js';
+import {createCity} from './city.js';
 export function createWorld({scene,renderer,track:T,quality:q='high',env={time:'day',wet:0}}){
  patchChunks();const marks=[['開始',performance.now()]],mark=n=>marks.push([n,performance.now()]);
  const root=new THREE.Group();root.name='world';scene.add(root);const U=makeUniforms(),W={scene,renderer,T,q,U,root,mats:[],env:null,refl:q==='high'||q==='ultra',reflM:{value:new THREE.Matrix4()}};
@@ -16,9 +17,11 @@ export function createWorld({scene,renderer,track:T,quality:q='high',env={time:'
  const sun=mkL(S.m,S.r,700);sun.name='sun';let far=null;if(S.m2){far=mkL(S.m2,S.r2,1600);far.color.set(0);far.shadow.autoUpdate=false;far.shadow.radius=1.2;}
  // 街灯の点光源（車だけを照らす。印は decay=1.99）
  const spots=[];if(q!=='low')for(let i=0;i<2;i++){const p=new THREE.PointLight(0xffd6a0,0,46,1.99);p.name='lamp';scene.add(p);spots.push(p);}
- W.H=makeHeight(T);W.Tx=makeTextures(W);U.tNoise.value=W.Tx.noise.texture;const sky=createSky(W);mark('模様');
- const ground=createGround(W);mark('地面');const props=createProps(W);mark('人工物');const plants=createPlants(W);mark('木と草');
- const lmRT=bakeLightMap(W,props.lamps,plants.shade);const rain=createRain(W);
+// 街（T.city）は city.js が地面・建物・灯りをまとめて作る
+ let sky,props,plants,lmRT;if(T.city){props=createCity(W);mark('街');sky=createSky(W);plants={update(){}};lmRT={dispose(){}};}
+ else{W.H=makeHeight(T);W.Tx=makeTextures(W);U.tNoise.value=W.Tx.noise.texture;sky=createSky(W);mark('模様');
+ createGround(W);mark('地面');props=createProps(W);mark('人工物');plants=createPlants(W);mark('木と草');
+ lmRT=bakeLightMap(W,props.lamps,plants.shade);}const rain=createRain(W);
  const sunDir=V3(0,1,0),out={exposure:1,sunLight:sun,sunDir,envMap:null,H:W.H,timing:null};let cur=null,farC=null;
  const fog=new THREE.FogExp2(0xffffff,.0002);scene.fog=fog;
  function setEnv(e){cur={time:e.time||'day',wet:e.wet?1:0};const P=TIMES[cur.time],wet=cur.wet,night=cur.time==='night';const r=sky.set(cur);W.env=r.env;for(const m of W.mats){m.envMap=r.env;m.envMapIntensity=P.env*(wet&&!night?1.3:1);}
