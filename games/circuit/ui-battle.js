@@ -12,24 +12,25 @@
 //   'career' {career}                        変わったので circuit.career に保存する
 //   'preview' {car,color,carDef,colorDef}    ガレージで見せる車（後ろの 3D 用。ui.js の preview と同じ形）
 // bui.career             いまの career（読む・入れ替える）
-// bui.settle({win,rivals:[id…],lead,time,dist?}) → 精算の戻り値。賞金をわたして 'career' を出す（画面は出さない）。決着の瞬間（B.events の win/lose）に呼ぶ。
+// bui.settle({win,rivals:[id…],lead,time,dist?,best?（いちばん離した m）,foeLeft?（残った相手の気力）}) → 精算の戻り値。賞金をわたして 'career' を出す（画面は出さない）。決着の瞬間（B.events の win/lose）に呼ぶ。
 //   1 回の勝負で何度呼んでも、精算は 1 回だけ（次の battleStart/battleAgain か finish のあとで、また新しく数える）
 // bui.finish(同じ形) → 結果の画面を出す。settle が済んでいればその結果を使い（二重に払わない）、まだならここで精算もする
 // bui.hud.show(b)        走行中の気力の表示。ui.hud.show(b) と両方呼ぶ（ui 側の順位・周の時間はこのあいだ隠れる）
 // bui.hud.update({me,foes,lead,phase,canPass,count?,place?|x,z,device?})   毎フレーム。me/foes/lead/phase/canPass は createBattle の B のまま
 //   count＝「3・2・1」の残り（0 は「ならんでいる途中」。無ければ phase が ready になってから自分で数える）。place＝地名（無ければ places と x,z から近い所）
 //   foes[i].sx, sy＝相手の車の屋根の上の点（画面の px。画面の外・後ろなら null）・dist＝m。▼ と短い名前をそこへ出す（無ければ出さない）
-// bui.hud.event(ev, B)   B.events の 1 つずつ（go・foeout・win・lose・hit の知らせを出す）
+// bui.hud.event(ev, B)   B.events の 1 つずつ（go・foeout・win・lose・hit の知らせと、say＝相手のひとことの帯を出す）
 // bui.dispose()
-import { OSM, fmtTime } from './ui.js';
+import { OSM } from './ui.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const yen = (n) => (Number.isFinite(n) ? Math.round(n) : 0).toLocaleString('ja-JP') + ' 円';
+const sec = (t) => (Math.floor(t * 10) / 10).toFixed(1) + ' 秒';   // 勝負の時間（1 分を超えても秒で）
 const KEY_NOTE = 'circuit.battleNote', KEY_CAREER = 'circuit.career';
 const RANK = ['', 'かけだし', '顔なじみ', '名の知れた走り屋', '環状四天王', '環状の主'];
 const POWER = [['speed', '最高速'], ['accel', '加速'], ['corner', 'カーブ'], ['brake', '止まる力']];
-const HOW = ['相手の後ろに近づいて<b>パッシング</b>（ライトをチカッと光らせる合図）。3 つ数えて勝負が始まります', '<b>前に出て、引き離す</b>。離すほど相手の気力が減ります', '相手の気力が <b>0</b> になれば勝ち。壁に当たると自分の気力が減ります'];
+const HOW = ['相手の後ろに近づいて<b>パッシング</b>（ライトをチカッと光らせる合図）。3 つ数えて勝負が始まります', '<b>前に出て、引き離す</b>。離すほど相手の気力が減ります。すぐ後ろに付いてあおるのも効きます', '相手の気力が <b>0</b> になれば勝ち。壁に当たると自分の気力が減ります'];
 /** いちばん近い地名。places=[名前,x,z][] */
 export const placeAt = (places, x, z) => { let b = '', d = 1e18; for (const p of places || []) { const q = (p[1] - x) ** 2 + (p[2] - z) ** 2; if (q < d) { d = q; b = p[0]; } } return b; };
 
@@ -53,7 +54,7 @@ const CSS = `
 .cr .rvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20em),1fr));gap:.6em}
 .cr .rv{display:grid;grid-template-columns:1fr auto;gap:.1em .8em;align-content:start;padding:.75em .9em .7em 1.1em!important;min-height:92px;background:rgba(24,28,38,.92)!important;border-left:4px solid var(--c,#888)!important;position:relative}
 .cr .rv{scroll-margin:3.4em 0!important}.cr .rv:focus{box-shadow:0 0 0 2px var(--lamp);background:rgba(44,40,46,.96)!important}.cr .rv .yo{font-size:12px;color:var(--dim);letter-spacing:.08em}.cr .rv .tn{font-size:1.42em;grid-column:1/-1}.cr .rv .yo{grid-column:1}.cr .rv .bd{grid-column:2;grid-row:1}
-.cr .rv .wh{grid-column:1/-1;font-size:max(13px,.86em);color:rgba(241,244,242,.8)}.cr .rv .sp{grid-column:1/-1;display:flex;gap:1.2em;font-size:max(13px,.88em);margin-top:.2em}.cr .rv .sp b{font-weight:600}.cr .rv .sp .pz{color:var(--lamp);margin-left:auto}
+.cr .rv .wh{grid-column:1/-1;font-size:max(13px,.86em);color:rgba(241,244,242,.8)}.cr .rv .sp{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:0 1.2em;font-size:max(13px,.88em);margin-top:.2em}.cr .rv .sp b{font-weight:600}.cr .rv .sp .pz{color:var(--lamp);margin-left:auto}
 .cr .rv .qt{grid-column:1/-1;font-size:max(13px,.88em);color:#ffd9ae}
 .cr .bd{font-size:12px;font-weight:600;padding:.1em .6em;white-space:nowrap;border:1px solid currentColor;border-radius:3px;align-self:start}.cr .bd.w{color:var(--good)}.cr .bd.n{color:#0a1016;background:var(--lamp);border-color:var(--lamp)}.cr .bd.l{color:var(--dim)}
 .cr .rv.lk{opacity:.72;border-left-color:rgba(241,244,242,.25)!important;min-height:64px}.cr .rv.lk .tn{color:rgba(241,244,242,.75)}
@@ -78,11 +79,13 @@ const CSS = `
 /* 結果 */
 .cr .bres{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:1.2em 3em;flex:1;min-height:0;align-items:center}.cr .bres .pan{min-height:0;max-height:100%}
 .cr .wl{font-size:5.4em;line-height:1.1;display:block}.cr .win .wl{color:var(--lamp)}.cr .lose .wl{color:#aeb8c4}.cr .bres .q{font-size:max(14px,1.15em);color:#ffd9ae;margin:.3em 0 0;border-left:4px solid var(--c);padding-left:.9em}.cr .bres .q small{display:block;color:var(--dim);font-size:max(12px,.76em)}
+.cr .left{font-size:max(14px,1.1em);margin-top:.2em}.cr .left b{color:var(--lamp)}
 .cr dl.pz{display:grid;grid-template-columns:1fr auto;gap:.4em 1em;font-size:max(14px,1em);margin:0}.cr dl.pz dd{text-align:right}.cr dl.pz .t{border-top:1px solid var(--line);padding-top:.4em;font-weight:600;font-size:1.25em}.cr dl.pz dd.t{color:var(--lamp)}
 .cr .unl{margin-top:1.2em;background:rgba(247,225,75,.12);border-left:3px solid var(--lamp);padding:.7em 1em;font-size:max(14px,.95em)}.cr .unl .tn{font-size:1.15em}
 /* はじめの注意 */
 .cr .note{margin:auto;max-width:34em;display:grid;gap:1.1em;padding:1.6em;background:rgba(14,18,26,.94);border-top:3px solid var(--sod)}.cr .note h2{font-size:1.4em;font-weight:600;line-height:1.5}.cr .note p{font-size:max(14px,1em)}
 /* 走行中 */
+.cr .bsy{display:none}.cr .hud.bt .bsy.on{display:block;font-size:max(13px,.95em);line-height:1.35;padding:.25em 1em .3em;background:rgba(var(--ink),.74);border-left:4px solid var(--foe);max-width:min(26em,64vw);text-align:left;text-wrap:balance;word-break:auto-phrase;animation:crin .2s}.cr .bsy small{display:block;font-size:12px;color:#ffc2b6}
 .cr .hud>.fm{inset:0;z-index:0;pointer-events:none;overflow:hidden}.cr .fm>div{position:absolute;left:0;top:0;visibility:hidden;text-align:center;line-height:1.1;white-space:nowrap;will-change:transform;contain:layout style}.cr .fm>.on{visibility:visible}.cr .fm .q{display:block;font-size:max(12px,.86em);font-weight:700;padding:.18em .5em;background:rgba(var(--ink),.66);border-bottom:2px solid var(--foe)}.cr .fm .q b{display:inline-block;background:var(--foe);color:#0a1016;text-shadow:none;padding:0 .35em;margin-right:.35em}.cr .fm .q b:empty{display:none}.cr .fm .q i{font-style:normal;display:inline-block;min-width:3.6em;text-align:right}.cr .fm u{display:block;text-decoration:none;color:var(--foe);font-size:14px;line-height:1}
 .cr .hud.bt .bq.miss{border-color:#ff9d90;color:#ffd0c8}
 .cr .hud>.bh{display:none;grid-template-columns:1fr 8.6em 1fr;gap:0 1.2em;align-items:start;top:var(--t);left:50%;width:min(62em,64vw);transform:translateX(-50%)}.cr .hud.bt>.bh{display:grid}
@@ -158,7 +161,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     for (let k = 1; k <= 5; k++) { const g = all.filter((e) => e.rival.rank === k); if (!g.length) continue; const done = g.filter((e) => e.beaten).length, locked = g.every((e) => e.locked);
       h += `<h3 class="rk">段 ${k}　${RANK[k]}<small>${locked ? (k === front ? lockText(k) : 'まだ先') : `${done} / ${g.length} 組たおした`}</small></h3><div class="rvs">${g.map((e) => { const r = e.rival;
         return e.locked ? `<button class="rv lk" data-f data-act="lock:${esc(r.id)}"><span class="yo">${esc(r.area)}</span><span class="bd l">まだ</span><span class="tn">${esc(r.name)}</span></button>`
-          : `<button class="rv${e.beaten ? ' bt' : ''}" data-f ${e === next ? 'data-main' : ''} data-act="rv:${esc(r.id)}" style="--c:${edge(r.color)}"><span class="yo">${esc(r.yomi)}</span>${e.beaten ? '<span class="bd w">たおした</span>' : e.isNew ? '<span class="bd n">新しい</span>' : ''}<span class="tn">${esc(r.name)}</span><span class="wh">${esc(r.area)}　${esc(carOf(r.car).name)}${partner(r) ? '　2 台で来る' : ''}</span><span class="qt">「${esc(r.line?.meet)}」</span><span class="sp"><span>気力 <b class="n">${Math.round(r.spirit)}</b></span><span class="pz">賞金 <b class="n">${yen(prizeOf(r))}</b></span></span></button>`; }).join('')}</div>`; }
+          : `<button class="rv${e.beaten ? ' bt' : ''}" data-f ${e === next ? 'data-main' : ''} data-act="rv:${esc(r.id)}" style="--c:${edge(r.color)}"><span class="yo">${esc(r.yomi)}</span>${e.beaten ? '<span class="bd w">たおした</span>' : e.isNew ? '<span class="bd n">新しい</span>' : ''}<span class="tn">${esc(r.name)}</span><span class="wh">${esc(r.area)}　${esc(carOf(r.car).name)}${partner(r) ? '　2 台で来る' : ''}</span><span class="qt">「${esc(r.line?.meet)}」</span><span class="sp"><span>気力 <b class="n">${Math.round(r.spirit)}</b></span>${e.best > 0 ? `<span>最短 <b class="n">${sec(e.best)}</b></span>` : ''}<span class="pz">賞金 <b class="n">${yen(prizeOf(r))}</b></span></span></button>`; }).join('')}</div>`; }
     const st = C.stats || {};
     return `<div class="scr full bv"><div class="hd"><button class="bk" data-f data-act="back" aria-label="もどる">${ui.IC.back}</button><h2 class="tn">環状バトル</h2>${money()}</div><div class="bvg"><div class="myc"><small>自分の車</small><strong><i class="sw" style="background:${hex(mine().color)}"></i>${esc(me.name)}</strong>${pw(powerOf(C.car))}<div class="rec2 n"><span><b>${st.win || 0}</b>勝</span><span><b>${st.lose || 0}</b>敗</span></div><button class="go" data-f data-act="garage">ガレージ</button></div>
 <div class="pan">${!fought() || how ? howTo() : ''}${h}<div class="btns" style="margin-top:1em;align-items:center">${fought() && !how ? '<button class="go" data-f data-act="how">遊び方を見る</button>' : ''}${OSM}</div><p class="scale">実際の環状線と同じ 10.3 km。時速 60 km なら 1 周 約 10 分</p></div></div>${ui.foot()}</div>`;
@@ -167,7 +170,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
 
   // ==== 紹介カード ====
   const traits = (r) => { const t = r.traits || {}, o = []; if (t.straight >= .25) o.push('直線がとくい'); if (t.straight <= -.25) o.push('直線はにがて'); if (t.corner >= .25) o.push('カーブがとくい'); if (t.corner <= -.25) o.push('カーブはにがて'); if (t.nerve >= .25) o.push('あわてない'); if (t.nerve <= -.25) o.push('後ろにつかれるとあせる'); return o; };
-  const who = (r, sub) => `<div class="who${sub ? ' p2' : ''}" style="--c:${edge(r.color)}"><div class="yo">${esc(r.yomi)}</div><strong class="tn">${esc(r.name)}</strong><div class="ar">${esc(r.area)}　／　${esc(carOf(r.car).name)}</div>${sub ? '' : `<p class="q">「${esc(r.line?.meet)}」</p><p class="bio">${esc(r.bio)}</p>`}<div class="chips">${traits(r).map((t) => `<span>${t}</span>`).join('')}</div></div>`;
+  const who = (r, sub) => `<div class="who${sub ? ' p2' : ''}" style="--c:${edge(r.color)}"><div class="yo">${esc(r.yomi)}</div><strong class="tn">${esc(r.name)}</strong><div class="ar">${esc(r.area)}　／　${esc(carOf(r.car).name)}</div>${sub ? '' : `<p class="q">「${esc(r.line?.meet)}」</p><p class="bio">${esc(r.bio)}</p>`}${sub && r.hint ? `<p class="bio">${esc(r.hint)}</p>` : ''}<div class="chips">${traits(r).map((t) => `<span>${t}</span>`).join('')}</div></div>`;
   function rival(d) {
     const r = rOf(d.id) || rivals[0], p = partner(r), ch = ui.choice; if (!d.env) d.env = { time: 'night', weather: 'dry' }; env = d.env; cardId = r.id;
     const seg = (key, label, o) => `<div class="row"><span>${label}</span><div class="seg" role="group" aria-label="${label}">${o.map(([v, n]) => `<button data-f data-act="env:${key}:${v}" class="${env[key] === v ? 'on' : ''}" aria-pressed="${env[key] === v}">${n}</button>`).join('')}</div></div>`;
@@ -205,8 +208,8 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     const rs = (d.rivals || []).map(rOf).filter(Boolean), r = rs[0] || {}, s = d.result || {}, first = (s.first === true || s.first > 0), fb = typeof s.first === 'number' ? s.first : 0, un = (s.unlocked || []).map(rOf).filter(Boolean), nx = suggest(list()), ad = d.win ? null : advice(), gm1 = ad?.can;
     const btn = (a, n, m) => `<button class="go${m ? ' pri' : ''}" data-f ${m ? 'data-main' : ''} data-act="${a}">${n}</button>`, again = (m) => btn('again', 'もう一度', m), grg = (m) => btn('garage', 'ガレージ', m);
     const line = (n, v) => (v > 0 ? `<dt>${n}</dt><dd class="n">＋ ${yen(v)}</dd>` : '');
-    return `<div class="scr full ${d.win ? 'win' : 'lose'}"><div class="hd"><h2 style="white-space:normal">${rs.map((x) => `<span class="tn">${esc(x.name)}</span>`).join('・')}　との勝負</h2></div><div class="bres"><div><strong class="wl tn">${d.win ? 'ぶっちぎり' : '気力切れ'}</strong><p>${d.win ? 'あなたの勝ちです。' + (first ? 'この相手には、はじめての勝ち！' : '') : 'あなたの負けです。お金は減りません。'}</p><p class="q" style="--c:${edge(r.color)}">「${esc(d.win ? r.line?.lose : r.line?.win)}」<small>${esc(r.name)}</small></p></div>
-<div class="pan"><dl class="pz">${line(d.win ? '賞金' : '参加のお礼', s.prize)}${line('大差・早さのごほうび', s.bonus)}${line('はじめて勝ったごほうび', fb)}<dt class="t">もらったお金</dt><dd class="n t">${yen(s.total)}</dd><dt>持っているお金</dt><dd class="n">${yen(C.money)}</dd>${d.time > 0 ? `<dt>勝負の時間</dt><dd class="n">${fmtTime(d.time).slice(0, -2)}</dd>` : ''}</dl>${un.length ? `<div class="unl">新しい相手があらわれた<br>${un.slice(0, 4).map((x) => `<span class="tn">${esc(x.name)}</span>`).join('、')}${un.length > 4 ? `　ほか ${un.length - 4} 人` : ''}</div>` : ''}${ad ? `<div class="unl">${gm1 ? `<b>${esc(ad.p.name)}（${yen(ad.y)}）</b>が買えます` : `あと ${yen(ad.y - C.money)}で <b>${esc(ad.p.name)}</b> が買えます。負けても少しずつたまります`}</div>` : ''}</div></div>
+    return `<div class="scr full ${d.win ? 'win' : 'lose'}"><div class="hd"><h2 style="white-space:normal">${rs.map((x) => `<span class="tn">${esc(x.name)}</span>`).join('・')}　との勝負</h2></div><div class="bres"><div><strong class="wl tn">${d.win ? 'ぶっちぎり' : '気力切れ'}</strong><p>${d.win ? 'あなたの勝ちです。' + (first ? 'この相手には、はじめての勝ち！' : '') : 'あなたの負けです。お金は減りません。'}</p>${!d.win && d.foeLeft > 0 ? `<p class="left">相手の気力 <b class="n">あと ${Math.ceil(d.foeLeft)}</b>${d.foeLeft <= rs.reduce((t, x) => t + (x.spirit || 0), 0) * .35 ? '　おしい！' : ''}</p>` : ''}${s.record?.old > 0 ? `<p class="left">自己最短！ <b class="n">${sec(s.record.old)} → ${sec(s.record.time)}</b></p>` : ''}<p class="q" style="--c:${edge(r.color)}">「${esc(d.win ? r.line?.lose : r.line?.win)}」<small>${esc(r.name)}</small></p></div>
+<div class="pan"><dl class="pz">${line(d.win ? '賞金' : '参加のお礼', s.prize)}${line('大差・早さのごほうび', s.bonus)}${line('はじめて勝ったごほうび', fb)}<dt class="t">もらったお金</dt><dd class="n t">${yen(s.total)}</dd><dt>持っているお金</dt><dd class="n">${yen(C.money)}</dd>${d.time > 0 ? `<dt>勝負の時間</dt><dd class="n">${sec(d.time)}</dd>` : ''}${s.best > 0 ? `<dt>この相手の最短</dt><dd class="n">${sec(s.best)}</dd>` : ''}${d.best > 0 ? `<dt>いちばん離した距離</dt><dd class="n">${Math.round(d.best)} m</dd>` : ''}</dl>${un.length ? `<div class="unl">新しい相手があらわれた<br>${un.slice(0, 4).map((x) => `<span class="tn">${esc(x.name)}</span>`).join('、')}${un.length > 4 ? `　ほか ${un.length - 4} 人` : ''}</div>` : ''}${ad ? `<div class="unl">${gm1 ? `<b>${esc(ad.p.name)}（${yen(ad.y)}）</b>が買えます` : `あと ${yen(ad.y - C.money)}で <b>${esc(ad.p.name)}</b> が買えます。負けても少しずつたまります`}</div>` : ''}</div></div>
 <div class="bres" style="display:block;flex:none"><div class="act btns">${d.win && nx ? `<button class="go pri" data-f data-main data-act="rv:${esc(nx.rival.id)}">次の相手</button>${again()}${grg()}` : gm1 ? grg(1) + again() : again(1) + grg()}<button class="go" data-f data-act="battle">一覧</button></div></div></div>`;
   }
   // ==== はじめの注意（B8） ====
@@ -260,7 +263,9 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   // ==== 走行中の表示 ====
   const H = ui.hudEl, B = document.createElement('div'); B.className = 'bh'; B.innerHTML = '<div class="bms"></div><div class="ld"><small></small><b class="n"></b></div><div class="bfs"></div>'; H.appendChild(B);
   const P = document.createElement('div'); P.className = 'bp'; H.appendChild(P);
-  const ctr = H.querySelector('.ctr'), Q = document.createElement('div'), N = document.createElement('div'); Q.className = 'bq'; Q.setAttribute('role', 'status'); N.className = 'bc n'; ctr.prepend(Q, N);
+  const ctr = H.querySelector('.ctr'), Q = document.createElement('div'), N = document.createElement('div'); Q.className = 'bq'; Q.setAttribute('role', 'status'); N.className = 'bc n'; const Y = document.createElement('div'); Y.className = 'bsy'; Y.setAttribute('role', 'status'); Y.innerHTML = '<small></small><span></span>'; ctr.prepend(Y, Q, N); let sayT = 0;
+  // 相手のひとこと（抜かれた・気力が半分）。気力の表示のすぐ下に 2.5 秒
+  const say = (name, text) => { setT(Y.children[0], name); setT(Y.children[1], `「${text}」`); cls(Y, 'on', true); wallAt = -1e9; clearTimeout(sayT); sayT = setTimeout(() => cls(Y, 'on', false), 2500); };
   const ldS = B.querySelector('.ld small'), ldB = B.querySelector('.ld b'), LD = B.querySelector('.ld');
   const mk = (f) => { const n = document.createElement('div'); n.className = 'bg' + (f ? ' f' : ''); n.innerHTML = '<span class="nm"></span><span class="v n"><small></small><span></span></span><div class="br"><u></u><i></i></div>'; B.querySelector(f ? '.bfs' : '.bms').appendChild(n); return { n, nm: n.children[0], tag: n.querySelector('small'), v: n.querySelector('.v span'), br: n.children[2], val: -1, at: -1e9 }; };
   const setT = (n, v) => { if (n._t !== v) { n._t = v; n.textContent = v; } }, cls = (n, c, b) => { b = !!b; const k = '_c' + c; if (n[k] !== b) { n[k] = b; n.classList.toggle(c, b); } };
@@ -271,7 +276,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   const F = document.createElement('div'); F.className = 'fm'; F.setAttribute('aria-hidden', 'true'); H.prepend(F);
   const short = (n) => { const k = String(n).lastIndexOf('の'); return k > 0 && n.length - k > 2 ? n.slice(k + 1) : String(n); };
   let marks = [], walls = [], wallAt = -1e9, VW = 0, VH = 0;
-  const measure = () => { wallAt = now; const o = F.getBoundingClientRect(); VW = o.width; VH = o.height; walls = []; for (const e of root.querySelectorAll('.crt.on .b,.bh .bms,.bh .bfs,.bh .ld,.hud .bp.on,.hud .map,.hud .gg,.hud .lamps .on,.ctr .bq.on,.ctr .bc.on,.ctr .msg.on,.ctr .ww.on,.ctr .toasts>div')) { const q = e.getBoundingClientRect(); if (q.width) walls.push([q.left - o.left - 3, q.top - o.top - 3, q.right - o.left + 3, q.bottom - o.top + 3]); } for (const m of marks) { m.w = m.n.offsetWidth; m.h = m.n.offsetHeight; } };
+  const measure = () => { wallAt = now; const o = F.getBoundingClientRect(); VW = o.width; VH = o.height; walls = []; for (const e of root.querySelectorAll('.crt.on .b,.bh .bms,.bh .bfs,.bh .ld,.hud .bp.on,.hud .map,.hud .gg,.hud .lamps .on,.ctr .bq.on,.ctr .bsy.on,.ctr .bc.on,.ctr .msg.on,.ctr .ww.on,.ctr .toasts>div')) { const q = e.getBoundingClientRect(); if (q.width) walls.push([q.left - o.left - 3, q.top - o.top - 3, q.right - o.left + 3, q.bottom - o.top + 3]); } for (const m of marks) { m.w = m.n.offsetWidth; m.h = m.n.offsetHeight; } };
   function mark(foes) {
     while (marks.length > foes.length) marks.pop().n.remove(); while (marks.length < foes.length) { const n = document.createElement('div'); n.innerHTML = '<span class="q"><b></b><span></span><i class="n"></i></span><u>▼</u>'; F.appendChild(n); marks.push({ n, no: n.querySelector('b'), nm: n.querySelector('.q span'), d: n.querySelector('i'), w: 0, h: 0 }); wallAt = -1e9; }
     let any = false; foes.forEach((f, i) => { const m = marks[i], t = short(f.rival?.name || '相手'); if (m.nm._t !== t) { setT(m.nm, t); wallAt = -1e9; } const no = foes.length > 1 ? String(i + 1) : ''; if (m.no._t !== no) { setT(m.no, no); wallAt = -1e9; } if (f.sx != null && f.sy != null && !f.out) any = true; });
@@ -281,7 +286,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   let missT = -1e9, cueK = ''; const onMiss = () => { missT = performance.now(); }; window.addEventListener('circuit:passing-miss', onMiss);
   const HINT = { key: '（F キー）', pad: '（X ボタン）', touch: '' };
   const hud = {
-    show(b) { on = !!b; ui.hud.setBattle(on); cnt0 = 0; cntN = -1; gm.val = -1; for (const g of gf) g.val = -1; cls(N, 'on', false); cls(Q, 'on', false); },
+    show(b) { on = !!b; ui.hud.setBattle(on); cnt0 = 0; cntN = -1; gm.val = -1; for (const g of gf) g.val = -1; cls(N, 'on', false); cls(Q, 'on', false); cls(Y, 'on', false); clearTimeout(sayT); },
     update(d) {
       if (!on || !d) return; now = performance.now(); const foes = d.foes || [];
       if (gf.length !== foes.length) { for (const g of gf) g.n.remove(); gf = foes.map(() => mk(1)); for (const g of gf) g.nm.classList.add('tn'); }
@@ -293,7 +298,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
       setT(ldS, a); if (ldB._m !== m) { ldB._m = m; ldB.innerHTML = m + '<span>m</span>'; } cls(LD, 'a', k === 'a'); cls(LD, 'z', k === 'z');
       const pl = d.place ?? (places && d.x != null ? placeAt(places, d.x, d.z) : ''); setT(P, pl || ''); cls(P, 'on', !!pl);
       // パッシングの合図
-      const can = ph === 'cruise' && d.canPass != null && d.canPass >= 0; cls(Q, 'hot', can); if (ph !== 'cruise') cls(Q, 'miss', false); const wait = ph === 'ready' && d.count === 0; cls(Q, 'on', ph === 'cruise' || wait); if (wait) setT(Q, '横にならびます。まっすぐ走って');
+      const can = ph === 'cruise' && d.canPass != null && d.canPass >= 0; cls(Q, 'hot', can); if (ph !== 'cruise') cls(Q, 'miss', false); const wait = ph === 'ready' && d.count === 0; cls(Q, 'on', ph === 'cruise' || wait); if (wait) setT(Q, '相手のすぐ後ろにならびます。まっすぐ走って');
       if (ph === 'cruise') { const miss = !can && !back && now - missT < 2000; cls(Q, 'miss', miss); setT(Q, can ? (ui.settings.passAuto ? 'いまだ！ 自動でパッシングします' : d.device === 'touch' ? 'いまだ！右の［パッシング］を押す' : `いまだ、パッシング！${HINT[d.device] ?? ''}`) : back ? '相手を追いこしました。ゆっくり走って待とう' : miss ? 'まだ遠い。60 m まで近づこう' : '前の車に近づこう（60 m まで）'); }
       { const k = Q._t + (Q._con ? 1 : 0) + ph; if (k !== cueK) { cueK = k; wallAt = -1e9; } } mark(foes);
       // 3・2・1
@@ -302,7 +307,8 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     },
     event(e, S) {
       if (!on || !e) return; const nm = (i) => S?.foes?.[i]?.rival?.name || '相手';
-      if (e.type === 'go') ui.message('勝負！', '', 'go', 1000);
+      if (e.type === 'say') { if (e.text) say(short(nm(e.foe)), e.text); }
+      else if (e.type === 'go') ui.message('勝負！', '', 'go', 1000);
       else if (e.type === 'foeout') { if (S?.foes?.some((f) => !f.out)) ui.message('気力切れ！', `${nm(e.foe)}。のこり 1 台`, 'good', 1800); }
       else if (e.type === 'win') ui.message('ぶっちぎり！', '相手の気力が 0 になりました', 'good', 3200);
       else if (e.type === 'lose') ui.message('気力切れ', 'あなたの気力が 0 になりました', 'bad', 3200);
@@ -310,12 +316,12 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     },
   };
   // 精算は 1 回の勝負に 1 回だけ
-  const settleOnce = ({ win, rivals: ids = [], lead = 0, time = 0, dist = 0 } = {}) => { if (!done) { refresh(); done = { win: !!win, rivals: ids, lead, time, result: garage.settle(C, { win: !!win, rivals: ids, lead, time, dist }) }; save(); } return done; };
+  const settleOnce = ({ win, rivals: ids = [], lead = 0, time = 0, dist = 0, best, foeLeft } = {}) => { if (!done) { refresh(); done = { win: !!win, rivals: ids, lead, time, best, foeLeft, result: garage.settle(C, { win: !!win, rivals: ids, lead, time, dist, foeLeft }) }; save(); } return done; };
   return {
     hud, get career() { return C; }, set career(c) { C = c; if (ui.screen === 'home' || X.views[ui.screen]) ui.rerender(); },
     settle(d) { return settleOnce(d).result; },
     fresh() { done = null; },   // 新しい勝負の始まり（どこから始めても main が呼ぶ）。前の精算を忘れる
     finish(d = {}) { const r = settleOnce(d); done = null; hud.show(false); ui.show('battleResult', resData = r); return r.result; },
-    dispose() { ui.extend(null); window.removeEventListener('circuit:passing-miss', onMiss); window.removeEventListener('storage', onStore); window.removeEventListener('pageshow', onShow); document.removeEventListener('visibilitychange', onShow); F.remove(); B.remove(); P.remove(); Q.remove(); N.remove(); css.remove(); },
+    dispose() { ui.extend(null); window.removeEventListener('circuit:passing-miss', onMiss); window.removeEventListener('storage', onStore); window.removeEventListener('pageshow', onShow); document.removeEventListener('visibilitychange', onShow); F.remove(); B.remove(); P.remove(); Q.remove(); N.remove(); Y.remove(); clearTimeout(sayT); css.remove(); },
   };
 }

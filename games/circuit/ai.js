@@ -57,7 +57,7 @@ export class AIDriver{
  // 走る強さを変える（use=限界のどこまで使うか、thr=アクセルの上限）。sim.muScale / powerScale を変えたあとにも呼ぶ
  setUse(use,thr=this.thrCap){this.use=clamp(use,.4,1.02);this.thrCap=clamp(thr,.3,1);const w=this.wet;this.wet=-1;this.setWet(w);}
  // ctx={ wet, cars:[{ds:前後 m(+=前), lat, v, len}…], go:bool, pace:弱い調整, cool:ゴール後の流し,
- //       ctl:外からの指図（battle.js 用。無ければ今までどおり）{cap:速さの上限 m/s, lane:走る列 m, bias:走りの線をずらす m, block:0..1 前をふさぐ度合い（0=守らない）} }
+ //       ctl:外からの指図（battle.js 用。無ければ今までどおり）{cap:速さの上限 m/s, lane:走る列 m, bias:走りの線をずらす m, block:0..1 前をふさぐ度合い（0=守らない）, pace:目標の速さの倍率} }
  drive(dt,ctx){
   const sim=this.sim,S=sim.state,T=this.T,p=S.trackPos,I=this.input,c=sim.c,P=this.path,n=T.n,v=Math.max(0,S.speed),sp=Math.hypot(S.vx,S.vz);this.time+=dt;
   const hw=p.width/2;this.setWet(ctx.wet||0);
@@ -81,7 +81,7 @@ export class AIDriver{
   let st=c.L*k+Math.sign(k)*((AP-APR)*u/SLOPE0*1.25+AP*.16*u*u*u)+(v>6?(1)*c.L*clamp(k-rrNow/v,-.03,.03)*clamp(v/18,.5,3.5):0);
   if(v<14){st=lerp(clamp((slope+ex/12-Math.tan(clamp(hdg,-1.3,1.3)))*.9,-.55,.55),st,clamp((v-5)/9,0,1));}
   // 速さ：地図の速さ・狭い線での限界・前の車
-  const b=9.0*c.grip*sim.muScale*(1-.28*this.wet)*this.use;let vt=this.map[j0]*this.pace*(ctx.pace||1)*(1+this.missV);
+  const b=9.0*c.grip*sim.muScale*(1-.28*this.wet)*this.use;let vt=this.map[j0]*this.pace*(ctx.pace||1)*(1+this.missV)*(ctx.ctl&&ctx.ctl.pace||1);
   if(this.lo>-9||this.hi<9)for(let d=0;d<=120;d+=15){const j=at(d+3),kp=Math.abs(pathK(j)),kl=Math.abs(P.curv[j]);if(kp>kl*1.03+2e-4){const va=Math.sqrt(latA(c,1.055*c.grip*sim.muScale*(1-.28*this.wet)*this.use*.97,v)/kp);vt=Math.min(vt,Math.sqrt(va*va+2*b*.8*d));}}
   {const out=-Math.sign(pathK(j1))*(p.lateral-lat(at(2)));if(out>.8&&Math.abs(pathK(j1))>.0012)vt*=1-Math.min(.16,(out-.8)*.028);}   // 外へふくらんだら速さを落として戻る
   vt=Math.min(vt,this.follow);if(ctx.ctl&&ctx.ctl.cap)vt=Math.min(vt,ctx.ctl.cap);if(ctx.cool)vt=Math.min(vt*.74,46);

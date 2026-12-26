@@ -34,7 +34,7 @@ function fight(G, career, ids, { every = 12, seed = 1, drive, sec = 360, each } 
     if (![b.me.spirit, b.lead, b.time, ...b.foes.flatMap((f) => [f.spirit, f.gap])].every(Number.isFinite) || b.me.spirit < 0 || b.foes.some((f) => f.spirit < 0 || f.spirit > f.max) || !race.sims.every((s) => finite(s.state))) bad++;
     if (each) each(b, race, i);
   }
-  return { b, race, ev, bad, win: b.winner === 'me', time: b.time, order: ev.map((e) => e.type).filter((t) => !['drain', 'hit', 'canpass'].includes(t)).join() };
+  return { b, race, ev, bad, win: b.winner === 'me', time: b.time, order: ev.map((e) => e.type).filter((t) => !['drain', 'hit', 'canpass', 'say'].includes(t)).join() };
 }
 // 勝負の途中（battle）まで進めた物を作る。あとは車を手で動かして、減り方だけを見る
 function inBattle(G, ids) {
@@ -45,6 +45,9 @@ function inBattle(G, ids) {
     hold: (gaps, sec) => { const ev = []; for (let i = 0; i < sec * 120 && b.phase === 'battle'; i++) { race.entries.slice(1).forEach((e, k) => { e.progress = race.player.progress + foe[k] + gaps[k]; }); race.sims.forEach((s) => { s.state.hit = 0; }); b.step(DT, {}); ev.push(...b.events.map((e) => ({ ...e }))); } return ev; } };
 }
 
+// 五分になる強さ（はじめの車の部品の数 0..35）。相手の強さを変えたら、ここも合わせる
+const LEVEL = [[['negiri'], 1], [['aoki', 'akaki'], 1], [['neon'], 5], [['dateni'], 8], [['senju'], 25], [['raijin', 'raiun'], 16], [['nushi'], 31]];
+
 export const tests = [
   {
     id: 'NB1', tier: 'smoke', title: '環状バトル：相手の一覧が正しい（id・通り名の重なり無し・相棒が互いを指す・気力と賞金の範囲・車とチューン・せりふ）',
@@ -54,9 +57,9 @@ export const tests = [
       const need = ['零時のヒョウ柄女帝', '通天の雷神', '道頓堀ネオンの亡霊', '堺筋の堕天使', '環状の千手観音', '暗黒たこ焼き伯爵'];
       check('ユーザーに見せた 6 つの通り名が全部いる', need.every((n) => R.some((r) => r.name === n)), need.filter((n) => !R.some((r) => r.name === n)));
       const pairs = R.filter((r) => r.partner); check(`2 人組は ${pairs.length / 2} 組。相棒が互いを指し、段が同じ`, pairs.length >= 4 && pairs.length <= 6 && pairs.every((r) => G.rivalOf(r.partner)?.partner === r.id && r.partner !== r.id && G.rivalOf(r.partner).rank === r.rank));
-      const ids = ['gt', 'mr', 'tc', 'ls', 'dr', 'tg'], bad = R.filter((r) => !(ids.includes(r.car) && G.carOf(r.car)?.spec && r.rank >= 1 && r.rank <= 5 && r.skill >= 0 && r.skill <= 1 && r.spirit >= 80 && r.spirit <= 200 && r.prize > 0 && Number.isInteger(r.prize) && Number.isInteger(r.color) && G.COLORS[r.color]
-        && G.PARTS.every((p) => Number.isInteger(r.tune[p.id]) && r.tune[p.id] >= 0 && r.tune[p.id] <= p.max) && ['straight', 'corner', 'nerve'].every((k) => Math.abs(r.traits[k]) <= 1) && ['meet', 'win', 'lose'].every((k) => r.line[k] && r.line[k].length <= 40) && r.area && r.bio && r.pace > 0.8 && r.pace < 1.6));
-      check('車・段・気力（80〜200）・賞金・色・チューン・せりふ（40 字まで）が全員正しい', bad.length === 0, bad.map((r) => r.id));
+      const QUIRK = ['panic', 'early', 'match', 'long', 'corner', 'late', 'blink', 'straight', 'block', 'alone', 'counter'], ids = ['gt', 'mr', 'tc', 'ls', 'dr', 'tg'], bad = R.filter((r) => !(ids.includes(r.car) && G.carOf(r.car)?.spec && r.rank >= 1 && r.rank <= 5 && r.skill >= 0 && r.skill <= 1 && r.spirit >= 80 && r.spirit <= 200 && r.prize > 0 && Number.isInteger(r.prize) && Number.isInteger(r.color) && G.COLORS[r.color]
+        && G.PARTS.every((p) => Number.isInteger(r.tune[p.id]) && r.tune[p.id] >= 0 && r.tune[p.id] <= p.max) && ['straight', 'corner', 'nerve'].every((k) => Math.abs(r.traits[k]) <= 1) && ['meet', 'win', 'lose', 'passed', 'half'].every((k) => r.line[k] && r.line[k].length <= (/passed|half/.test(k) ? 22 : 40)) && QUIRK.includes(r.quirk) && r.hint && r.hint.length <= 50 && r.bio.endsWith(r.hint) && r.area && r.bio && r.pace > 0.8 && r.pace < 1.6));
+      check('車・段・気力（80〜200）・賞金・色・チューン・せりふ（40 字まで。走りながら出る 2 つは 22 字まで）・癖と攻略のヒントが全員正しい', bad.length === 0, bad.map((r) => r.id));
       const top = R.filter((r) => r.rank === 5); check('段 5 は「環状の主」ひとりだけ。段が上がるほど速い', top.length === 1 && top[0].boss && top[0].name.includes('環状の主') && [2, 3, 4, 5].every((k) => Math.min(...R.filter((r) => r.rank === k).map((r) => r.pace)) > Math.max(...R.filter((r) => r.rank === k - 1).map((r) => r.pace))));
     },
   },
@@ -94,6 +97,9 @@ export const tests = [
       check('段 3・4・5 も順に開く（段 5 は段 4 の 2 組とも）', got[0] === 3 && !got[1] && got[2] === 4 && !got[3] && got[4] === 5, got);
       const rich = G.newCareer(); rich.money = G.ECON.moneyMax; G.settle(rich, { win: true, rivals: ['nushi'], lead: Infinity, time: -5 }); const odd = [G.settle(rich, { win: true, rivals: ['zzz'], lead: NaN, time: NaN }), G.settle(rich, {}), G.settle(rich)];
       check('おかしな数・無い id を渡しても、お金は 0〜上限の整数のまま', rich.money === G.ECON.moneyMax && odd.every((x) => x.total >= 0 && Number.isFinite(x.total)), odd);
+      const q = G.newCareer(), at = (o) => G.settle(q, { rivals: ['takoyaki'], ...o }), t = [at({ win: false, foeLeft: 80, time: 20 }), at({ win: false, foeLeft: 8, time: 90 })], lost = q.lost.takoyaki;
+      check(`負け：相手の気力をけずったほど多くもらえる（${t.map((x) => x.prize / 1e4).join('→')} 万円）・続けて負けた回数 ${lost}・最短には入らない`, t[1].prize > t[0].prize && t[1].prize < G.rivalOf('takoyaki').prize * 0.3 && lost === 2 && !q.best.takoyaki && !t[1].record, t);
+      const b1 = [70.456, 80, 60.2, NaN, -1, 1e9].map((v) => at({ win: true, time: v })); check('最短の時間：はじめ・縮めたときだけ記録（前の値つき）・おかしな時間は入らない・勝つと負けの続きは消える', b1.map((x) => x.record?.old ?? '-').join() === '0,-,70.46,-,-,-' && q.best.takoyaki === 60.2 && b1.at(-1).best === 60.2 && !q.lost.takoyaki && G.nextRivals(q)[0].best === 60.2, b1.map((x) => x.record));
       // くり返しで次のチューン代がたまるか：段 r の相手に 10 回勝てば、7 つの部品の次の 1 段ぶんが買える
       const cost = (lv) => G.PARTS.reduce((s, p) => s + p.price(lv), 0), late = G.ECON.again.at(-1), wins = [1, 2, 3, 4].map((r) => Math.ceil(cost(r) / (Math.max(...G.TEAMS.filter((t) => t[0].rank === r).map((t) => t.reduce((s, x) => s + x.prize, 0))) * late)));
       check(`同じ相手だけでも、全部の部品の次の 1 段ぶんがたまる勝ちの数：${wins.join('・')}（12 以下）`, wins.every((n) => n >= 2 && n <= 12), wins);
@@ -103,22 +109,24 @@ export const tests = [
     id: 'NB4', tier: 'smoke', title: '環状バトル：保存の読み込みは、どんなこわれ方でも落ちず、正しい形になる',
     async run({ check, root }) {
       const G = await load(root), S = G.START_CAR, ok = (c) => c.v === 1 && Number.isInteger(c.money) && c.money >= 0 && c.money <= G.ECON.moneyMax && c.owned[c.car] && Object.entries(c.owned).every(([k, o]) => G.CARS.some((x) => x.id === k) && Number.isInteger(o.color) && G.COLORS[o.color] && Object.keys(o.tune).length === G.PARTS.length && G.PARTS.every((p) => Number.isInteger(o.tune[p.id]) && o.tune[p.id] >= 0 && o.tune[p.id] <= p.max))
-        && Object.entries(c.beaten).every(([k, n]) => G.rivalOf(k) && Number.isInteger(n) && n > 0) && ['win', 'lose', 'dist'].every((k) => Number.isInteger(c.stats[k]) && c.stats[k] >= 0) && G.nextRivals(c).length === 12;
-      const junk = [undefined, null, [], [1, 2], '', 'abc', '{', 'null', 0, NaN, true, () => 1, {}, { v: 9 }, ...[null, [], 'x', -5, NaN, Infinity, 1e300, {}, true].flatMap((v) => [{ money: v }, { car: v }, { owned: v }, { beaten: v }, { stats: v }, { owned: { [S]: v } }, { owned: { [S]: { color: v, tune: v } } }, { owned: { [S]: { color: 1, tune: { engine: v, turbo: 6, zzz: 3 } } } }, { beaten: { takoyaki: v, zzz: 3 } }, { stats: { win: v } }]), { car: 'zzz', owned: { zzz: { color: 1, tune: {} } } }, { car: '__proto__' }, JSON.parse('{"owned":{"__proto__":{"color":1}},"beaten":{"constructor":4}}'), { get money() { throw new Error('x'); } }];
+        && Object.entries(c.beaten).every(([k, n]) => G.rivalOf(k) && Number.isInteger(n) && n > 0) && Object.entries(c.best).every(([k, v]) => G.rivalOf(k) && c.beaten[k] && v >= 1 && v <= 600) && Object.entries(c.lost).every(([k, v]) => G.rivalOf(k) && Number.isInteger(v) && v > 0 && v < 100) && ['win', 'lose', 'dist'].every((k) => Number.isInteger(c.stats[k]) && c.stats[k] >= 0) && G.nextRivals(c).length === 12;
+      const junk = [undefined, null, [], [1, 2], '', 'abc', '{', 'null', 0, NaN, true, () => 1, {}, { v: 9 }, ...[null, [], 'x', -5, NaN, Infinity, 1e300, {}, true].flatMap((v) => [{ money: v }, { car: v }, { owned: v }, { beaten: v }, { stats: v }, { owned: { [S]: v } }, { owned: { [S]: { color: v, tune: v } } }, { owned: { [S]: { color: 1, tune: { engine: v, turbo: 6, zzz: 3 } } } }, { beaten: { takoyaki: v, zzz: 3 } }, { best: v }, { lost: v }, { beaten: { takoyaki: 1 }, best: { takoyaki: v, zzz: 30 }, lost: { takoyaki: v, zzz: 2 } }, { stats: { win: v } }]), { car: 'zzz', owned: { zzz: { color: 1, tune: {} } } }, { car: '__proto__' }, JSON.parse('{"owned":{"__proto__":{"color":1}},"beaten":{"constructor":4}}'), { get money() { throw new Error('x'); } }];
       const bad = junk.map((j, i) => { try { return ok(G.loadCareer(j)) ? null : i; } catch (e) { return i + ':' + e.message; } }).filter((x) => x !== null);
       check(`${junk.length} 通りのこわれた保存が全部、正しい形で読める`, bad.length === 0, bad);
       const c = G.loadCareer({ money: -5, car: 'zzz', owned: { [S]: { color: 3, tune: { engine: 6, tire: 2.4, brake: -1 } } }, beaten: { takoyaki: 2 } });
       check('直せる所は直す（段 6→5・2.4→2・−1→0・負のお金→0・色と勝った回数は残る）', c.car === S && c.money === 0 && c.owned[S].color === 3 && c.owned[S].tune.engine === 5 && c.owned[S].tune.tire === 2 && c.owned[S].tune.brake === 0 && c.beaten.takoyaki === 2, c);
-      const g = careerOf(G, 2); g.money = 123456; g.beaten.shoga = 3; g.stats.win = 3; const back = [G.loadCareer(JSON.parse(JSON.stringify(g))), G.loadCareer(JSON.stringify(g))];
+      const g = careerOf(G, 2); g.money = 123456; g.beaten.shoga = 3; g.stats.win = 3; g.best.shoga = 61.25; g.lost.warikan = 2; const back = [G.loadCareer(JSON.parse(JSON.stringify(g))), G.loadCareer(JSON.stringify(g))];
       check('正しい保存は、そのまま戻る（文字の形でも）', back.every((b) => JSON.stringify(b) === JSON.stringify(g)), back[0]);
     },
   },
   {
-    id: 'NB5', tier: 'full', title: '環状バトル：気力の減り方（横並びでは減らない・離されたほうだけ減る・離れるほど早い・壁で少し減る・必ず決着）',
+    id: 'NB5', tier: 'full', title: '環状バトル：気力の減り方（横並びでは減らない・離されたほうだけ減る・離れるほど早い・すぐ後ろに付くあおり・壁で少し減る・必ず決着）',
     async run({ check, root }) {
       const G = await load(root), K = G.BATTLE;
-      let x = inBattle(G, ['takoyaki']); const m0 = x.b.me.spirit, f0 = x.b.foes[0].spirit; x.hold([3], 20); check('横並び（3m 差）で 20 秒走っても、どちらも減らない', x.b.phase === 'battle' && x.b.me.spirit === m0 && x.b.foes[0].spirit === f0, x.b.me);
-      x.hold([-60], 5); check('60m 離すと、相手だけ減る・lead は +60', x.b.foes[0].spirit < f0 && x.b.me.spirit === m0 && Math.abs(x.b.lead - 60) < 0.5, x.b);
+      let x = inBattle(G, ['takoyaki']); const m0 = x.b.me.spirit, f0 = x.b.foes[0].spirit; x.hold([1], 20); check('横並び（1m 差）で 20 秒走っても、どちらも減らない', x.b.phase === 'battle' && x.b.me.spirit === m0 && x.b.foes[0].spirit === f0, x.b.me);
+      x.hold([14], 4); const f2 = x.b.foes[0].spirit; check(`あおり：相手のすぐ後ろ 14m に付くと、相手の気力が減る（4 秒で ${(f0 - f2).toFixed(1)}。自分は少しだけ ${(m0 - x.b.me.spirit).toFixed(1)}）`, f0 - f2 > 4 && f0 - f2 < 12 && m0 - x.b.me.spirit < 1);
+      { const y = inBattle(G, ['takoyaki']); y.hold([-8], 4); check(`あおられると自分も減る（${(m0 - y.b.me.spirit).toFixed(1)}）・度胸のある相手には効きにくい・遠い 26m と横並び 1m では効かない`, y.b.me.spirit < m0 - 2 && G.pressRate(14, 1) < G.pressRate(14, 0) && G.pressRate(14, 0) < G.pressRate(14, -0.4) && G.pressRate(14, 1) > 0 && !G.pressRate(26) && !G.pressRate(1) && !G.pressRate(-14)); }
+      x = inBattle(G, ['takoyaki']); x.hold([-60], 5); check('60m 離すと、相手だけ減る・lead は +60', x.b.foes[0].spirit < f0 && x.b.me.spirit === m0 && Math.abs(x.b.lead - 60) < 0.5, x.b);
       const f1 = x.b.foes[0].spirit; x.hold([60], 5); check('60m 離されると、自分だけ減る', x.b.me.spirit < m0 && x.b.foes[0].spirit === f1);
       const r = [20, 60, 120, 300, 600].map((m) => G.drainRate(m, 40)); check(`差が大きいほど早く減る（毎秒 ${r.map((v) => v.toFixed(1)).join('・')}）・長引くともっと早い・始まってすぐは減らない`, r.every((v, i) => v > 0 && (!i || v > r[i - 1])) && G.drainRate(60, 200) > r[1] * 2 && G.drainRate(500, 1) === 0, r);
       const out = [[-150], [150]].map((g) => { const y = inBattle(G, ['takoyaki']); y.hold(g, 200); return [y.b.winner, y.b.time]; }); check(`150m 離れたままなら必ず決着（${out.map((o) => o[1].toFixed(0) + ' 秒').join('・')}。25〜60 秒）`, out[0][0] === 'me' && out[1][0] === 'foe' && out.every((o) => o[1] > 25 && o[1] < 60), out);
@@ -136,7 +144,7 @@ export const tests = [
       const G = await load(root);
       for (const r of G.RIVALS.filter((x) => x.rank === 1)) for (const [every, name] of [[12, 'ふつう'], [30, '反応の遅い人']]) {
         const x = [1, 2, 3].map((seed) => fight(G, careerOf(G, 0), [r.id], { every, seed }));
-        check(`${r.name}・${name}：3 回とも勝つ（${x.map((y) => y.time.toFixed(0)).join('・')} 秒）・passing→ready→go→foeout→win の順`, x.every((y) => y.win && !y.bad && y.b.phase === 'end' && y.time > 20 && y.time < 150 && y.order === 'passing,ready,go,foeout,win'), x.map((y) => [y.win, y.time, y.order]));
+        check(`${r.name}・${name}：3 回とも勝つが無傷ではない（${x.map((y) => y.time.toFixed(0)).join('・')} 秒・残り ${x.map((y) => Math.round((y.b.me.spirit / y.b.me.max) * 100)).join('・')}%）・passing→ready→go→foeout→win の順`, x.every((y) => y.win && !y.bad && y.b.phase === 'end' && y.time > 20 && y.time < 150 && y.order === 'passing,ready,go,foeout,win') && x.some((y) => y.b.me.spirit < y.b.me.max * 0.95), x.map((y) => [y.win, y.time, y.order]));
       }
     },
   },
@@ -174,6 +182,18 @@ export const tests = [
         for (let i = 0; i < 260 * 120 && !race.player.lapTimes.length; i++) { race.step(DT, p()); top = Math.max(top, S.speed * 3.6); if (S.hit > 0.04) { if (i - last > 48) hits++; last = i; } } return { t: race.player.lapTimes[0] || 999, hits, top };
       };
       for (const c of G.CARS) { const a = lap(c.id, 0, 12), b = lap(c.id, 5, 12), s = lap(c.id, 5, 30); check(`${c.name}：1 周 ${a.t.toFixed(0)}→${b.t.toFixed(0)} 秒・最高 ${a.top.toFixed(0)}→${b.top.toFixed(0)}km/h・壁 ${b.hits} 回（反応の遅い人 ${s.t.toFixed(0)} 秒・${s.hits} 回）`, b.t < a.t * 0.88 && b.top > a.top * 1.12 && b.hits === 0 && s.hits <= 8 && s.t < a.t * 0.9, { a, b, s }); }
+    },
+  },
+  {
+    id: 'NB10', tier: 'full', title: '環状バトル：五分の相手とは接戦になる（22m ほど前から始まる・抜き返しがある・惜しい負けと苦しい勝ち・せりふは 1 人 2 回まで）',
+    async run({ check, root }) {
+      const G = await load(root), n = (k) => { const c = careerOf(G, Math.floor(k / 7)); G.PARTS.slice(0, k % 7).forEach((p) => c.owned[c.car].tune[p.id]++); return c; };
+      const all = [], gap = []; for (const [ids, k] of LEVEL) for (const seed of [1, 2]) for (const every of [12, 30]) { let g0 = null; const x = fight(G, n(k), ids, { every, seed, each: (b) => { if (g0 === null && b.phase === 'battle') { g0 = b.foes[0].gap; gap.push(g0); } } }); all.push({ id: ids[0], ...x }); }
+      const pc = (a, f) => Math.round((a.filter(f).length / Math.max(1, a.length)) * 100), lose = all.filter((x) => !x.win), win = all.filter((x) => x.win), left = (x) => x.b.foes.reduce((s, f) => s + f.spirit, 0) / x.b.foes.reduce((s, f) => s + f.max, 0), md = all.map((x) => x.time).sort((a, b) => a - b)[all.length >> 1];
+      const v = { 勝ち: win.length, 負け: lose.length, 抜き返し: pc(all, (x) => x.b.swaps >= 2), 惜敗: pc(lose, (x) => left(x) <= 0.35), 苦勝: pc(win, (x) => x.b.me.spirit <= x.b.me.max * 0.7), 秒: Math.round(md) };
+      check(`始まりは相手が ${Math.min(...gap).toFixed(0)}〜${Math.max(...gap).toFixed(0)}m 前（抜く場面が必ずある）`, gap.length === all.length && gap.every((g) => g > 14 && g < 34), gap);
+      check(`${all.length} 戦：${JSON.stringify(v)}（抜き返し 40% 以上・惜敗 25% 以上・苦しい勝ち 30% 以上・まんなかの時間 40〜130 秒・勝ちも負けもある）`, v.抜き返し >= 40 && v.惜敗 >= 25 && v.苦勝 >= 30 && md >= 40 && md <= 130 && win.length >= 4 && lose.length >= 4, all.map((x) => [x.id, x.win, x.b.swaps, Math.round(x.time)].join()));
+      const says = all.map((x) => x.ev.filter((e) => e.type === 'say')); check(`せりふ：全部で ${says.flat().length} 回。どの勝負でも、同じ人の同じせりふは 1 回だけ・その人の「抜かれた」か「半分」`, says.flat().length >= all.length && says.every((l, i) => { const k = l.map((e) => e.foe + e.text); return new Set(k).size === k.length && l.every((e) => { const q = G.rivalOf(i >= 0 && all[i].b.foes[e.foe].rival.id).line; return e.text === q.passed || e.text === q.half; }); }), says.flat());
     },
   },
 ];
