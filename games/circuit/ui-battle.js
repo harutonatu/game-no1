@@ -303,7 +303,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
     update(d) {
       if (!on || !d) return; now = performance.now(); const foes = d.foes || [];
       if (gf.length !== foes.length) { for (const g of gf) g.n.remove(); gf = foes.map(() => mk(1)); for (const g of gf) g.nm.classList.add('tn'); }
-      gauge(gm, d.me || {}); foes.forEach((f, i) => { setT(gf[i].nm, (foes.length > 1 ? `${i + 1} ` : '') + (innerWidth < 700 ? short(f.rival?.name || '相手') : f.rival?.name || '相手')); gauge(gf[i], f); });
+      gauge(gm, d.me || {}); foes.forEach((f, i) => { setT(gf[i].nm, (foes.length > 1 ? `${i + 1} ` : '') + (Math.min(innerWidth, innerHeight) < 360 ? short(f.rival?.name || '相手') : f.rival?.name || '相手')); gauge(gf[i], f); });
       // 差：勝負の前は相手までの道のり、勝負の間は前か後ろか
       const ph = d.phase, alive = foes.filter((f) => !f.out); let a = '', m = 0, k = '', back = false;
       if (ph === 'cruise' || ph === 'ready') { const g = alive.length ? alive.reduce((p, f) => (Math.abs(f.gap) < Math.abs(p.gap) ? f : p)) : null; m = g ? Math.round(g.gap) : 0; back = m < 0; a = m >= 0 ? '相手まで' : '相手は後ろ'; m = Math.abs(m); }
