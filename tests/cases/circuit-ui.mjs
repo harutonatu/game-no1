@@ -178,10 +178,17 @@ export const tests = [
       const r = await fight(240);
       check('流し走り → 用意 → 勝負 → 決着・結果の画面', ['cruise', 'ready', 'battle', 'end'].every((x) => r.seen.includes(x)) && r.scr === 'battleResult', r); check('近づくとパッシングのボタンが出る', r.btn, r);
       const c1 = await page.evaluate(() => JSON.parse(localStorage.getItem('circuit.career'))); check(`勝って賞金が 1 回だけ入り、保存される（${c1.money} 円）`, r.win === 'me' && c1.money >= 400000 && c1.money < 700000 && c1.beaten.takoyaki === 1 && c1.stats.win === 1, c1);
+      const rec = await page.evaluate(() => { const g = window.__circuit, n = () => (JSON.parse(localStorage.getItem('circuit.records') || 'null')?.laps || []).length, a = n(); g.race.sims[0].reset(g.T.startS - 60, 0, 40); for (let i = 0; i < 15 * 240 && g.race.player.lapTimes.length < 2; i++) g.advance(1 / 15); return { a, b: n(), laps: g.race.player.lapTimes.length }; });
+      check('決着のあと後ろで走る車の 1 周は、記録に入らない', rec.laps >= 1 && rec.a === rec.b, rec);
       await go(() => act('again')); check('もう一度', await page.evaluate(() => window.__circuit.G.B.phase === 'cruise'));
       await page.evaluate(() => { const g = window.__circuit; for (let i = 0; i < 10; i++) g.advance(1 / 15); }); await page.keyboard.press('Escape'); await page.evaluate(() => window.__circuit.advance(1 / 30)); check('一時停止', await page.evaluate(() => window.__circuit.ui.screen) === 'pause');
       await act('quit'); await act('quit');   // 押しまちがい防止で、2 回押すとやめる
       const q = await page.evaluate(() => ({ s: window.__circuit.ui.screen, b: !!window.__circuit.G.B, f: document.querySelector('.crt .F').getBoundingClientRect().width })); check('やめると一覧へ戻り、パッシングのボタンが残らない', q.s === 'battle' && !q.b && q.f === 0, q);
+      // 勝った瞬間（結果が出る前）にやめても、賞金が残る
+      await act('rv:shoga'); await go(() => act('fight'));
+      const w = await page.evaluate(() => { const g = window.__circuit, P = g.input.poll, m0 = g.bui.career.money; g.race.autopilotPlayer(true); g.world.update = () => {}; g.input.poll = () => ({ steer: 0, throttle: 1, brake: 0, handbrake: 0, passing: g.G.B?.canPass >= 0 }); for (let i = 0; i < 3600 && !['win', 'lose', 'end'].includes(g.G.B.phase); i++) g.advance(1 / 15); g.input.poll = P; return { ph: g.G.B.phase, m0 }; });
+      await page.keyboard.press('Escape'); await page.evaluate(() => window.__circuit.advance(1 / 30)); await act('quit'); await act('quit');
+      const m1 = await page.evaluate(() => JSON.parse(localStorage.getItem('circuit.career')).money); check(`勝った直後にやめても賞金が残る（${w.m0} → ${m1}）`, w.ph === 'win' && m1 > w.m0 + 100000, { w, m1 });
       await page.evaluate(() => window.__circuit.ui.show('garage')); check('ガレージで自分の車が出る', await page.evaluate(() => window.__circuit.G.kind === 'show' && window.__circuit.models[0].def.id === window.__circuit.bui.career.car));
       await page.evaluate(() => { const g = window.__circuit; g.ui.records.addLap({ time: 60, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'osaka' }); g.ui.records.addLap({ time: 100, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'aomisaki' }); });
       await startRace(page, { mode: 'time', course: 'aomisaki', laps: 0, opponents: 0 }); await mute(page); check('蒼岬に戻れる・気力の表示が残らない', await page.evaluate(() => window.__circuit.T.id === 'aomisaki' && !window.__circuit.G.B));

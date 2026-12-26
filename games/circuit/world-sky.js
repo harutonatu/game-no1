@@ -73,4 +73,4 @@ void main(){vec3 d=normalize(vD);vec4 s=sky(d);vec3 c=s.rgb;float mu=dot(d,S);
    const cy=Math.max(0,V3(...P.dir).normalize().y),dim=wet?.0:1,al=[.085,.095,.055];skyU.gnd.value.set(...al.map((a,k)=>a*(sun.getComponent(k)*cy/Math.PI*dim+sk[k])));
    envRT?.dispose();envRT=pm.fromScene(eScene,0,.1,20);
    return{env:envRT.texture,fog:hz,sky:sk};},
-  dispose(){rt?.dispose();envRT?.dispose();pm.dispose();tV.dispose();domeM.dispose();eM.dispose();dome.geometry.dispose();scene.remove(dome);}};}
+  dispose(){rt?.dispose();envRT?.dispose();pm.dispose();tV.dispose();domeM.dispose();eM.dispose();dome.geometry.dispose();eScene.children[0].geometry.dispose();scene.remove(dome);}};}

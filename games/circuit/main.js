@@ -18,7 +18,7 @@ import * as garage from './garage.js';
 const Q=new URLSearchParams(location.search),clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 const withLine=t=>{const p=racePath(t);t.line=p.lat;t.lineCurv=p.curv;return t;};
 let T=withLine(AOMI);                       // いま走るコース。setCourse で差し替える
-const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>{if(!TO){const m=await import('./track-osaka.js');PLACES.push(...m.PLACES);TO=withLine(m.track);TO.makeCity=(await import('./city.js')).createCity;}return TO;}},T_AOMI=T,PLACES=[];let TO=null;
+const COURSES={aomisaki:async()=>T_AOMI,osaka:()=>TO||(TO=(async()=>{const m=await import('./track-osaka.js'),c=await import('./city.js');PLACES.push(...m.PLACES);const t=withLine(m.track);t.makeCity=c.createCity;return t;})().catch(e=>{TO=null;throw e;}))},T_AOMI=T,PLACES=[];let TO=null;
 // コースを替える（同じなら何もしない）。替えたら場面を作り直す。戻り値：作り直したか
 async function setCourse(id){const t=await(COURSES[id]||COURSES.aomisaki)();if(t===T)return false;T=t;ui.setTrack?.(T);return true;}
 const mk=(tag,css)=>{const e=document.createElement(tag);e.style.cssText=css;document.body.appendChild(e);return e;};
@@ -51,7 +51,7 @@ function resize(){const w=innerWidth,h=innerHeight,cap={low:1.5,mid:1.6,high:1.2
 addEventListener('resize',resize);
 
 let envNow={time:'day',wet:0};
-function buildScene(){quality=pickQuality();resScale=1;world?.dispose();fx?.dispose?.();post?.dispose();clearCars();
+function buildScene(){quality=pickQuality();resScale=1;if(lineMesh){lineMesh.geometry.dispose();lineMesh.material.dispose();lineMesh.dispose();}world?.dispose();fx?.dispose?.();post?.dispose();clearCars();
  scene=new THREE.Scene();camera=camera||new THREE.PerspectiveCamera(55,1,.12,9000);renderer.shadowMap.type=THREE.PCFShadowMap;
  post=createPost(renderer,quality);world=createWorld({scene,renderer,track:T,quality,env:envNow});fx=createEffects({scene,quality,track:T});rig=createCameraRig(camera,T);lineMesh=makeLine();resize();}
 const envFrom=c=>({time:['day','sunset','night'].includes(c.time)?c.time:'day',wet:c.weather==='wet'||c.wet?1:0});
@@ -134,7 +134,8 @@ function onAction(type,d){switch(type){
  case'screen':{G.screen=d.screen;const over=G.kind==='race'&&G.B&&G.done;   // 決着のあとは、後ろで走り続けている
   if(G.building||(G.kind==='race'&&!over)||G.kind==='load'||d.screen==='battleResult')break;audio.music('menu');
   if(d.screen==='car'){const c=ui.choice;show(c.car||CARS[0].id,c.color);}else if(d.screen==='garage'){const c=bui.career;show(c.car,c.owned[c.car]?.color??0);}
-  else if(G.kind!=='demo'&&['title','home','setup','records','settings','battle','rival','battleNote'].includes(d.screen))demo();break;}
+  else if(G.kind!=='demo'&&['title','home','setup','records','settings','battle','rival','battleNote'].includes(d.screen))demo();
+  if(['title','home','setup'].includes(d.screen)&&G.kind==='demo')setEnv(envFrom(ui.choice));break;}
  case'preview':if(G.kind==='show'){const m=models[0];if(m&&m.def.id===d.car)m.setColor(d.color);else show(d.car,d.color);}break;
  case'env':if(G.kind==='demo')setEnv(envFrom(d));break;
  case'start':start(d);break;
@@ -154,7 +155,9 @@ const mv=new THREE.Vector3();
 function battleHud(st){const B=G.B;B.foes.forEach((f,i)=>{const s=rs[i+1];f.sx=f.sy=null;f.dist=Math.hypot(s.x-st.x,s.z-st.z);mv.set(s.x,s.y+1.75,s.z).project(camera);if(mv.z<1&&Math.abs(mv.x)<.97&&Math.abs(mv.y)<.95){f.sx=(mv.x+1)/2*innerWidth;f.sy=(1-mv.y)/2*innerHeight;}});
  bui.hud.update({me:B.me,foes:B.foes,lead:B.lead,phase:B.phase,canPass:B.canPass,count:B.count,x:st.x,z:st.z,device:input.device});input.setPassingVisible(B.phase==='cruise',B.canPass>=0);}
 // 勝負がついた：操作を止めて、車は後ろで流し続ける。賞金の計算と結果の画面は bui.finish
-function battleOver(){const B=G.B;G.done=9;ui.hud.show(false);bui.hud.show(false);input.setTouchVisible(false);input.setPassingVisible(false);race.autopilotPlayer(true);rig.snap();audio.music('result');bui.finish({win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist});}
+function battleOver(){const B=G.B;G.done=9;ui.hud.show(false);bui.hud.show(false);input.setTouchVisible(false);input.setPassingVisible(false);race.autopilotPlayer(true);rig.snap();audio.music('result');bui.finish(outcome());}
+// 精算は決着の瞬間に 1 回（そのあと閉じても賞金が残る）。結果の画面は少しあとで
+const outcome=()=>{const B=G.B;return{win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist};};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();last=0;});
 function result(){ui.hud.show(false);input.setTouchVisible(false);if(resData)ui.show('result',resData);audio.music('result');}
 function finish(){const p=race.player,rows=race.results().map((r,i)=>{const e=r.entry||r;return{pos:r.position||i+1,name:e.name,car:defOf(e.id).name,color:COLORS[e.color]?.hex,time:r.time??e.finishTime,gap:r.gap,best:e.bestLap||undefined,isPlayer:e.isPlayer};});const t0=rows[0]?.time;rows.forEach((r,i)=>{if(r.gap===undefined&&i&&r.time)r.gap=r.time-t0;});
@@ -163,9 +166,10 @@ const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(3).padStart
 function handle(ev){const p=race.player,me=ev.entry===p;switch(ev.type){
  case'light':world.setLights(ev.n);if(ev.n>0)audio.sfx('lightOn');G.lights=ev.n;break;
  case'go':world.setLights(-1);audio.sfx('lightGo');ui.message('スタート','','go',1100);G.lights=-1;input.rumble(.6,.4,180);break;
- case'lap':if(me&&ev.time>0){const b=ev.valid?ui.records.addLap({time:ev.time,car:p.id,color:p.color,weather:envNow.wet?'wet':'dry',timeOfDay:envNow.time,course:T.id}):{};if(b.isBest)G.newBest=true;if(!p.finished)ui.message(b.isBest?'自己最高':(race.mode==='race'?`周回 ${Math.min(p.lap,race.laps)}`:'ラップ'),fmt(ev.time)+(ev.valid?'':'（無効）'),b.isBest?'good':ev.valid?'info':'bad',2600);audio.sfx(b.isBest?'best':'lap');
+ case'lap':if(me&&ev.time>0&&!G.B){   // 環状バトルの周は記録に入れない（チューンした車・決着後の自動運転）
+  const b=ev.valid?ui.records.addLap({time:ev.time,car:p.id,color:p.color,weather:envNow.wet?'wet':'dry',timeOfDay:envNow.time,course:T.id}):{};if(b.isBest)G.newBest=true;if(!p.finished)ui.message(b.isBest?'自己最高':(race.mode==='race'?`周回 ${Math.min(p.lap,race.laps)}`:'ラップ'),fmt(ev.time)+(ev.valid?'':'（無効）'),b.isBest?'good':ev.valid?'info':'bad',2600);audio.sfx(b.isBest?'best':'lap');
    if(race.mode==='time'&&ev.valid&&race.ghost&&race.ghost.lapTime<G.ghostBest-1e-6){G.ghostBest=race.ghost.lapTime;store.set(G.gk,race.ghost);if(race.refGhost!==race.ghost)race.setGhost(race.ghost);}}break;
- case'sector':if(me&&ev.sector<3)audio.sfx('sector');break;
+ case'sector':if(me&&ev.sector<3&&!G.B)audio.sfx('sector');break;
  case'overtake':if(race.time-race.goTime>4){if(ev.by===p)audio.sfx('overtake');else if(ev.of===p)audio.sfx('overtaken');}break;
  case'finallap':ui.message('最終ラップ','','info',2000);break;
  case'warning':if(me){ui.message('コース外','近道は 3 回で 3 秒の罰','bad',2200);audio.sfx('warn');}break;
@@ -187,8 +191,10 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
  else if(G.replay){const r=G.replay;if(!r.paused){r.time+=dt*r.speed;if(r.time>=r.duration){r.time=0;rig.snap();fx.reset();}}recRead(r.time,r.paused?0:dt*r.speed);tgt=r.tgt;st=rs[tgt];mode=RC[r.cam];opt={anchors:models[tgt].anchors,group:models[tgt].group,length:models[tgt].def.dims.length};repUI();snd=r.paused?null:st;oth=r.paused?[]:rs.filter((_,i)=>i!==tgt);}
  else{tgt=pIdx();const p=race.player;
   if(G.wait>0){const a=Math.ceil(G.wait);if(G.wait===3)ui.message('3','','info',900);G.wait-=dt;const b=Math.ceil(G.wait);if(G.wait<=0){G.wait=0;G.paused=false;}else if(b!==a)ui.message(String(b),'','info',900);if(inp.pause)pause();}
-  if(!G.paused){acc+=Math.min(dt,.066);const auto=G.kind==='demo';let pi=auto?null:inp;let hit=0;
-   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){const can=G.B.canPass>=0;G.passT=can?(G.passT||0)+1/120:0;G.B.step(1/120,{passing:!!pi?.passing||can&&!!ui.settings.passAuto&&G.passT>1});for(const e of G.B.events)bui.hud.event(e,G.B);}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
+  // 押した瞬間の合図は、物理が 1 歩進むまでためる（120Hz を超える画面で落とさない）
+  const K=G.tap||(G.tap={});for(const k of['passing','shiftUp','shiftDown'])K[k]=!G.paused&&G.kind==='race'&&(K[k]||!!inp[k]);
+  if(!G.paused){acc+=Math.min(dt,.066);const auto=G.kind==='demo';let pi=auto?null:{...inp,...K};if(acc>=1/120)G.tap=null;let hit=0;
+   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){const can=G.B.canPass>=0;G.passT=can?(G.passT||0)+1/120:0;G.B.step(1/120,{passing:!!pi?.passing||can&&!!ui.settings.passAuto&&G.passT>1});for(const e of G.B.events){bui.hud.event(e,G.B);if(e.type==='win'||e.type==='lose')bui.settle(outcome());}}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
    if(G.B?.phase==='end'&&!G.done)battleOver();
    if(!auto){if(hit>.04){rig.kick(hit);input.rumble(Math.min(1,hit*1.5),hit,160);}else if(p.sim.state.shake>.25&&fr%6===0)input.rumble(.05,.25*p.sim.state.shake,90);G.top=Math.max(G.top||0,p.sim.state.speed);
     if(inp.pause)pause();if(inp.reset)race.resetPlayer(),rig.snap(),post.cut();if(inp.camera&&!G.done){const l=['chase','far','hood','cockpit','bumper'],i=l.indexOf(ui.settings.camera);ui.set('camera',l[(i+1)%l.length]);rig.snap();post.cut();}
@@ -215,4 +221,6 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
 // ---- はじまり
 (async()=>{ui.show('loading',{progress:.2,text:'世界を作っています'});await frame();await frame();const t0=performance.now();envNow=envFrom(ui.choice);if(Q.has('time'))envNow.time=Q.get('time');if(Q.has('wet'))envNow.wet=+Q.get('wet');buildScene();ui.show('loading',{progress:.8});await frame();demo();G.boot=performance.now()-t0;
  window.__circuit={G,ui,bui,input,audio,get race(){return race;},get rs(){return rs;},get models(){return models;},get renderer(){return renderer;},get post(){return post;},get camera(){return camera;},get scene(){return scene;},get world(){return world;},get quality(){return quality;},advance,start,setCourse,buildScene,get T(){return T;},stop(){running=false;},run(){running=true;last=0;requestAnimationFrame(tick);}};
- ui.show('title');requestAnimationFrame(tick);window.__ready=true;})().catch(e=>{console.error(e.stack||e);fail('はじめの準備でつまずきました。');});
+ ui.show('title');requestAnimationFrame(tick);window.__ready=true;
+ // 大阪の部品は選んだときに動かすが、取り寄せだけは先に済ませる（遊んでいる間に版が替わっても、新旧が混ざらない）
+ setTimeout(()=>{for(const f of['track-osaka','osaka-data','city','city-lib','city-ways','city-road','city-signs','city-build']){const l=document.createElement('link');l.rel='modulepreload';l.href=new URL(f+'.js',import.meta.url).href;document.head.appendChild(l);}},3000);})().catch(e=>{console.error(e.stack||e);fail('はじめの準備でつまずきました。');});
