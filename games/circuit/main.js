@@ -157,7 +157,7 @@ function battleHud(st){const B=G.B;B.foes.forEach((f,i)=>{const s=rs[i+1];f.sx=f
 // 勝負がついた：操作を止めて、車は後ろで流し続ける。賞金の計算と結果の画面は bui.finish
 function battleOver(){const B=G.B;G.done=9;ui.hud.show(false);bui.hud.show(false);input.setTouchVisible(false);input.setPassingVisible(false);race.autopilotPlayer(true);rig.snap();audio.music('result');bui.finish(outcome());}
 // 精算は決着の瞬間に 1 回（そのあと閉じても賞金が残る）。結果の画面は少しあとで
-const outcome=()=>{const B=G.B;return{win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist};};
+const outcome=()=>{const B=G.B;return{win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist,best:B.best,foeLeft:B.foes.reduce((t,f)=>t+Math.max(0,f.spirit),0)};};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();last=0;});
 function result(){ui.hud.show(false);input.setTouchVisible(false);if(resData)ui.show('result',resData);audio.music('result');}
 function finish(){const p=race.player,rows=race.results().map((r,i)=>{const e=r.entry||r;return{pos:r.position||i+1,name:e.name,car:defOf(e.id).name,color:COLORS[e.color]?.hex,time:r.time??e.finishTime,gap:r.gap,best:e.bestLap||undefined,isPlayer:e.isPlayer};});const t0=rows[0]?.time;rows.forEach((r,i)=>{if(r.gap===undefined&&i&&r.time)r.gap=r.time-t0;});
