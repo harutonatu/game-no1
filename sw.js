@@ -129,6 +129,7 @@ const APP_FILES = [
   "./games/circuit/rivals.js",
   "./games/circuit/garage.js",
   "./games/circuit/battle.js",
+  "./games/circuit/ui-battle.js",
   "./games/circuit/ui.js",
   "./games/circuit/world-ground.js",
   "./games/circuit/world-lib.js",

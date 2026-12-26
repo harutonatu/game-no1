@@ -10,11 +10,15 @@ import {createCameraRig} from './camera.js';
 import {createUI} from './ui.js';
 import {createAudio} from './audio.js';
 import {createInput} from './input.js';
+import {createBattleUI} from './ui-battle.js';
+import {createBattle,battleCars} from './battle.js';
+import {RIVALS} from './rivals.js';
+import * as garage from './garage.js';
 
 const Q=new URLSearchParams(location.search),clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 const withLine=t=>{const p=racePath(t);t.line=p.lat;t.lineCurv=p.curv;return t;};
 let T=withLine(AOMI);                       // いま走るコース。setCourse で差し替える
-const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>TO||(TO=withLine((await import('./track-osaka.js')).track))},T_AOMI=T;let TO=null;
+const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>{if(!TO){const m=await import('./track-osaka.js');PLACES.push(...m.PLACES);TO=withLine(m.track);}return TO;}},T_AOMI=T,PLACES=[];let TO=null;
 // コースを替える（同じなら何もしない）。替えたら場面を作り直す。戻り値：作り直したか
 async function setCourse(id){const t=await(COURSES[id]||COURSES.aomisaki)();if(t===T)return false;T=t;ui.setTrack?.(T);return true;}
 const mk=(tag,css)=>{const e=document.createElement(tag);e.style.cssText=css;document.body.appendChild(e);return e;};
@@ -24,6 +28,7 @@ const root=mk('div','position:fixed;inset:0;overflow:hidden');
 const store={get(k){try{return JSON.parse(localStorage.getItem('circuit.'+k));}catch{return null;}},set(k,v){try{localStorage.setItem('circuit.'+k,JSON.stringify(v));}catch{/* 使えなくても遊べる */}}};
 const exitHref=/\/games\/[^/]+\//.test(location.pathname)?'../../':undefined;
 const ui=createUI({root,cars:CARS,colors:COLORS,track:T,onAction,exitHref});boot?.remove();
+const bui=createBattleUI({ui,root,cars:CARS,colors:COLORS,rivals:RIVALS,garage,onAction,places:PLACES});   // 環状バトルの画面と気力の表示
 const input=createInput({el:root,getSettings:()=>ui.settings}),// Safari 系（WebKit。iPhone のブラウザーは全部）は、音の始まりと AudioWorklet の読み込みが重なると画面ごと固まることがある（クラウドの WebKit で再現）。予備のエンジン音を使う。?worklet=1 で試せる
  audio=createAudio({noWorklet:/Apple/.test(navigator.vendor||'')&&!Q.has('worklet')});audio.applySettings(ui.settings);
 
@@ -77,36 +82,41 @@ const snap=(s,o)=>{o.x=s.x;o.y=s.y;o.z=s.z;o.yaw=s.yaw;o.pitch=s.pitch;o.roll=s.
 const angL=(a,b,t)=>{let d=(b-a)%(Math.PI*2);if(d>Math.PI)d-=2*Math.PI;if(d<-Math.PI)d+=2*Math.PI;return a+d*t;};
 function interp(i,f){const s=race.sims[i].state,p=prev[i],o=rs[i];Object.assign(o,s);const dx=s.x-p.x,dz=s.z-p.z;if(dx*dx+dz*dz<9){o.x=lerp(p.x,s.x,f);o.y=lerp(p.y,s.y,f);o.z=lerp(p.z,s.z,f);o.yaw=angL(p.yaw,s.yaw,f);o.pitch=lerp(p.pitch,s.pitch,f);o.roll=lerp(p.roll,s.roll,f);}return o;}
 
-function demo(){G.kind='demo';G.replay=null;clearCars();const c=ui.choice,ids=CARS.map(x=>x.id),n=quality==='low'?2:4;const mine=Math.max(0,ids.indexOf(c.car));
+function demo(){endBattle();G.kind='demo';G.replay=null;clearCars();const c=ui.choice,ids=CARS.map(x=>x.id),n=quality==='low'?2:4;const mine=Math.max(0,ids.indexOf(c.car));
  const cars=[];for(let i=0;i<n;i++){const d=CARS[(mine+i)%CARS.length];cars.push({...d,isPlayer:i===0,name:'',color:i?(i*3+1)%COLORS.length:c.color,skill:.8});addCar({id:d.id,color:cars[i].color,number:7+i*11,lod:'auto'});}
  beginRace({cars,mode:'free',laps:0,difficulty:2,startS:T.startS+(Q.has('s')?+Q.get('s'):T.length*Math.random())});race.autopilotPlayer(true);world.setLights(-1);}
 const showState={x:0,y:0,z:0,yaw:0,pitch:0,roll:0,steer:.28,speed:0,rpm:900,gear:0,throttle:0,brake:0,wheels:[0,1,2,3].map(()=>({spin:0,susp:0,slip:0,surface:'road'})),s:0};
-function show(id,color){G.kind='show';clearCars();const p=T.at(T.startS+60,2.2);Object.assign(showState,{x:p.x,y:p.y,z:p.z,yaw:p.yaw,s:T.startS+60,pitch:-Math.atan(p.grade)});addCar({id,color,number:7});rig.snap();post.cut();race=null;}
+function show(id,color){endBattle();G.kind='show';clearCars();const p=T.at(T.startS+60,2.2);Object.assign(showState,{x:p.x,y:p.y,z:p.z,yaw:p.yaw,s:T.startS+60,pitch:-Math.atan(p.grade)});addCar({id,color,number:7});rig.snap();post.cut();race=null;}
+// 環状バトルの片づけ（表示とパッシングのボタンを消す）
+function endBattle(){if(!G.B)return;G.B=null;bui.hud.show(false);input.setPassingVisible(false);}
 const frame=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 
 // 保存のゴーストを確かめる（こわれていたら無いものとして扱い、次の自己最高で書き直す）
 const goodGhost=g=>g&&typeof g==='object'&&Array.isArray(g.data)&&g.data.length>=60&&g.data.length%6===0&&g.data.every(Number.isFinite)&&g.dt>0&&g.lapTime>10&&g.lapTime<3600?g:null;
 async function start(cfg){try{await start_(cfg);}catch(e){console.error(e);G.building=false;fail('レースの準備でつまずきました。');}}
-async function start_(cfg){if(G.building)return;G.building=true;G.cfg=cfg;audio.resume();input.setTouchVisible(false);ui.hud.show(false);ui.show('loading',{progress:.05,text:'コースを準備しています'});await frame();await frame();
+async function start_(cfg){if(G.building)return;G.building=true;endBattle();G.cfg=cfg;const fight=cfg.mode==='battle';audio.resume();input.setTouchVisible(false);ui.hud.show(false);ui.show('loading',{progress:.05,text:'コースを準備しています'});await frame();await frame();
  G.kind='load';G.replay=null;G.done=0;G.wait=0;G.newBest=false;resData=null;repPause=null;race=null;clearCars();{const ch=await setCourse(cfg.course);if(ch)envNow=envFrom(cfg);if(ch||pickQuality()!==quality)buildScene();}setEnv(envFrom(cfg));await frame();
- const me=defOf(cfg.car),opp=cfg.mode==='race'?clamp(cfg.opponents|0,0,7):0,total=opp+1,slot=Math.floor(opp*.75),cars=[];let k=0;const used=[cfg.color];const seed=(Math.random()*1e6)|0;
- for(let i=0;i<total;i++){const isP=i===slot;let d=me,color=cfg.color,num=7;if(!isP){const pool=CARS.filter(c=>c.id!=='tg'||me.id==='tg');d=pool[(k+seed)%pool.length];do{color=(k*3+seed+used.length)%COLORS.length;if(used.includes(color)&&used.length<COLORS.length)color=COLORS.findIndex((_,j)=>!used.includes(j));}while(false);used.push(color);num=[12,23,31,46,58,64,88][k];}
+ const me=defOf(fight?bui.career.car:cfg.car),opp=cfg.mode==='race'?clamp(cfg.opponents|0,0,7):0,total=opp+1,slot=Math.floor(opp*.75),cars=[];let k=0;const used=[cfg.color];const seed=(Math.random()*1e6)|0;
+ if(fight){cars.push(...battleCars(bui.career,cfg.rivals,{assist:ui.assist()}));for(let i=0;i<cars.length;i++){ui.show('loading',{progress:.1+.6*(i+1)/cars.length,text:'相手をさがしています'});await frame();addCar({id:cars[i].id,color:cars[i].color,number:i?[13,66][i-1]:7,lod:i?'auto':'player'});}}
+ else for(let i=0;i<total;i++){const isP=i===slot;let d=me,color=cfg.color,num=7;if(!isP){const pool=CARS.filter(c=>c.id!=='tg'||me.id==='tg');d=pool[(k+seed)%pool.length];do{color=(k*3+seed+used.length)%COLORS.length;if(used.includes(color)&&used.length<COLORS.length)color=COLORS.findIndex((_,j)=>!used.includes(j));}while(false);used.push(color);num=[12,23,31,46,58,64,88][k];}
   cars.push({...d,isPlayer:isP,name:isP?'あなた':NAMES[(k+seed)%NAMES.length],color,assist:isP?ui.assist():undefined});if(!isP)k++;ui.show('loading',{progress:.1+.6*(i+1)/total,text:'車をならべています'});await frame();addCar({id:d.id,color,number:num,lod:isP?'player':'auto'});}
  const gk='ghost.'+(T.id==='aomisaki'?'':T.id+'.')+me.id+'.'+(envNow.wet?'wet':'dry'),gh=cfg.mode==='time'?goodGhost(store.get(gk)):null;G.gk=gk;G.ghostBest=gh?.lapTime>0?gh.lapTime:Infinity;
- beginRace({cars,mode:cfg.mode,laps:cfg.mode==='race'?cfg.laps:0,difficulty:cfg.difficulty,ghost:gh,seed});
+ beginRace({cars,mode:fight?'free':cfg.mode,laps:cfg.mode==='race'?cfg.laps:0,difficulty:fight?2:cfg.difficulty,ghost:gh,seed});
+ if(fight){G.B=createBattle({track:T,race,rivals:cfg.rivals,seed});race.sims.forEach((m,i)=>snap(m.state,prev[i]));}
  if(cfg.mode==='time'){ghostModel=makeGhost(me.id,cfg.color);ghostModel.group.visible=false;}
- audio.setEngine(me.spec,me.id);audio.setOthers(cars.filter(c=>!c.isPlayer).map(c=>c.spec));
+ audio.setEngine(cars.find(c=>c.isPlayer).spec,me.id);audio.setOthers(cars.filter(c=>!c.isPlayer).map(c=>c.spec));
  ui.show('loading',{progress:.8,text:'光をととのえています'});await frame();G.kind='race';G.paused=false;G.top=0;rec=newRec(cars.length);world.setLights(cfg.mode==='race'?0:-1);
  for(let i=0;i<race.sims.length;i++)models[i].setState(interp(i,1),1/60,envNow);rig.snap();rig.update(1/60,rs[pIdx()],'chase',camOpt());world.update(1/60,camera,0);try{if(renderer.compileAsync&&!post.direct){renderer.setRenderTarget(post.target);const c=renderer.compileAsync(scene,camera);renderer.setRenderTarget(null);await c;}}catch{/* 描くときに作られる */}
- post.params.fade=1;ui.show('loading',{progress:1});await frame();G.building=false;ui.hide();ui.hud.show(true);input.setTouchVisible(input.touchCapable);input.flush();audio.music('race');last=0;
+ post.params.fade=1;ui.show('loading',{progress:1});await frame();G.building=false;ui.hide();ui.hud.show(true);bui.hud.show(fight);input.setTouchVisible(input.touchCapable);input.flush();audio.music('race');last=0;
  if(input.touchCapable&&!store.get('touchTip')){store.set('touchTip',1);ui.toast(ui.settings.touchAccel==='auto'?'左下でハンドル。アクセルは自動です':'右下のアクセルを押し続けて、左下で曲がります',6000);}
- if(cfg.mode!=='race')ui.message(cfg.mode==='time'?'タイムアタック':'フリー走行',cfg.mode==='time'?'計測線からスタート':'','info',2200);}
+ if(fight)ui.message('相手をさがせ','前を走る車に近づいて、パッシング','info',3200);
+ else if(cfg.mode!=='race')ui.message(cfg.mode==='time'?'タイムアタック':'フリー走行',cfg.mode==='time'?'計測線からスタート':'','info',2200);}
 const pIdx=()=>race?race.entries.indexOf(race.player):0;
 const camOpt=()=>{const m=models[pIdx()];return{anchors:m?.anchors,group:m?.group,length:m?.def.dims.length};};
 
 // ---- リプレイの記録（30Hz）
 const RF=24,newRec=n=>({n,t:0,frames:0,buf:new Float32Array(n*RF*1800),dt:1/30});
-function recPush(){const r=rec;if(!r||G.done>4.2||r.frames>30*60*20)return;const need=(r.frames+1)*r.n*RF;if(need>r.buf.length){const b=new Float32Array(r.buf.length*2);b.set(r.buf);r.buf=b;}
+function recPush(){const r=rec;if(!r||G.B||G.done>4.2||r.frames>30*60*20)return;const need=(r.frames+1)*r.n*RF;if(need>r.buf.length){const b=new Float32Array(r.buf.length*2);b.set(r.buf);r.buf=b;}
  for(let i=0;i<r.n;i++){const s=race.sims[i].state,o=(r.frames*r.n+i)*RF,b=r.buf,w=s.wheels;b[o]=s.x;b[o+1]=s.y;b[o+2]=s.z;b[o+3]=s.yaw;b[o+4]=s.pitch;b[o+5]=s.roll;b[o+6]=s.speed;b[o+7]=s.steer;b[o+8]=s.rpm;b[o+9]=s.gear;b[o+10]=s.throttle;b[o+11]=s.brake;b[o+12]=s.s;b[o+13]=s.bodyPitch||0;b[o+14]=s.bodyRoll||0;b[o+15]=s.heave||0;for(let j=0;j<4;j++){b[o+16+j]=w[j].slip;b[o+20+j]=(w[j].surface==='road'?0:w[j].surface==='kerb'?1:2);}}r.frames++;}
 const SF=['road','kerb','grass'];
 function recRead(t,dt){const r=rec,q=clamp(t/r.dt,0,r.frames-1.001),a=Math.floor(q),f=q-a,b=r.buf;for(let i=0;i<r.n;i++){const o=(a*r.n+i)*RF,p=o+r.n*RF,s=rs[i],l=k=>lerp(b[o+k],b[p+k],f);s.x=l(0);s.y=l(1);s.z=l(2);s.yaw=angL(b[o+3],b[p+3],f);s.pitch=l(4);s.roll=l(5);s.speed=l(6);s.steer=l(7);s.rpm=l(8);s.gear=b[o+9];s.throttle=l(10);s.brake=l(11);s.s=b[o+12];s.bodyPitch=l(13);s.bodyRoll=l(14);s.heave=l(15);
@@ -121,19 +131,26 @@ function endReplay(){G.replay=null;rs=race.sims.map(()=>({wheels:[{},{},{},{}],t
 // ---- 画面からの合図
 function onAction(type,d){switch(type){
  case'sfx':audio.sfx(d.name);break;
- case'screen':{G.screen=d.screen;if(G.building||G.kind==='race'||G.kind==='load')break;audio.music('menu');if(d.screen==='car'){const c=ui.choice;show(c.car||CARS[0].id,c.color);}else if(G.kind!=='demo'&&['title','home','setup','records','settings'].includes(d.screen))demo();break;}
+ case'screen':{G.screen=d.screen;const over=G.kind==='race'&&G.B&&G.done;   // 決着のあとは、後ろで走り続けている
+  if(G.building||(G.kind==='race'&&!over)||G.kind==='load'||d.screen==='battleResult')break;audio.music('menu');
+  if(d.screen==='car'){const c=ui.choice;show(c.car||CARS[0].id,c.color);}else if(d.screen==='garage'){const c=bui.career;show(c.car,c.owned[c.car]?.color??0);}
+  else if(G.kind!=='demo'&&['title','home','setup','records','settings','battle','rival','battleNote'].includes(d.screen))demo();break;}
  case'preview':if(G.kind==='show'){const m=models[0];if(m&&m.def.id===d.car)m.setColor(d.color);else show(d.car,d.color);}break;
  case'env':if(G.kind==='demo')setEnv(envFrom(d));break;
  case'start':start(d);break;
- case'restart':start(G.cfg);break;
+ case'restart':case'battleAgain':start(G.cfg);break;
+ case'battleStart':start({...d,mode:'battle',course:'osaka'});break;
+ case'career':store.set('career',d.career);break;
  case'resume':ui.hide();ui.hud.show(true);input.setTouchVisible(input.touchCapable);last=0;if(Math.abs(race.player.sim.state.speed)>3)G.wait=3;else G.paused=false;break;   // 走っている途中なら、指を置けるように 3 つ数えてから
- case'quit':G.replay=null;G.paused=false;input.setTouchVisible(false);ui.hud.show(false);race=null;if(pickQuality()!==quality)buildScene();demo();ui.show('home');audio.music('menu');break;
+ case'quit':G.replay=null;G.paused=false;input.setTouchVisible(false);ui.hud.show(false);{const b=!!G.B;race=null;if(pickQuality()!==quality)buildScene();demo();ui.show(b?'battle':'home');}audio.music('menu');break;
  case'replay':startReplay();break;
  case'replayCtl':{const r=G.replay;if(!r)break;if(d.cmd==='toggle')r.paused=!r.paused;if(d.cmd==='speed')r.speed=d.value;if(d.cmd==='seek'){r.time=clamp(d.value,0,r.duration);rig.snap();post.cut();fx.reset();}if(d.cmd==='camera'){r.cam=(r.cam+1)%RC.length;rig.snap();post.cut();}if(d.cmd==='target'){r.tgt=(r.tgt+d.value+rec.n)%rec.n;rig.snap();post.cut();}if(d.cmd==='exit')endReplay();break;}
  case'setting':audio.applySettings(ui.settings);if(d.key==='quality'&&G.kind!=='race'&&!G.building&&pickQuality()!==quality){const k=G.kind;buildScene();k==='show'?show(ui.choice.car||CARS[0].id,ui.choice.color):demo();}if(race?.player&&G.kind==='race')Object.assign(race.player.sim.assist,ui.assist());break;}}
 function pause(){if(G.wait>0){G.wait=0;G.paused=false;}if(G.kind!=='race'||G.paused||G.building||G.done||G.replay)return;G.paused=true;input.setTouchVisible(false);ui.hud.show(false);ui.show('pause',pauseData());}
-const pauseData=()=>{const p=race.player;return{mode:race.mode,pos:p.position,lap:p.lap,laps:race.laps};};
+const pauseData=()=>{const p=race.player;return{mode:G.B?'battle':race.mode,pos:p.position,lap:p.lap,laps:race.laps};};
 let resData=null;
+// 勝負がついた：操作を止めて、車は後ろで流し続ける。賞金の計算と結果の画面は bui.finish
+function battleOver(){const B=G.B;G.done=9;ui.hud.show(false);bui.hud.show(false);input.setTouchVisible(false);input.setPassingVisible(false);race.autopilotPlayer(true);rig.snap();audio.music('result');bui.finish({win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();last=0;});
 function result(){ui.hud.show(false);input.setTouchVisible(false);if(resData)ui.show('result',resData);audio.music('result');}
 function finish(){const p=race.player,rows=race.results().map((r,i)=>{const e=r.entry||r;return{pos:r.position||i+1,name:e.name,car:defOf(e.id).name,color:COLORS[e.color]?.hex,time:r.time??e.finishTime,gap:r.gap,best:e.bestLap||undefined,isPlayer:e.isPlayer};});const t0=rows[0]?.time;rows.forEach((r,i)=>{if(r.gap===undefined&&i&&r.time)r.gap=r.time-t0;});
@@ -167,13 +184,14 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
  else{tgt=pIdx();const p=race.player;
   if(G.wait>0){const a=Math.ceil(G.wait);if(G.wait===3)ui.message('3','','info',900);G.wait-=dt;const b=Math.ceil(G.wait);if(G.wait<=0){G.wait=0;G.paused=false;}else if(b!==a)ui.message(String(b),'','info',900);if(inp.pause)pause();}
   if(!G.paused){acc+=Math.min(dt,.066);const auto=G.kind==='demo';let pi=auto?null:inp;let hit=0;
-   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&pi.shiftUp|pi.shiftDown){pi={...pi,shiftUp:false,shiftDown:false};}}}
+   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){G.B.step(1/120,{passing:!!pi?.passing});for(const e of G.B.events)bui.hud.event(e,G.B);}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
+   if(G.B?.phase==='end'&&!G.done)battleOver();
    if(!auto){if(hit>.04){rig.kick(hit);input.rumble(Math.min(1,hit*1.5),hit,160);}else if(p.sim.state.shake>.25&&fr%6===0)input.rumble(.05,.25*p.sim.state.shake,90);G.top=Math.max(G.top||0,p.sim.state.speed);
     if(inp.pause)pause();if(inp.reset)race.resetPlayer(),rig.snap(),post.cut();if(inp.camera&&!G.done){const l=['chase','far','hood','cockpit','bumper'],i=l.indexOf(ui.settings.camera);ui.set('camera',l[(i+1)%l.length]);rig.snap();post.cut();}
     if(G.done){const b=G.done;G.done+=dt;if(b<4.2&&G.done>=4.2){finish();result();}}}}
   const f=G.paused?1:acc*120;for(let i=0;i<rs.length;i++)interp(i,f);st=rs[tgt];
   if(G.kind==='demo'){mode='tv';}else{mode=G.done?'tv':ui.settings.camera;opt.back=inp.lookBack;if(race.phase==='grid'){mode='orbit';opt={angle:st.yaw+2.6-Math.min(1.5,race.time||0)*.35,radius:7.5,height:1.6,lookY:.7,fov:42};}}
-  if(G.kind==='race'){snd=st;oth=rs.filter((_,i)=>i!==tgt);if(!G.paused&&!G.done)updateHud(st,inp);}
+  if(G.kind==='race'){snd=st;oth=rs.filter((_,i)=>i!==tgt);if(!G.paused&&!G.done){updateHud(st,inp);const B=G.B;if(B){bui.hud.update({me:B.me,foes:B.foes,lead:B.lead,phase:B.phase,canPass:B.canPass,count:B.count,x:st.x,z:st.z,device:input.device});input.setPassingVisible(B.phase==='cruise',B.canPass>=0);}}}
   if(ghostModel){const g=race.refGhost,on=g&&race.lapTime>0&&!G.done&&!G.replay&&race.player.lap>0&&race.sampleGhost(g,race.lapTime,G.gs=G.gs||{});ghostModel.group.visible=!!on&&!on.done&&Math.hypot(on.x-st.x,on.z-st.z)>3;if(on)ghostModel.setState({...on,wheels:showState.wheels,brake:0,throttle:0,rpm:3000},dt);}}
  if(G.replay&&ghostModel)ghostModel.group.visible=false;
  if(G.kind!=='show')for(let i=0;i<models.length;i++)models[i].setState(rs[i],G.paused?0:dt,envNow);
