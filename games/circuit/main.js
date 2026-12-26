@@ -1,6 +1,6 @@
 // 本体：場面の切り替え・毎フレームの流れ・リプレイ・ゴースト・画質の自動調整
 import * as THREE from './three.js';
-import {track as T} from './track.js';
+import {track as AOMI} from './track.js';
 import {racePath} from './ai.js';
 import {createRace,sampleGhost} from './race.js';
 import {createWorld} from './world.js';
@@ -12,7 +12,11 @@ import {createAudio} from './audio.js';
 import {createInput} from './input.js';
 
 const Q=new URLSearchParams(location.search),clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
-{const p=racePath(T);T.line=p.lat;T.lineCurv=p.curv;}
+const withLine=t=>{const p=racePath(t);t.line=p.lat;t.lineCurv=p.curv;return t;};
+let T=withLine(AOMI);                       // いま走るコース。setCourse で差し替える
+const COURSES={aomisaki:async()=>T_AOMI,osaka:async()=>TO||(TO=withLine((await import('./track-osaka.js')).track))},T_AOMI=T;let TO=null;
+// コースを替える（同じなら何もしない）。替えたら場面を作り直す。戻り値：作り直したか
+async function setCourse(id){const t=await(COURSES[id]||COURSES.aomisaki)();if(t===T)return false;T=t;ui.setTrack?.(T);return true;}
 const mk=(tag,css)=>{const e=document.createElement(tag);e.style.cssText=css;document.body.appendChild(e);return e;};
 const boot=document.getElementById('boot');
 const canvas=mk('canvas','position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none');
@@ -84,11 +88,11 @@ const frame=()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
 const goodGhost=g=>g&&typeof g==='object'&&Array.isArray(g.data)&&g.data.length>=60&&g.data.length%6===0&&g.data.every(Number.isFinite)&&g.dt>0&&g.lapTime>10&&g.lapTime<3600?g:null;
 async function start(cfg){try{await start_(cfg);}catch(e){console.error(e);G.building=false;fail('レースの準備でつまずきました。');}}
 async function start_(cfg){if(G.building)return;G.building=true;G.cfg=cfg;audio.resume();input.setTouchVisible(false);ui.hud.show(false);ui.show('loading',{progress:.05,text:'コースを準備しています'});await frame();await frame();
- G.kind='load';G.replay=null;G.done=0;G.wait=0;G.newBest=false;resData=null;repPause=null;race=null;clearCars();if(pickQuality()!==quality)buildScene();setEnv(envFrom(cfg));await frame();
+ G.kind='load';G.replay=null;G.done=0;G.wait=0;G.newBest=false;resData=null;repPause=null;race=null;clearCars();{const ch=await setCourse(cfg.course);if(ch)envNow=envFrom(cfg);if(ch||pickQuality()!==quality)buildScene();}setEnv(envFrom(cfg));await frame();
  const me=defOf(cfg.car),opp=cfg.mode==='race'?clamp(cfg.opponents|0,0,7):0,total=opp+1,slot=Math.floor(opp*.75),cars=[];let k=0;const used=[cfg.color];const seed=(Math.random()*1e6)|0;
- for(let i=0;i<total;i++){const isP=i===slot;let d=me,color=cfg.color,num=7;if(!isP){d=CARS[(k+seed)%CARS.length];do{color=(k*3+seed+used.length)%COLORS.length;if(used.includes(color)&&used.length<COLORS.length)color=COLORS.findIndex((_,j)=>!used.includes(j));}while(false);used.push(color);num=[12,23,31,46,58,64,88][k];}
+ for(let i=0;i<total;i++){const isP=i===slot;let d=me,color=cfg.color,num=7;if(!isP){const pool=CARS.filter(c=>c.id!=='tg'||me.id==='tg');d=pool[(k+seed)%pool.length];do{color=(k*3+seed+used.length)%COLORS.length;if(used.includes(color)&&used.length<COLORS.length)color=COLORS.findIndex((_,j)=>!used.includes(j));}while(false);used.push(color);num=[12,23,31,46,58,64,88][k];}
   cars.push({...d,isPlayer:isP,name:isP?'あなた':NAMES[(k+seed)%NAMES.length],color,assist:isP?ui.assist():undefined});if(!isP)k++;ui.show('loading',{progress:.1+.6*(i+1)/total,text:'車をならべています'});await frame();addCar({id:d.id,color,number:num,lod:isP?'player':'auto'});}
- const gk='ghost.'+me.id+'.'+(envNow.wet?'wet':'dry'),gh=cfg.mode==='time'?goodGhost(store.get(gk)):null;G.gk=gk;G.ghostBest=gh?.lapTime>0?gh.lapTime:Infinity;
+ const gk='ghost.'+(T.id==='aomisaki'?'':T.id+'.')+me.id+'.'+(envNow.wet?'wet':'dry'),gh=cfg.mode==='time'?goodGhost(store.get(gk)):null;G.gk=gk;G.ghostBest=gh?.lapTime>0?gh.lapTime:Infinity;
  beginRace({cars,mode:cfg.mode,laps:cfg.mode==='race'?cfg.laps:0,difficulty:cfg.difficulty,ghost:gh,seed});
  if(cfg.mode==='time'){ghostModel=makeGhost(me.id,cfg.color);ghostModel.group.visible=false;}
  audio.setEngine(me.spec,me.id);audio.setOthers(cars.filter(c=>!c.isPlayer).map(c=>c.spec));
@@ -138,7 +142,7 @@ const fmt=t=>{const m=Math.floor(t/60);return m+':'+(t-m*60).toFixed(3).padStart
 function handle(ev){const p=race.player,me=ev.entry===p;switch(ev.type){
  case'light':world.setLights(ev.n);if(ev.n>0)audio.sfx('lightOn');G.lights=ev.n;break;
  case'go':world.setLights(-1);audio.sfx('lightGo');ui.message('スタート','','go',1100);G.lights=-1;input.rumble(.6,.4,180);break;
- case'lap':if(me&&ev.time>0){const b=ev.valid?ui.records.addLap({time:ev.time,car:p.id,color:p.color,weather:envNow.wet?'wet':'dry',timeOfDay:envNow.time}):{};if(b.isBest)G.newBest=true;if(!p.finished)ui.message(b.isBest?'自己最高':(race.mode==='race'?`周回 ${Math.min(p.lap,race.laps)}`:'ラップ'),fmt(ev.time)+(ev.valid?'':'（無効）'),b.isBest?'good':ev.valid?'info':'bad',2600);audio.sfx(b.isBest?'best':'lap');
+ case'lap':if(me&&ev.time>0){const b=ev.valid?ui.records.addLap({time:ev.time,car:p.id,color:p.color,weather:envNow.wet?'wet':'dry',timeOfDay:envNow.time,course:T.id}):{};if(b.isBest)G.newBest=true;if(!p.finished)ui.message(b.isBest?'自己最高':(race.mode==='race'?`周回 ${Math.min(p.lap,race.laps)}`:'ラップ'),fmt(ev.time)+(ev.valid?'':'（無効）'),b.isBest?'good':ev.valid?'info':'bad',2600);audio.sfx(b.isBest?'best':'lap');
    if(race.mode==='time'&&ev.valid&&race.ghost&&race.ghost.lapTime<G.ghostBest-1e-6){G.ghostBest=race.ghost.lapTime;store.set(G.gk,race.ghost);if(race.refGhost!==race.ghost)race.setGhost(race.ghost);}}break;
  case'sector':if(me&&ev.sector<3)audio.sfx('sector');break;
  case'overtake':if(race.time-race.goTime>4){if(ev.by===p)audio.sfx('overtake');else if(ev.of===p)audio.sfx('overtaken');}break;
@@ -188,5 +192,5 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
 
 // ---- はじまり
 (async()=>{ui.show('loading',{progress:.2,text:'世界を作っています'});await frame();await frame();const t0=performance.now();envNow=envFrom(ui.choice);if(Q.has('time'))envNow.time=Q.get('time');if(Q.has('wet'))envNow.wet=+Q.get('wet');buildScene();ui.show('loading',{progress:.8});await frame();demo();G.boot=performance.now()-t0;
- window.__circuit={G,ui,input,audio,get race(){return race;},get rs(){return rs;},get models(){return models;},get renderer(){return renderer;},get post(){return post;},get camera(){return camera;},get scene(){return scene;},get world(){return world;},get quality(){return quality;},advance,start,T,stop(){running=false;},run(){running=true;last=0;requestAnimationFrame(tick);}};
+ window.__circuit={G,ui,input,audio,get race(){return race;},get rs(){return rs;},get models(){return models;},get renderer(){return renderer;},get post(){return post;},get camera(){return camera;},get scene(){return scene;},get world(){return world;},get quality(){return quality;},advance,start,setCourse,buildScene,get T(){return T;},stop(){running=false;},run(){running=true;last=0;requestAnimationFrame(tick);}};
  ui.show('title');requestAnimationFrame(tick);window.__ready=true;})().catch(e=>{console.error(e.stack||e);fail('はじめの準備でつまずきました。');});
