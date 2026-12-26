@@ -6,17 +6,20 @@ import { pathToFileURL } from 'node:url';
 let mem;
 const load = (root) => (mem ||= (async () => {
   const at = (f) => import(pathToFileURL(path.join(root, 'games/circuit', f)).href);
-  const [R, G, B, race, osaka, ai, inp, specs] = await Promise.all(['rivals.js', 'garage.js', 'battle.js', 'race.js', 'track-osaka.js', 'ai.js', 'input.js', 'car-specs.js'].map(at));
+  const [R, G, B, race, osaka, ai, inp, specs, tokyo] = await Promise.all(['rivals.js', 'garage.js', 'battle.js', 'race.js', 'track-osaka.js', 'ai.js', 'input.js', 'car-specs.js', 'track-tokyo.js'].map(at));
   if (!R.RIVALS || !G.settle || !B.createBattle || !osaka.track) throw new Error('games/circuit の RIVALS / settle / createBattle / 大阪の track が無い');
-  return { ...R, ...G, ...B, createRace: race.createRace, T: osaka.track, line: ai.racePath(osaka.track).lat, rates: inp.steerRates, CARS: specs.CARS, COLORS: specs.COLORS };
+  if (!tokyo.track || !R.teamsOf || !R.cityOf) throw new Error('東京のコース・teamsOf・cityOf が無い');
+  return { ...R, ...G, ...B, createRace: race.createRace, T: osaka.track, line: ai.racePath(osaka.track).lat, TK: tokyo.track, tkLine: ai.racePath(tokyo.track).lat, rates: inp.steerRates, CARS: specs.CARS, COLORS: specs.COLORS };
 })());
+// 東京で走るときの G（コースと走りの線だけ入れかえる）
+const tokyoOf = (G) => ({ ...G, T: G.TK, line: G.tkLine });
 const DT = 1 / 120, N0 = { steer: 0, throttle: 0, brake: 0, handbrake: 0 };
 const ASSIST = { abs: 1, tcs: 1, stability: 1, steerHelp: 1, autoGear: true, brakeHelp: 1 };
 const finite = (s) => [s.x, s.y, s.z, s.yaw, s.speed, s.rpm].every(Number.isFinite);
 const careerOf = (G, lv, car = G.START_CAR) => { const c = G.newCareer(); c.car = car; c.owned[car] = { color: 0, tune: Object.fromEntries(G.PARTS.map((p) => [p.id, lv])) }; return c; };
-const mk = (G, career, ids, seed = 1) => {
+const mk = (G, career, ids, seed = 1, startS) => {
   const rs = ids.map(G.rivalOf), race = G.createRace({ track: G.T, mode: 'free', laps: 0, difficulty: 2, seed, env: { wet: 0 }, cars: G.battleCars(career, rs, { assist: ASSIST }) });
-  return { race, b: G.createBattle({ track: G.T, race, rivals: rs, seed }) };
+  return { race, b: G.createBattle({ track: G.T, race, rivals: rs, seed, startS }) };
 };
 // 左右ボタンだけ・アクセル踏みっぱなしの人。every：何コマごとにボタンを選び直すか（12＝0.1 秒、30＝0.25 秒＝反応の遅い人）
 function pilot(G, race, every) {
@@ -27,10 +30,10 @@ function pilot(G, race, every) {
     return { steer: st, throttle: 1, brake: 0, handbrake: 0 };
   };
 }
-function fight(G, career, ids, { every = 12, seed = 1, drive, sec = 360, each } = {}) {
-  const { race, b } = mk(G, career, ids, seed), p = drive || pilot(G, race, every), ev = []; let bad = 0;
+function fight(G, career, ids, { every = 12, seed = 1, drive, sec = 360, each, startS } = {}) {
+  const { race, b } = mk(G, career, ids, seed, startS), p = drive || pilot(G, race, every), ev = []; let bad = 0;
   for (let i = 0; i < sec * 120 && b.phase !== 'end'; i++) {
-    race.step(DT, p(i)); b.step(DT, { passing: b.canPass >= 0 && i % 60 < 5 }); for (const e of b.events) ev.push({ ...e, at: b.time });
+    race.step(DT, p(i, race)); b.step(DT, { passing: b.canPass >= 0 && i % 60 < 5 }); for (const e of b.events) ev.push({ ...e, at: b.time });
     if (![b.me.spirit, b.lead, b.time, ...b.foes.flatMap((f) => [f.spirit, f.gap])].every(Number.isFinite) || b.me.spirit < 0 || b.foes.some((f) => f.spirit < 0 || f.spirit > f.max) || !race.sims.every((s) => finite(s.state))) bad++;
     if (each) each(b, race, i);
   }
@@ -47,13 +50,14 @@ function inBattle(G, ids) {
 
 // 五分になる強さ（はじめの車の部品の数 0..35）。相手の強さを変えたら、ここも合わせる
 const LEVEL = [[['negiri'], 1], [['aoki', 'akaki'], 1], [['neon'], 5], [['dateni'], 8], [['senju'], 25], [['raijin', 'raiun'], 16], [['nushi'], 31]];
+const LEVEL_T = [[['shihatsu'], 0], [['danzai'], 8], [['boukoku'], 13], [['gessyoku', 'nissyoku'], 21], [['yasou'], 28], [['maten'], 33]];
 
 export const tests = [
   {
     id: 'NB1', tier: 'smoke', title: '環状バトル：相手の一覧が正しい（id・通り名の重なり無し・相棒が互いを指す・気力と賞金の範囲・車とチューン・せりふ）',
     async run({ check, root }) {
-      const G = await load(root), R = G.RIVALS, uniq = (f) => new Set(R.map(f)).size === R.length;
-      check(`${G.TEAMS.length} 組 ${R.length} 人。id・通り名・読みに重なりが無い`, G.TEAMS.length === 12 && R.length === 14 && G.TEAMS.flat().length === 14 && uniq((r) => r.id) && uniq((r) => r.name) && uniq((r) => r.yomi));
+      const G = await load(root), R = G.RIVALS.filter((r) => r.city === 'osaka'), TM = G.teamsOf(), uniq = (f) => new Set(R.map(f)).size === R.length;
+      check(`大阪 ${TM.length} 組 ${R.length} 人。id・通り名・読みに重なりが無い`, TM.length === 12 && R.length === 14 && TM.flat().length === 14 && uniq((r) => r.id) && uniq((r) => r.name) && uniq((r) => r.yomi));
       const need = ['零時のヒョウ柄女帝', '通天の雷神', '道頓堀ネオンの亡霊', '堺筋の堕天使', '環状の千手観音', '暗黒たこ焼き伯爵'];
       check('ユーザーに見せた 6 つの通り名が全部いる', need.every((n) => R.some((r) => r.name === n)), need.filter((n) => !R.some((r) => r.name === n)));
       const pairs = R.filter((r) => r.partner); check(`2 人組は ${pairs.length / 2} 組。相棒が互いを指し、段が同じ`, pairs.length >= 4 && pairs.length <= 6 && pairs.every((r) => G.rivalOf(r.partner)?.partner === r.id && r.partner !== r.id && G.rivalOf(r.partner).rank === r.rank));
@@ -91,7 +95,7 @@ export const tests = [
       check('負けても賞金は減らず、少しもらえる', l.total > 0 && c.money === m0 + l.total && !c.beaten.takoyaki && c.stats.lose === 1, l);
       const a = [w('takoyaki'), w('takoyaki'), w('takoyaki'), w('takoyaki'), w('takoyaki')];
       check(`同じ相手への賞金：${a.map((x) => x.prize / 1e4).join('→')} 万円（減るが 0 にはならない）`, a[0].first && !a[1].first && a[1].prize < a[0].prize && a[4].prize > l.prize && a[4].prize === a[3].prize && a[0].unlocked.length === 0, a.map((x) => x.prize));
-      const u = w('shoga'); check('段 1 を 2 組倒すと段 2 が開き、開いた人の id が返る', u.unlocked.length === G.RIVALS.filter((r) => r.rank === 2).length && u.unlocked.every((id) => G.rivalOf(id).rank === 2), u.unlocked);
+      const u = w('shoga'); check('段 1 を 2 組倒すと段 2 が開き、開いた人の id が返る', u.unlocked.length === G.teamsOf().flat().filter((r) => r.rank === 2).length && u.unlocked.every((id) => G.rivalOf(id).rank === 2), u.unlocked);
       const pair = G.settle(c, { win: true, rivals: ['aoki', 'akaki'], lead: 100, time: 60 }), one = G.rivalOf('aoki').prize + G.rivalOf('akaki').prize; check('2 人組は 2 人分もらえる', pair.prize === one && c.beaten.aoki === 1 && c.beaten.akaki === 1, pair);
       const got = [w('negiri').unlocked, w('neon').unlocked, w('dateni').unlocked, w('senju').unlocked, G.settle(c, { win: true, rivals: ['raijin', 'raiun'] }).unlocked].map((x) => x[0] && G.rivalOf(x[0]).rank);
       check('段 3・4・5 も順に開く（段 5 は段 4 の 2 組とも）', got[0] === 3 && !got[1] && got[2] === 4 && !got[3] && got[4] === 5, got);
@@ -101,7 +105,7 @@ export const tests = [
       check(`負け：相手の気力をけずったほど多くもらえる（${t.map((x) => x.prize / 1e4).join('→')} 万円）・続けて負けた回数 ${lost}・最短には入らない`, t[1].prize > t[0].prize && t[1].prize < G.rivalOf('takoyaki').prize * 0.3 && lost === 2 && !q.best.takoyaki && !t[1].record, t);
       const b1 = [70.456, 80, 60.2, NaN, -1, 1e9].map((v) => at({ win: true, time: v })); check('最短の時間：はじめ・縮めたときだけ記録（前の値つき）・おかしな時間は入らない・勝つと負けの続きは消える', b1.map((x) => x.record?.old ?? '-').join() === '0,-,70.46,-,-,-' && q.best.takoyaki === 60.2 && b1.at(-1).best === 60.2 && !q.lost.takoyaki && G.nextRivals(q)[0].best === 60.2, b1.map((x) => x.record));
       // くり返しで次のチューン代がたまるか：段 r の相手に 10 回勝てば、7 つの部品の次の 1 段ぶんが買える
-      const cost = (lv) => G.PARTS.reduce((s, p) => s + p.price(lv), 0), late = G.ECON.again.at(-1), wins = [1, 2, 3, 4].map((r) => Math.ceil(cost(r) / (Math.max(...G.TEAMS.filter((t) => t[0].rank === r).map((t) => t.reduce((s, x) => s + x.prize, 0))) * late)));
+      const cost = (lv) => G.PARTS.reduce((s, p) => s + p.price(lv), 0), late = G.ECON.again.at(-1), wins = [1, 2, 3, 4].map((r) => Math.ceil(cost(r) / (Math.max(...G.teamsOf().filter((t) => t[0].rank === r).map((t) => t.reduce((s, x) => s + x.prize, 0))) * late)));
       check(`同じ相手だけでも、全部の部品の次の 1 段ぶんがたまる勝ちの数：${wins.join('・')}（12 以下）`, wins.every((n) => n >= 2 && n <= 12), wins);
     },
   },
@@ -142,7 +146,7 @@ export const tests = [
     id: 'NB6', tier: 'full', title: '環状バトル：無改造のはじめの車と左右ボタンだけで、段 1 の全員に勝てる（反応の遅い人も）・流れの順番・秒数',
     async run({ check, root }) {
       const G = await load(root);
-      for (const r of G.RIVALS.filter((x) => x.rank === 1)) for (const [every, name] of [[12, 'ふつう'], [30, '反応の遅い人']]) {
+      for (const r of G.teamsOf().flat().filter((x) => x.rank === 1)) for (const [every, name] of [[12, 'ふつう'], [30, '反応の遅い人']]) {
         const x = [1, 2, 3].map((seed) => fight(G, careerOf(G, 0), [r.id], { every, seed }));
         check(`${r.name}・${name}：3 回とも勝つが無傷ではない（${x.map((y) => y.time.toFixed(0)).join('・')} 秒・残り ${x.map((y) => Math.round((y.b.me.spirit / y.b.me.max) * 100)).join('・')}%）・passing→ready→go→foeout→win の順`, x.every((y) => y.win && !y.bad && y.b.phase === 'end' && y.time > 20 && y.time < 150 && y.order === 'passing,ready,go,foeout,win') && x.some((y) => y.b.me.spirit < y.b.me.max * 0.95), x.map((y) => [y.win, y.time, y.order]));
       }
@@ -194,6 +198,62 @@ export const tests = [
       check(`始まりは相手が ${Math.min(...gap).toFixed(0)}〜${Math.max(...gap).toFixed(0)}m 前（抜く場面が必ずある）`, gap.length === all.length && gap.every((g) => g > 14 && g < 34), gap);
       check(`${all.length} 戦：${JSON.stringify(v)}（抜き返し 40% 以上・惜敗 25% 以上・苦しい勝ち 30% 以上・まんなかの時間 40〜130 秒・勝ちも負けもある）`, v.抜き返し >= 40 && v.惜敗 >= 25 && v.苦勝 >= 30 && md >= 40 && md <= 130 && win.length >= 4 && lose.length >= 4, all.map((x) => [x.id, x.win, x.b.swaps, Math.round(x.time)].join()));
       const says = all.map((x) => x.ev.filter((e) => e.type === 'say')); check(`せりふ：全部で ${says.flat().length} 回。どの勝負でも、同じ人の同じせりふは 1 回だけ・その人の「抜かれた」か「半分」`, says.flat().length >= all.length && says.every((l, i) => { const k = l.map((e) => e.foe + e.text); return new Set(k).size === k.length && l.every((e) => { const q = G.rivalOf(i >= 0 && all[i].b.foes[e.foe].rival.id).line; return e.text === q.passed || e.text === q.half; }); }), says.flat());
+    },
+  },
+  {
+    id: 'NB11', tier: 'smoke', title: '環状バトル：東京の相手の一覧が正しい（10 組 12 人・見せた通り名・大阪と名前も癖も重ならない・言葉の長さ）',
+    async run({ check, root }) {
+      const G = await load(root), TM = G.teamsOf('tokyo'), R = TM.flat(), all = G.RIVALS, uniq = (f) => new Set(all.map(f)).size === all.length, osakaQ = new Set(G.teamsOf('osaka').flat().map((r) => r.quirk));
+      check(`東京 ${TM.length} 組 ${R.length} 人（2 人組 ${TM.filter((t) => t[1]).length}）・大阪と合わせて全員に city・id と名前と読みの重なり無し`, TM.length === 10 && R.length === 12 && TM.filter((t) => t[1]).length === 2 && all.length === 26 && all.every((r) => ['osaka', 'tokyo'].includes(r.city)) && uniq((r) => r.id) && uniq((r) => r.name) && uniq((r) => r.yomi));
+      const need = ['霞が関の黒い稟議書', '千鳥ヶ淵の白い吐息', '汐留の蒼き断罪者', '江戸橋の亡国騎士', '芝公園の紅蓮少女']; check('ユーザーに見せた通り名がいる・主の名に「都心環状の主」', need.every((n) => R.some((r) => r.name === n)) && R.find((r) => r.boss)?.name.includes('都心環状の主'));
+      check('cityOf / teamsOf：無い id は大阪・書かなければ大阪', G.cityOf('maten') === 'tokyo' && G.cityOf('nushi') === 'osaka' && G.cityOf('zzz') === 'osaka' && G.teamsOf().every((t) => t[0].city === 'osaka'));
+      const bad = R.filter((r) => !(G.CARS.some((c) => c.id === r.car) && G.COLORS[r.color] && r.spirit >= 80 && r.spirit <= 200 && Number.isInteger(r.prize) && G.PARTS.every((p) => Number.isInteger(r.tune[p.id]) && r.tune[p.id] >= 0 && r.tune[p.id] <= p.max) && ['straight', 'corner', 'nerve'].every((k) => Math.abs(r.traits[k]) <= 1) && ['meet', 'win', 'lose', 'passed', 'half'].every((k) => r.line[k] && r.line[k].length <= (/passed|half/.test(k) ? 22 : 40)) && r.hint.length <= 50 && r.bio.endsWith(r.hint) && r.bio.length <= 110 && r.area));
+      check('車・色・気力・賞金・チューン・せりふ・ヒントが全員正しい', !bad.length, bad.map((r) => r.id)); const qs = R.map((r) => r.quirk); check(`癖は全員ちがう（${new Set(qs).size} 種）・大阪に無い癖だけ`, new Set(qs).size === R.length && qs.every((q) => !osakaQ.has(q)), qs);
+      const top = R.filter((r) => r.rank === 5); check('段 5 は 1 人。どの段も 2 組以上・段が上がるほど速い・段ごとのいちばん高い賞金は大阪より多い', top.length === 1 && [1, 2, 3, 4].every((k) => TM.filter((t) => t[0].rank === k).length >= 2) && [2, 3, 4, 5].every((k) => Math.min(...R.filter((r) => r.rank === k).map((r) => r.pace)) > Math.max(...R.filter((r) => r.rank === k - 1).map((r) => r.pace))) && [1, 2, 3, 4, 5].every((k) => { const s = (c) => Math.max(...G.teamsOf(c).filter((t) => t[0].rank === k).map((t) => t.reduce((a, r) => a + r.prize, 0))); return s('tokyo') > s('osaka'); }));
+      check('合流の場所はコースの中', G.MERGES.every((s) => s > 0 && s < G.TK.length));
+    },
+  },
+  {
+    id: 'NB12', tier: 'smoke', title: '環状バトル：段は大阪と東京で別々に進む・お金と車は共通・v106 の保存を読んで何も失わない・大阪の主を倒すと東京が本気になる',
+    async run({ check, root }) {
+      const sort = (v) => (v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => k + ':' + sort(v[k])).join()}}` : JSON.stringify(v));
+      const G = await load(root), c = G.newCareer(), w = (...ids) => G.settle(c, { win: true, rivals: ids, lead: 50, time: 60 });
+      check('はじめから東京の段 1 が開いている・10 行', G.nextRivals(c, 'tokyo').length === 10 && G.nextRivals(c, 'tokyo').filter((x) => !x.locked).every((x) => x.rival.rank === 1) && G.nextRivals(c).length === 12);
+      const a = [w('ringi'), w('toiki')]; check('東京の段 1 を 2 組倒すと、東京の段 2 だけが開く（大阪は開かない）', !a[0].unlocked.length && a[1].unlocked.join() === 'shihatsu,zangyo,teiji' && G.rankOpen(c, 2, 'tokyo') && !G.rankOpen(c, 2) && !G.rankOpen(c, 2, 'osaka'), a[1].unlocked);
+      const m = c.money; w('takoyaki'); const o = w('shoga'); check('大阪も自分の段で開く・お金は共通', o.unlocked.every((id) => G.cityOf(id) === 'osaka') && o.unlocked.length === 4 && c.money > m, o.unlocked);
+      for (const t of ['tokyo']) { w('shihatsu'); w('zangyo', 'teiji'); w('danzai'); w('boukoku'); w('yasou'); const l = w('gessyoku', 'nissyoku'); check('東京の段 5 まで順に開く', l.unlocked.join() === 'maten' && G.rankOpen(c, 5, t), l.unlocked); }
+      // v106 の保存：city の無い頃の形。東京の分が無いだけ
+      const old = { v: 1, money: 3456000, car: 'ls', owned: { tg: { color: 2, tune: { engine: 5, turbo: 4, tire: 3, brake: 2, weight: 1, aero: 0, gear: 5 } }, ls: { color: 1, tune: { engine: 1, turbo: 0, tire: 0, brake: 0, weight: 0, aero: 0, gear: 0 } } }, beaten: { takoyaki: 3, shoga: 1, shuden: 1, aoki: 2, akaki: 2 }, best: { takoyaki: 55.12, aoki: 88.4 }, lost: { neon: 3 }, stats: { win: 9, lose: 4, dist: 123456 } };
+      const n = G.loadCareer(JSON.stringify(old)); check('v106 の保存がそのまま戻り、段 3 が開いたまま', sort(n) === sort(old) && G.rankOpen(n, 3) && !G.rankOpen(n, 2, 'tokyo'), n);
+      const back = G.loadCareer(JSON.stringify(c)); check('新しい保存も、書いて読んで同じ', sort(back) === sort(c)); check('保存の形は v106 と同じ項目だけ（前の版の画面が読んでも落ちない）', Object.keys(back).join() === Object.keys(old).join() && back.v === 1, Object.keys(back));
+      const soft = G.battleCars(n, ['ringi', 'takoyaki']), n2 = G.loadCareer({ ...old, beaten: { ...old.beaten, nushi: 1 } }), hard = G.battleCars(n2, ['ringi', 'takoyaki']); check('大阪の主を倒すと、東京の相手だけ本気（車も育つ）', !soft[1].hard && hard[1].hard && !hard[2].hard && hard[1].spec.power > soft[1].spec.power && hard[2].spec.power === soft[2].spec.power && G.nextRivals(n2, 'tokyo').every((x) => x.hard) && G.nextRivals(n2).every((x) => !x.hard) && G.rivalOf('ringi').tune.engine === 0);
+    },
+  },
+  {
+    id: 'NB13', tier: 'full', title: '環状バトル：東京（2 車線・13.8km）で、無改造でも段 1 に勝てる・五分の相手とは抜き返しのある接戦・本気の相手にも育てた車で手ごたえがある',
+    async run({ check, root }) {
+      const G = tokyoOf(await load(root)), n = (k) => { const c = careerOf(G, Math.floor(k / 7)); G.PARTS.slice(0, k % 7).forEach((p) => c.owned[c.car].tune[p.id]++); return c; };
+      for (const r of G.teamsOf('tokyo').filter((t) => t[0].rank === 1).flat()) { const x = [[12, 1], [30, 1], [30, 2]].map(([every, seed]) => fight(G, careerOf(G, 0), [r.id], { every, seed })); check(`${r.name}：無改造で 3 回とも勝つ（${x.map((y) => y.time.toFixed(0)).join('・')} 秒）`, x.every((y) => y.win && !y.bad && y.time > 20 && y.time < 150 && y.order === 'passing,ready,go,foeout,win'), x.map((y) => [y.win, y.order])); }
+      const all = []; for (const [ids, k] of LEVEL_T) for (const [every, seed] of [[12, 1], [30, 1], [12, 2], [30, 2]]) all.push({ id: ids[0], ...fight(G, n(k), ids, { every, seed }) });
+      const pc = (a, f) => Math.round((a.filter(f).length / Math.max(1, a.length)) * 100), lose = all.filter((x) => !x.win), win = all.filter((x) => x.win), left = (x) => x.b.foes.reduce((s, f) => s + f.spirit, 0) / x.b.foes.reduce((s, f) => s + f.max, 0), md = all.map((x) => x.time).sort((a, b) => a - b)[all.length >> 1];
+      const v = { 勝ち: win.length, 負け: lose.length, 抜き返し: pc(all, (x) => x.b.swaps >= 2), 惜敗: pc(lose, (x) => left(x) <= 0.35), 苦勝: pc(win, (x) => x.b.me.spirit <= x.b.me.max * 0.7), 秒: Math.round(md) };
+      check(`${all.length} 戦：${JSON.stringify(v)}（抜き返し 40% 以上・惜敗 25% 以上・苦しい勝ち 30% 以上・まんなか 40〜150 秒・勝ちも負けもある）`, v.抜き返し >= 40 && v.惜敗 >= 25 && v.苦勝 >= 30 && md >= 40 && md <= 150 && win.length >= 4 && lose.length >= 4 && all.every((x) => !x.bad), all.map((x) => [x.id, x.win, x.b.swaps, Math.round(x.time)].join()));
+      const lap = (lv, city) => { const c = careerOf(G, lv); if (city) c.beaten.nushi = 1; return [1, 2].map((seed) => fight(G, c, ['danzai'], { seed })); }, s = lap(5), h = lap(5, 1), t = (a) => a.reduce((q, y) => q + y.b.me.spirit, 0) / a.length;
+      check(`最大まで育てた車で段 3：ふつうは残り ${t(s).toFixed(0)}、本気だと ${t(h).toFixed(0)}（本気のほうが手ごわい）`, s.every((y) => y.win) && t(h) < t(s) - 5);
+      const zero = [1, 2].map((seed) => fight(G, careerOf(G, 0), ['maten'], { seed })); check('無改造では、東京の主に勝てない', zero.every((y) => !y.win));
+    },
+  },
+  {
+    id: 'NB14', tier: 'full', title: '環状バトル：東京のせまい道で、何もしない・止まる・壁に刺さる・後ろ向き・トンネルの中で始める、でも壊れない・ふさがれ続けない',
+    async run({ check, root }) {
+      const G = tokyoOf(await load(root)), T = G.T, ids = ['zangyo', 'teiji'], ok = (x) => !x.bad && x.race.sims.every((s) => Math.abs(s.state.trackPos.lateral) < s.state.trackPos.barR);
+      const drv = (t, inp) => { let p; return (i, race) => (i < t * 120 ? (p ||= pilot(G, race, 12))(i) : inp); };
+      const go = (o) => { const { race, b } = mk(G, careerOf(G, o.lv ?? 1), o.ids || ids, o.seed || 3, o.startS), d = drv(o.t ?? 999, o.inp || N0); let bad = 0, out = -99, side = -99, far = 0; const seen = []; for (let i = 0; i < (o.sec || 150) * 120 && b.phase !== 'end'; i++) { race.step(DT, d(i, race)); b.step(DT, { passing: o.pass !== false && b.canPass >= 0 && i % 60 < 5 }); if (seen.at(-1) !== b.phase) { seen.push(b.phase); if (b.phase === 'battle') side = Math.max(...race.sims.map((s) => Math.abs(s.state.trackPos.lateral) + s.c.width / 2 - s.state.trackPos.width / 2)); } if (b.phase === 'cruise') far = Math.max(far, ...b.foes.map((f) => Math.abs(f.gap))); for (const s of race.sims) { const p = s.state.trackPos; out = Math.max(out, Math.abs(p.lateral) - p.barR); if (!finite(s.state)) bad++; } if (b.me.spirit < 0 || !Number.isFinite(b.lead)) bad++; } return { b, bad, out, side, far, seen: seen.join('→') }; };
+      const idle = go({ t: 0, pass: false, sec: 90 }), park = go({ t: 25, inp: { ...N0, brake: 0.6 }, pass: false, sec: 90 }); check(`何もしない・追い越して止まる：流しのまま・相手は ${Math.max(idle.far, park.far).toFixed(0)}m より遠くへ行かない`, [idle, park].every((x) => !x.bad && x.out < 0 && x.seen === 'cruise' && x.far < 620 && x.b.me.spirit === x.b.me.max), [idle.seen, park.seen, idle.far, park.far]);
+      for (const [name, inp] of [['止まる', N0], ['壁に刺さり続ける', { ...N0, steer: 1, throttle: 1 }], ['後ろ向きに走る', { ...N0, brake: 1 }]]) { const x = go({ t: 14, inp }); check(`勝負中に${name}：${x.b.time.toFixed(0)} 秒で負けて終わる・道の外へ出ない`, !x.bad && x.out < 0 && x.seen === 'cruise→ready→battle→lose→end', [x.seen, x.out]); }
+      const tun = []; for (let i = 0; i < T.n; i += 60) if (T.inTunnel(i)) tun.push(i * T.ds); const st = [tun[2], tun[tun.length >> 1], tun.at(-3), 1400, 11200].map((startS) => go({ startS, sec: 200 }));
+      check(`トンネルの中とカーブの手前で始めても、道からはみ出さずに並び（車の端は道の端から ${(-Math.max(...st.map((x) => x.side))).toFixed(1)}m 内側）、最後まで進む`, tun.length > 10 && st.every((x) => !x.bad && x.out < 0 && x.side < 0.3 && x.seen.endsWith('end')), st.map((x) => [x.seen, x.side.toFixed(1)]));
+      const block = [1, 2, 3].map((seed) => go({ ids: ['boukoku'], lv: 4, seed, sec: 200 })); check(`道をゆずらない亡国騎士も、速い車なら抜ける（${block.map((x) => x.b.time.toFixed(0)).join('・')} 秒で勝ち）`, block.every((x) => x.b.winner === 'me' && x.b.time < 130), block.map((x) => x.seen));
     },
   },
 ];

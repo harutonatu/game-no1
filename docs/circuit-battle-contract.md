@@ -105,3 +105,13 @@ events: canpass{foe} passing{foe} ready go{} drain{who} foeout{foe} win lose hit
 - `createCity(W, D)`：D＝コースのデータ＋`PLACES`・`GROUND`・`style:'osaka'|'tokyo'`。`sections` などの無いコース（大阪）は今までと同じ絵になる。
 - 相手：`RIVALS` の各人に `city:'osaka'|'tokyo'`。`cityOf(id)`・`TEAMS_OF(city)`。段は `career.rank`（大阪）と `career.rankT`（東京）相当。保存の古い形（v106）を読めて、何も失わない。
 - main への `battleStart` には `course`＝相手の `city` を入れる。
+
+### 7.3 東京の走り屋（作ってから決めたこと。上と違うときはこちらが正）
+- 10 組 12 人（段 1 から 3・2・2・2・1 組）。大阪は笑いのある大阪弁、東京は気取った標準語と、都会のせつなさ・仕事のつらさのおかしみ。「終電なき反逆者」は、大阪の「終電なき孤狼」とかぶるので「始発を待たぬ反逆者」にした。
+- `rivals.js`：`cityOf(id)`（無い id は大阪）・`teamsOf(city='osaka')`・`MERGES`（東京の合流の s m）。`RIVALS`・`TEAMS` は両方の都市。
+- `garage.js`：`rankOpen(career,rank,city='osaka')`・`nextRivals(career,city='osaka')`・`isHard(career,rival)`。段は保存せず、`career.beaten` から都市ごとに数える（`career.rankT` は作らない）。**保存の形は v106 と同じ**。ただし v106 の画面が新しい保存を読んで書き直すと、東京の相手を倒した記録は消える（知らない id を捨てるため。お金・車・大阪の記録は残る）。
+- `settle` の `unlocked` は、倒した相手の都市の段だけ開く。
+- **本気**：大阪の主（nushi）を倒した人には、東京の相手が速くなり、車も育つ（`BATTLE.hard`・`hardTune`）。`nextRivals` の `hard` が true。賞金は同じ。
+- 新しい癖 12 種：stamp 抜かれて 6 秒動けない・climb 上りで弱い・burn 気力が減ると弱い・exit カーブの出口で伸びる・overtime / clock 45 秒で強くなる / 弱くなる・tunnel トンネルで速い・flag 5 秒ふさいで 5 秒あける・echo 15m 以内で速い・merge 合流の手前で強い・proxy 相棒がいる間だけ強い・throne トンネルと合流で強い。
+- せまい道（幅 11m 未満）の勝負だけ：後ろに付かれた相手は片側へ寄って列をあける（flag は別）・仕掛けるときは詰めて抜きに来る・追いつ追われつはカーブの速さで効かせる（`cornerK`）・壁の減りは 0.65 倍（`hitNarrow`）。大阪の勝負は 1 ミリ秒も変わらない。
+- 五分の強さ（初めの車。テスト NB13 の `LEVEL_T`）：pace を変えたら合わせる。
