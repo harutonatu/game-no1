@@ -314,6 +314,7 @@ export function createBattleUI({ ui, root, cars = [], colors = [], rivals = [], 
   return {
     hud, get career() { return C; }, set career(c) { C = c; if (ui.screen === 'home' || X.views[ui.screen]) ui.rerender(); },
     settle(d) { return settleOnce(d).result; },
+    fresh() { done = null; },   // 新しい勝負の始まり（どこから始めても main が呼ぶ）。前の精算を忘れる
     finish(d = {}) { const r = settleOnce(d); done = null; hud.show(false); ui.show('battleResult', resData = r); return r.result; },
     dispose() { ui.extend(null); window.removeEventListener('circuit:passing-miss', onMiss); window.removeEventListener('storage', onStore); window.removeEventListener('pageshow', onShow); document.removeEventListener('visibilitychange', onShow); F.remove(); B.remove(); P.remove(); Q.remove(); N.remove(); css.remove(); },
   };

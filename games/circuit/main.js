@@ -102,7 +102,7 @@ async function start_(cfg){if(G.building)return;G.building=true;endBattle();G.cf
   cars.push({...d,isPlayer:isP,name:isP?'あなた':NAMES[(k+seed)%NAMES.length],color,assist:isP?ui.assist():undefined});if(!isP)k++;ui.show('loading',{progress:.1+.6*(i+1)/total,text:'車をならべています'});await frame();addCar({id:d.id,color,number:num,lod:isP?'player':'auto'});}
  const gk='ghost.'+(T.id==='aomisaki'?'':T.id+'.')+me.id+'.'+(envNow.wet?'wet':'dry'),gh=cfg.mode==='time'?goodGhost(store.get(gk)):null;G.gk=gk;G.ghostBest=gh?.lapTime>0?gh.lapTime:Infinity;
  beginRace({cars,mode:fight?'free':cfg.mode,laps:cfg.mode==='race'?cfg.laps:0,difficulty:fight?2:cfg.difficulty,ghost:gh,seed});
- if(fight){G.B=createBattle({track:T,race,rivals:cfg.rivals,seed});race.sims.forEach((m,i)=>snap(m.state,prev[i]));}
+ if(fight){bui.fresh();G.B=createBattle({track:T,race,rivals:cfg.rivals,seed});race.sims.forEach((m,i)=>snap(m.state,prev[i]));}
  if(cfg.mode==='time'){ghostModel=makeGhost(me.id,cfg.color);ghostModel.group.visible=false;}
  audio.setEngine(cars.find(c=>c.isPlayer).spec,me.id);audio.setOthers(cars.filter(c=>!c.isPlayer).map(c=>c.spec));
  ui.show('loading',{progress:.8,text:'光をととのえています'});await frame();G.kind='race';G.paused=false;G.top=0;rec=newRec(cars.length);world.setLights(cfg.mode==='race'?0:-1);
@@ -194,7 +194,7 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
   // 押した瞬間の合図は、物理が 1 歩進むまでためる（120Hz を超える画面で落とさない）
   const K=G.tap||(G.tap={});for(const k of['passing','shiftUp','shiftDown'])K[k]=!G.paused&&G.kind==='race'&&(K[k]||!!inp[k]);
   if(!G.paused){acc+=Math.min(dt,.066);const auto=G.kind==='demo';let pi=auto?null:{...inp,...K};if(acc>=1/120)G.tap=null;let hit=0;
-   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){const can=G.B.canPass>=0;G.passT=can?(G.passT||0)+1/120:0;G.B.step(1/120,{passing:!!pi?.passing||can&&!!ui.settings.passAuto&&G.passT>1});for(const e of G.B.events){bui.hud.event(e,G.B);if(e.type==='win'||e.type==='lose')bui.settle(outcome());}}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
+   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){const can=G.B.canPass>=0;G.passT=can?(G.passT||0)+1/120:0;G.B.step(1/120,{passing:!!pi?.passing||can&&!!ui.settings.passAuto&&G.passT>1});for(const e of G.B.events){bui.hud.event(e,G.B);if(e.type==='win'||e.type==='lose')bui.settle({...outcome(),win:e.type==='win'});}}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
    if(G.B?.phase==='end'&&!G.done)battleOver();
    if(!auto){if(hit>.04){rig.kick(hit);input.rumble(Math.min(1,hit*1.5),hit,160);}else if(p.sim.state.shake>.25&&fr%6===0)input.rumble(.05,.25*p.sim.state.shake,90);G.top=Math.max(G.top||0,p.sim.state.speed);
     if(inp.pause)pause();if(inp.reset)race.resetPlayer(),rig.snap(),post.cut();if(inp.camera&&!G.done){const l=['chase','far','hood','cockpit','bumper'],i=l.indexOf(ui.settings.camera);ui.set('camera',l[(i+1)%l.length]);rig.snap();post.cut();}
