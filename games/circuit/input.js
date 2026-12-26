@@ -59,6 +59,9 @@ const I = {
   reset: '<svg viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2.2-5.1M5 4v4.4h4.4"/></svg>',
 };
 
+// 左右ボタン・キーのハンドル（v は m/s）：top＝切れる上限、up＝切る速さ、dn＝戻す速さ（1 秒あたり）。速いほどゆっくり切る
+export const steerRates = (v) => ({ top: 1 - .34 * clamp((v - 12) / 58, 0, 1), up: 2.6 + 6 / (1 + v * v / 900), dn: 6 + 3 / (1 + v / 25) });
+
 export function createInput({ el, getSettings } = {}) {
   el = el || document.body;
   const S = () => (getSettings && getSettings()) || {};
@@ -164,9 +167,7 @@ export function createInput({ el, getSettings } = {}) {
     const a = active(); let t = (down('right') ? 1 : 0) - (down('left') ? 1 : 0);
     if (p) t = clamp(t + (p.buttons[15]?.pressed ? 1 : 0) - (p.buttons[14]?.pressed ? 1 : 0), -1, 1);
     if (visible) t = clamp(t + (a.R ? 1 : 0) - (a.L ? 1 : 0), -1, 1);
-    const top = 1 - .38 * clamp((v - 12) / 58, 0, 1);                     // 速いほど切れ角の上限を少しおさえる
-    const inR = sens * (1.2 + 4.3 / (1 + v * v / 520)), back = 4.2 + 3 / (1 + v / 25);  // 切るのは高速ほどゆっくり、戻すのは速い
-    sm.steer = toward(sm.steer, t * top, inR, back, dt); let steer = sm.steer;
+    const w = steerRates(v); sm.steer = toward(sm.steer, t * w.top, sens * w.up, w.dn, dt); let steer = sm.steer;
     if (visible && a.W) { const x = clamp((a.W.x - a.W.x0) / dragR(), -1, 1); steer = Math.sign(x) * Math.pow(Math.abs(x), 1.35) * (1 - .3 * clamp((v - 12) / 58, 0, 1)); sm.steer = steer; }
     if (Math.abs(pSteer) > Math.abs(steer)) steer = pSteer;
     const autoAcc = visible && s.touchAccel === 'auto', kb = down('down') || (visible && a.B), ka = down('up') || (visible && a.A) || (autoAcc && !kb && !a.H);

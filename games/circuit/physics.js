@@ -101,7 +101,7 @@ export class CarSim{
   // ---- ペダルと舵のなめらかさ（キー 0/1 でも急にならない。パッドの細かい動きには遅れない）
   this.thr+=clamp(inT-this.thr,-dt*14,dt*(A.tcs?6.5:9));this.brk+=clamp(inB-this.brk,-dt*14,dt*(A.abs?8:10));this.hb+=clamp(inH-this.hb,-dt*12,dt*14);
   S.throttle=this.thr;S.brake=this.brk;S.handbrake=this.hb;
-  {const back=inS*this.stIn<0||Math.abs(inS)<Math.abs(this.stIn),hi=clamp((sp-15)/55,0,1);const rate=back?lerp(9,7,hi):lerp(6.2,3.6,hi);
+  {const back=inS*this.stIn<0||Math.abs(inS)<Math.abs(this.stIn),hi=clamp((sp-15)/55,0,1);const rate=back?lerp(12,10,hi):lerp(10,7,hi);
    this.stIn+=clamp(inS-this.stIn,-rate*dt,rate*dt);}
   // 横に流れているときの前輪の向き（ここへ舵を寄せるとカウンターになる）
   const vrF=vr+c.a*rr,dirF=sp>2?Math.atan2(vrF,Math.max(Math.abs(vf),1.5)):0,help=onoff(A.steerHelp);

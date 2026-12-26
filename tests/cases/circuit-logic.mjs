@@ -75,4 +75,29 @@ export const tests = [
       check(`1 周 ${g?.lapTime?.toFixed(2)} 秒の記録が JSON にしても使え、半分の時間の場所が有限の数`, ev.length > 0 && !!g && g.lapTime > 90 && Number.isFinite(p.x) && Number.isFinite(p.z), { ev: ev.length, p });
     },
   },
+  {
+    id: 'NL6', tier: 'full', title: 'サーキット：左右ボタンだけ・アクセル踏みっぱなしの運転（ブレーキ補助あり）で、壁に当たり続けず、勝手なブレーキが多すぎない（ユーザー「ハンドルを切るとスピードがガックリ下がる」2026-12-26）・切るとすぐ曲がり始める', timeout: 120000,
+    async run({ check, root }) {
+      const G = await load(root), T = G.track, at = (f) => import(pathToFileURL(path.join(root, 'games/circuit', f)).href);
+      const { racePath } = await at('ai.js'), { steerRates } = await at('input.js'), line = racePath(T).lat;
+      const toward = (v, t, up, dn) => { const m = (Math.abs(t) > Math.abs(v) && t * v >= 0 ? up : dn) / 120, d = t - v; return Math.abs(d) <= m ? t : v + Math.sign(d) * m; };
+      // every：何コマごとにボタンを選び直すか（12＝0.1 秒、30＝0.25 秒＝反応の遅い人）
+      const go = (car, every, wet) => {
+        const r = mk(G, { car, mode: 'time', laps: 0, wet }), S = r.sims[0].state, q = {}; Object.assign(r.sims[0].assist, { abs: 1, tcs: 1, stability: 1, steerHelp: 1, autoGear: true, brakeHelp: 1 });
+        let st = 0, b = 0, hits = 0, last = -9, brk = 0, pv = 0, dec = 0, n = 0;
+        for (let i = 0; i < 200 * 120 && !r.player.lapTimes.length; i++) {
+          if (i % every === 0) { const s = S.s + 8 + S.speed * 0.45, k = Math.floor((((s % T.length) + T.length) % T.length) / T.ds) % T.n; T.at(s, line[k], q); let d = Math.atan2(q.x - S.x, q.z - S.z) - S.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); b = d > 0.035 ? -1 : d < -0.035 ? 1 : 0; }
+          const w = steerRates(S.speed); st = toward(st, b * w.top, w.up, w.dn); r.step(DT, { steer: st, throttle: 1, brake: 0, handbrake: 0 });
+          if (S.hit > 0.04) { if (i - last > 48) hits++; last = i; } else if (S.brake > 0.2 && i > 240) dec = Math.max(dec, (pv - S.speed) * 120 / 9.81);
+          if (i > 240) { n++; if (S.brake > 0.2) brk++; } pv = S.speed;
+        }
+        return { t: r.player.lapTimes[0], hits, brk: brk / n, dec };
+      };
+      for (let c = 0; c < 4; c++) for (const [every, wet, name, maxHits] of [[12, 0, '晴れ', 0], [30, 0, '反応の遅い人', 3], [12, 1, '雨', 1]]) {
+        const x = go(c, every, wet);
+        check(`${G.CARS[c].name}・${name}：1 周 ${x.t?.toFixed(1)} 秒・壁 ${x.hits} 回・勝手なブレーキ ${(x.brk * 100).toFixed(0)}%（15% 以下。直す前は 29〜42%）・急減速 ${x.dec.toFixed(2)}G`, x.t > 80 && x.hits <= maxHits && x.brk <= 0.15 && x.dec <= 1.05, x);
+      }
+      const w = steerRates(130 / 3.6); check(`130km/h でもボタンを押して 0.25 秒以内に切りきる（${(w.top / w.up).toFixed(2)} 秒。直す前は 0.34 秒）`, w.top / w.up <= 0.25, w);
+    },
+  },
 ];

@@ -152,7 +152,12 @@ export function createRace(o){
    else if(!P.finished){race.lapTime=mode==='race'&&started?race.time-race.goTime:0;}}
  };
  // ブレーキの手助け：曲がりに対して速すぎるときだけ、なめらかに減速を足す
+ const FIXED=1/120,HELP={look:.6,use:.92,lift:5,b0:2,b1:12,max:.8};   // 何秒先の速さを見るか・目安の割合・アクセルを戻しきる差・踏み始める差・踏みきるまでの幅（m/s）・いちばん強い踏み方
  const brakeHelp=(e,I,w)=>{const S=e.sim.state,m=race.profile(e),v=S.speed,h=clamp(+e.sim.assist.brakeHelp,0,1),i=S.trackPos.i;if(e._profWet!==w){e._profWet=w;e._prof=null;race.lineSpeed=race.profile(e);}
-  const vt=race.profile(e)[(i+Math.round((3+v*.22)/T.ds))%T.n]*.88;Object.assign(helpI,I);if(v>12&&v>vt){const k=clamp((v-vt)/4,0,1)*h;helpI.throttle=(+I.throttle||0)*(1-k);helpI.brake=Math.max(+I.brake||0,k*.95*Math.sqrt(Math.max(.1,1-Math.min(1,Math.abs(S.az)/1.3)**2*.8)));}return helpI;};
+  // 少し速いだけならアクセルをゆるめ、ずっと速いときだけ踏む。どちらも急に変えない（切ったとたんにガクンと落ちるのを防ぐ）
+  const P=race.profile(e),ov=v-P[(i+Math.round((3+v*HELP.look)/T.ds))%T.n]*HELP.use,on=v>12?1:0;
+  const lift=on*clamp(ov/HELP.lift,0,1)*h,brk=on*clamp((ov-HELP.b0)/HELP.b1,0,1)*HELP.max*h*Math.sqrt(Math.max(.1,1-Math.min(1,Math.abs(S.az)/1.3)**2*.8));
+  e._lift=(e._lift||0)+clamp(lift-(e._lift||0),-5*FIXED,4*FIXED);e._hb=(e._hb||0)+clamp(brk-(e._hb||0),-5*FIXED,2.6*FIXED);
+  Object.assign(helpI,I);helpI.throttle=(+I.throttle||0)*(1-e._lift);helpI.brake=Math.max(+I.brake||0,e._hb);return helpI;};
  rank();return race;
 }

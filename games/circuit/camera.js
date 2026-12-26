@@ -13,7 +13,7 @@ export function createCameraRig(camera,track){
    camera.position.copy(pos);v.set(s.x,s.y+.7,s.z);if(!has){look.copy(v);has=true;}look.lerp(v,k(14,dt));camera.up.set(0,1,0);camera.lookAt(look);const D=pos.distanceTo(v);camera.fov=THREE.MathUtils.clamp(2*Math.atan(5.2/D)*57.3*(portrait?1.6:1),9,62);camera.updateProjectionMatrix();return true;}
   if(mode==='orbit'){const a=o.angle??t*.15,r=(o.radius??6)*(portrait?1.5:1);camera.position.set(s.x+Math.sin(a)*r,s.y+(o.height??1.3),s.z+Math.cos(a)*r);camera.up.set(0,1,0);camera.lookAt(s.x,s.y+(o.lookY??.55),s.z);if(o.shift&&!portrait)camera.translateX(o.shift);camera.fov=o.fov??38;camera.updateProjectionMatrix();return;}
   if(mode==='chase'||mode==='far'){const dist=mode==='far'?7.6:5.7,h=mode==='far'?2.45:1.75;const want=s.yaw+d*.55+(o.back?Math.PI:0);
-   if(!has){yaw=want;lag=0;has=true;look.set(s.x,s.y,s.z);}let dy=want-yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));yaw=o.back?want:yaw+dy*k(7.5,dt);
+   if(!has){yaw=want;lag=0;has=true;look.set(s.x,s.y,s.z);}let dy=want-yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));yaw=o.back?want:yaw+dy*k(10,dt);
    lag+=(THREE.MathUtils.clamp(-s.az*.5||0,-.8,.8)-lag)*k(4,dt);const R=dist-lag*-.35+sp*.006;look.y+=(s.y-look.y)*k(16,dt);const grade=-Math.tan(s.pitch||0)*0+ (s.trackPos?.grade||0)*(Math.cos(s.yaw)*(s.trackPos?.tz||0)+Math.sin(s.yaw)*(s.trackPos?.tx||0));
    const X=s.x-Math.sin(yaw)*R,Z=s.z-Math.cos(yaw)*R;camera.position.set(X+nx,look.y+h-grade*R*.85+ny,Z);track.project(X,Z,s.trackPos?.i??-1,p);camera.position.y=Math.max(camera.position.y,p.y+.55);
    const lx=p.lateral,lim=lx<0?p.barL:p.barR;if(Math.abs(lx)>lim-.35){const c=Math.sign(lx)*(lim-.35)-lx;camera.position.x+=p.rx*c;camera.position.z+=p.rz*c;}
