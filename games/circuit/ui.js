@@ -44,7 +44,7 @@
 export const DEFAULTS = {
   quality: 'auto', motionBlur: true, line: 'corner',               // auto|low|mid|high|ultra ／ line: off|corner|full
   volMaster: .8, volEngine: .8, volMusic: .5, volSfx: .8,
-  abs: true, tcs: true, stability: .5, autoGear: true, steerHelp: .5, brakeHelp: true, // stability/steerHelp は 0 | .5 | 1
+  abs: true, tcs: true, stability: .5, autoGear: true, steerHelp: .5, brakeHelp: true, passAuto: false, // stability/steerHelp は 0 | .5 | 1 ／ passAuto=環状バトルで届いて 1 秒で自動で申し込む（main が読む）
   camera: 'chase', unit: 'kmh', vibration: true,                    // chase|far|hood|cockpit|bumper ／ kmh|mph
   touchSteer: 'buttons', touchAccel: 'manual', steerSens: 1,        // buttons|drag ／ manual|auto ／ .7|1|1.3
 };
@@ -151,6 +151,8 @@ const CSS = `
 @keyframes crmsg{0%{opacity:0;transform:scale(1.12)}8%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
 .cr .ww{display:none;align-items:center;gap:.7em;font-size:1.7em;font-weight:700;background:#ff4a36;color:#fff;padding:.35em 1.1em;text-shadow:none;animation:crbl .9s steps(1) infinite}.cr .ww.on{display:flex}@keyframes crbl{70%{opacity:.35}}.cr .ww svg{width:1.2em;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 .cr .toasts{position:absolute;left:50%;bottom:calc(var(--b) + 3em);transform:translateX(-50%);display:grid;justify-items:center;gap:.4em;z-index:40}.cr-touch .cr .toasts{bottom:auto;top:32%;width:max-content;max-width:86%}.cr .toasts div{background:rgba(var(--ink),.88);border-left:3px solid var(--lamp);padding:.55em 1.1em;font-size:.95em;animation:crin .2s;max-width:86vw}
+/* 知らせは 1 つだけ。メニューでは見出しのすぐ下、環状バトルでは中ほどの合図の場所（合図はそのあいだ隠す） */
+.cr.open>.toasts{bottom:auto;top:calc(var(--t) + 46px);width:max-content;max-width:86%}.cr .ctr>.toasts{position:static;transform:none;width:auto;max-width:min(100%,24em)}.cr .hud.bt .ctr>.toasts:not(:empty)~.bq{display:none}
 /* 指で走る大きい画面（タブレット） */
 .cr .hud.pad .gg{bottom:4px;right:auto;left:50%;transform:translateX(-50%)}.cr .hud.pad .lamps{right:auto;left:50%;transform:translateX(-50%)}.cr .hud.pad .map{bottom:auto;top:calc(var(--t) + 14.5em);left:auto;right:var(--r)}.cr .hud.pad .tm{top:calc(var(--t) + 3em)}
 /* スマホ */
@@ -196,7 +198,8 @@ const SET = [
     ['stability', '横すべり防止', lv3, '車の向きが乱れる前に、おさえます'],
     ['abs', 'ABS', onoff, '強くブレーキを踏んでもタイヤが止まりきらず、曲がれます'],
     ['tcs', '空転防止', onoff, '踏みすぎによるタイヤの空回りをおさえます（TCS）'],
-    ['line', '走る線の案内', [['off', 'なし'], ['corner', 'カーブだけ'], ['full', 'いつも']], '路面に、走る道すじと減速する場所を出します']]],
+    ['line', '走る線の案内', [['off', 'なし'], ['corner', 'カーブだけ'], ['full', 'いつも']], '路面に、走る道すじと減速する場所を出します'],
+    ['passAuto', 'パッシング自動', onoff, '環状バトルで相手に近づくと、1 秒で自動で勝負を申し込みます']]],
   ['表示', [
     ['quality', '画質', [['auto', '自動'], ['low', '低'], ['mid', '中'], ['high', '高'], ['ultra', '最高']], '自動は、端末に合わせてなめらかに動く所を選びます'],
     ['motionBlur', '速さのぶれ', onoff, '速いとき、まわりの景色が流れて見えます'],
@@ -216,7 +219,7 @@ const MODES = { race: ['レース', '相手と順位を争います。'], time: 
 // コース。outline は形だけの絵（地図のデータを読む前でも出せるように、osaka-data.js の道を 9m のずれまで間引いたもの）
 export const COURSES = {
   aomisaki: { name: '蒼岬サーキット', short: '蒼岬' },
-  osaka: { name: '大阪・環状線', short: '大阪', km: 10.32, note: '実際の地図から作った道',
+  osaka: { name: '大阪・環状線', short: '大阪', km: 10.32, note: '実際と同じ長さ。時速 60 km なら 1 周 約 10 分',
     outline: [491,-1250,500,-882,561,-713,573,-638,578,125,509,1257,414,1884,357,2137,320,2181,260,2192,-241,2126,-313,2086,-338,2032,-383,1791,-324,1341,-454,1101,-665,708,-682,645,-626,-45,-594,-772,-599,-1310,-637,-1840,-616,-2005,-620,-2155,-571,-2202,-430,-2221,-70,-2196,8,-2170,409,-1967,448,-1910,478,-1768] },
 };
 export const OSM = '<a class="osm" data-f href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
@@ -238,12 +241,14 @@ export function createUI({ root, cars = [], colors = [], track: T, onAction = ()
   const preview = () => act('preview', { car: choice.car, color: choice.color, carDef: carDef(), colorDef: colors[choice.color] });
   // 記録
   const courseId = () => T?.id || 'aomisaki', trim = (a) => { const n = {}; return a.filter((l) => (n[l.course] = (n[l.course] || 0) + 1) <= 30); };   // コースごとに 30 件。course の無い古い記録は蒼岬
-  const rec = (() => { const r = store.get('records') || {}, ok = (l) => l && typeof l.time === 'number' && l.time > 5 && l.time < 36000; const st = r.stats || {}; const n = (v) => (typeof v === 'number' && v >= 0 && isFinite(v) ? v : 0);
-    return { laps: trim((Array.isArray(r.laps) ? r.laps.filter(ok) : []).map((l) => ({ ...l, course: typeof l.course === 'string' && l.course ? l.course : 'aomisaki' })).sort((a, b) => a.time - b.time)), stats: { races: n(st.races), wins: n(st.wins), podiums: n(st.podiums), laps: n(st.laps), distance: n(st.distance) } }; })();
+  const readRec = () => { const r = store.get('records') || {}, ok = (l) => l && typeof l.time === 'number' && l.time > 5 && l.time < 36000; const st = r.stats || {}; const n = (v) => (typeof v === 'number' && v >= 0 && isFinite(v) ? v : 0);
+    return { laps: trim((Array.isArray(r.laps) ? r.laps.filter(ok) : []).map((l) => ({ ...l, course: typeof l.course === 'string' && l.course ? l.course : 'aomisaki' })).sort((a, b) => a.time - b.time)), stats: { races: n(st.races), wins: n(st.wins), podiums: n(st.podiums), laps: n(st.laps), distance: n(st.distance) } }; };
+  // ほかのタブで増えた記録を消さないよう、書く直前に読み直す（保存が使えない・無いときは手元の物のまま）
+  const rec = readRec(), syncRec = () => { const r = store.get('records'); if (r && typeof r === 'object' && Array.isArray(r.laps)) Object.assign(rec, readRec()); };
   const saveRec = () => store.set('records', { laps: rec.laps, stats: rec.stats });
   const records = { get laps() { return rec.laps; }, get stats() { return rec.stats; }, best: (car, course = courseId()) => rec.laps.find((l) => l.course === course && (!car || l.car === car)) || null,
-    addLap(l) { if (!(l && l.time > 5)) return { isBest: false, rank: 0 }; const course = l.course || courseId(), e = { course, time: l.time, car: l.car || choice.car, color: l.color ?? choice.color, timeOfDay: l.timeOfDay || choice.time, weather: l.weather || choice.weather, at: Date.now() }; const o = records.best('', course); rec.laps.push(e); rec.laps.sort((a, b) => a.time - b.time); const rank = rec.laps.filter((x) => x.course === course).indexOf(e) + 1; rec.laps = trim(rec.laps); rec.stats.laps++; saveRec(); return { isBest: !o || e.time < o.time, rank }; },
-    addRace(r) { rec.stats.races++; if (r && r.pos === 1) rec.stats.wins++; if (r && r.pos <= 3) rec.stats.podiums++; if (r && r.distance > 0) rec.stats.distance += r.distance; saveRec(); } };
+    addLap(l) { if (!(l && l.time > 5)) return { isBest: false, rank: 0 }; syncRec(); const course = l.course || courseId(), e = { course, time: l.time, car: l.car || choice.car, color: l.color ?? choice.color, timeOfDay: l.timeOfDay || choice.time, weather: l.weather || choice.weather, at: Date.now() }; const o = records.best('', course); rec.laps.push(e); rec.laps.sort((a, b) => a.time - b.time); const rank = rec.laps.filter((x) => x.course === course).indexOf(e) + 1; rec.laps = trim(rec.laps); rec.stats.laps++; saveRec(); return { isBest: !o || e.time < o.time, rank }; },
+    addRace(r) { syncRec(); rec.stats.races++; if (r && r.pos === 1) rec.stats.wins++; if (r && r.pos <= 3) rec.stats.podiums++; if (r && r.distance > 0) rec.stats.distance += r.distance; saveRec(); } };
 
   // ---- コースの絵 ----
   const geos = {}, mkGeo = (T) => { if (!T) return null; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < T.n; i++) { x0 = Math.min(x0, T.x[i]); x1 = Math.max(x1, T.x[i]); z0 = Math.min(z0, T.z[i]); z1 = Math.max(z1, T.z[i]); }
@@ -303,11 +308,11 @@ export function createUI({ root, cars = [], colors = [], track: T, onAction = ()
     if (!VIEW[name]) return; if (name === scr && (name === 'loading' || name === 'replay')) { Object.assign(data, d); patch(); return; }
     const a = document.activeElement; if (scr && SC.contains(a)) hist[scr] = qa('[data-f]').indexOf(a);
     if (name === 'settings') { setBack = d?.from ? { s: d.from, d: d.data } : scr && scr !== 'settings' ? { s: scr, d: data } : { s: 'home' }; }
-    if (name === 'records' && scr !== 'records') recC = choice.course; if (name === 'home' || name === 'title') goId = ''; scr = name; data = d || {}; armed = 0; SC.innerHTML = VIEW[name](data); setTimeout(more, 0); if (!SC.parentNode) el.appendChild(SC); el.classList.add('open'); prime = false; min(false); patch();
+    if (name !== scr) toasts.replaceChildren(); if (name === 'records' && scr !== 'records') recC = choice.course; if (name === 'home' || name === 'title') goId = ''; scr = name; data = d || {}; armed = 0; SC.innerHTML = VIEW[name](data); setTimeout(more, 0); if (!SC.parentNode) el.appendChild(SC); el.classList.add('open'); prime = false; min(false); patch();
     const f = qa('[data-f]'), h = hist[name]; const t = name === 'home' || name === 'settings' ? f[h] || q('.menu [data-f]') || f.find((x) => !x.matches('.bk')) : name === 'setup' || name === 'car' || name === 'pause' || name === 'title' ? q('[data-main]') || f[0] : q('[data-main]') || f[0]; focus(t);
     if (name === 'car') preview(); X.shown && X.shown(name); act('screen', { screen: name }); loopOn();
   }
-  function hide() { if (!scr) return; hist = { home: hist.home }; scr = null; if (SC.contains(document.activeElement)) document.activeElement.blur(); SC.innerHTML = ''; SC.remove(); el.classList.remove('open'); try { window.dispatchEvent(new Event('circuit:ui-hide')); } catch { /* */ } }
+  function hide() { if (!scr) return; toasts.replaceChildren(); hist = { home: hist.home }; scr = null; if (SC.contains(document.activeElement)) document.activeElement.blur(); SC.innerHTML = ''; SC.remove(); el.classList.remove('open'); try { window.dispatchEvent(new Event('circuit:ui-hide')); } catch { /* */ } }
   function focus(n) { if (!n) return; try { n.focus({ preventScroll: true }); } catch { n.focus(); } const p = n.closest('.pan,.tabs'); if (p) n.scrollIntoView({ block: 'nearest', inline: 'nearest' }); const h = q('.hint'); if (h && scr !== 'loading') h.textContent = n.dataset.hint || ''; }
   const cur = () => { const a = document.activeElement; return SC.contains(a) ? a.closest('[data-f]') : null; };
   function rerender() { const i = qa('[data-f]').indexOf(cur()), st = q('.pan')?.scrollTop || 0; SC.innerHTML = VIEW[scr](data); SC.firstElementChild.style.animation = 'none'; const p = q('.pan'); if (p) p.scrollTop = st; more(); patch(); focus(qa('[data-f]')[i]); }
@@ -321,7 +326,7 @@ export function createUI({ root, cars = [], colors = [], track: T, onAction = ()
   const env = () => act('env', { time: choice.time, weather: choice.weather, wet: choice.weather === 'wet' ? 1 : 0 });
   function run(a, node) {
     if (a === 'back') return back(); if (a === 'exit') { location.href = exitHref; return; }
-    if (a === 'quit' && scr === 'pause' || a === 'wipe') { if (armed !== a) { armed = a; node.textContent = a === 'wipe' ? 'もう一度押すと消えます' : 'もう一度押すと、やめます'; snd('uiNo'); return; } if (a === 'wipe') { rec.laps = rec.laps.filter((l) => l.course !== recC); saveRec(); snd('uiBack'); show('records'); return; } }
+    if (a === 'quit' && scr === 'pause' || a === 'wipe') { if (armed !== a) { armed = a; node.textContent = a === 'wipe' ? 'もう一度押すと消えます' : 'もう一度押すと、やめます'; snd('uiNo'); return; } if (a === 'wipe') { syncRec(); rec.laps = rec.laps.filter((l) => l.course !== recC); saveRec(); snd('uiBack'); show('records'); return; } }
     if (X.run && X.run(a, node)) return;
     snd(a === 'start' ? 'uiStart' : a === 'quit' ? 'uiBack' : 'uiOk');
     if (a.startsWith('m:')) { choice.mode = a.slice(2); saveChoice(); show('car'); }
@@ -441,7 +446,7 @@ export function createUI({ root, cars = [], colors = [], track: T, onAction = ()
     show, hide, hud, settings, choice, records, set, get screen() { return scr; }, el,
     assist: () => ({ abs: settings.abs, tcs: settings.tcs, stability: settings.stability, autoGear: settings.autoGear, steerHelp: settings.steerHelp, brakeHelp: settings.brakeHelp, line: settings.line }),
     message(text, sub = '', kind = 'info', ms = 1800) { D.mb.textContent = text; D.ms.textContent = sub; D.ms.style.display = sub ? '' : 'none'; D.msg.className = 'msg ' + kind; D.msg.style.setProperty('--ms', ms + 'ms'); void D.msg.offsetWidth; D.msg.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => D.msg.classList.remove('on'), ms + 60); },
-    toast(text, ms = 2600) { const t = document.createElement('div'); t.textContent = text; toasts.appendChild(t); while (toasts.children.length > 3) toasts.firstChild.remove(); setTimeout(() => t.remove(), ms); },
+    toast(text, ms = 2600) { const to = bt && hudOn && !scr ? h('.ctr') : el; if (toasts.parentNode !== to) to.prepend(toasts); const t = document.createElement('div'); t.textContent = text; toasts.replaceChildren(t); setTimeout(() => t.remove(), ms); },
     dispose() { scr = null; cancelAnimationFrame(raf); mo.disconnect(); ro && ro.disconnect(); window.removeEventListener('resize', rs); window.removeEventListener('resize', more); window.removeEventListener('keydown', onKey, true); window.removeEventListener('gamepadconnected', gpOn); window.removeEventListener('gamepaddisconnected', gpOff); document.removeEventListener('gesturestart', noZoom); el.remove(); css.remove(); },
   };
   return ui;

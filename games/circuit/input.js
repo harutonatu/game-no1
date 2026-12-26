@@ -13,6 +13,7 @@
 // input.rumble(strong 0..1, weak 0..1, ms)   パッドの振動（Android は本体の振動）。設定 vibration=false なら何もしない
 // input.setTouchVisible(b)  指のボタンを出す/消す。html に class "cr-touch" が付き、HUD の並びも指用になる
 // input.setPassingVisible(b, hot?)  環状バトルの［パッシング］を出す/消す（はじめは消えている。キー・パッドもこのあいだだけ効く）。hot=true で光って「いま届く」を知らせる。毎フレーム呼んでよい
+//                       hot でないとき（まだ届かない）は薄く見せ、押すと window に 'circuit:passing-miss' を出す（ui-battle.js が受けて「まだ遠い」を出す。poll の passing は今までどおり true）
 // input.touchCapable    指で遊ぶ端末らしいとき true（main は setTouchVisible(input.touchCapable && レース中) でよい）
 // input.flush()         たまった「押した瞬間」を捨て、押しっぱなしを離す（ui の画面が閉じたときは自動で呼ばれる）
 // input.dispose()
@@ -45,7 +46,7 @@ const CSS = `
 .crt .D,.crt .U{display:none;bottom:calc(var(--sb) + 14px + var(--k)*1.22 + var(--g));width:max(48px,calc(var(--k)*.72));height:48px;border-radius:12px}
 .crt.man .D,.crt.man .U{display:grid}.crt .D{left:calc(var(--sl) + 12px)}.crt .U{left:calc(var(--sl) + 12px + max(48px,var(--k)*.72) + var(--g))}
 /* パッシング（環状バトルだけ）。ほかのボタンと 24px あける */
-.crt .F{display:none;right:calc(var(--sr) + 12px + max(60px,var(--k)*.72) + 24px);bottom:calc(var(--sb) + 14px + var(--k)*1.42 + 24px);width:92px;height:56px;border-radius:12px;align-content:center;gap:1px}.crt.fight .F{display:grid}.crt .F svg{width:24px}.crt .F i{font-size:12px;letter-spacing:0}
+.crt .F{display:none;right:calc(var(--sr) + 12px + max(60px,var(--k)*.72) + 24px);bottom:calc(var(--sb) + 14px + var(--k)*1.42 + 24px);width:92px;height:56px;border-radius:12px;align-content:center;gap:1px}.crt.fight .F{display:grid}.crt .F:not(.hot){opacity:.62;border-style:dashed}.crt .F svg{width:24px}.crt .F i{font-size:12px;letter-spacing:0}
 .crt .F.hot:not(.d){background:rgba(247,225,75,.92);border-color:#fff;color:#0b1118;animation:crtf .7s ease-in-out infinite alternate}@keyframes crtf{to{box-shadow:0 0 0 5px rgba(247,225,75,.35),0 0 22px rgba(247,225,75,.7)}}
 @media (prefers-reduced-motion:reduce){.crt .F.hot:not(.d){animation:none;box-shadow:0 0 0 4px rgba(247,225,75,.45)}}
 .crt .P,.crt .C,.crt .X{top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px}.crt .P svg,.crt .C svg,.crt .X svg{width:20px}
@@ -181,7 +182,7 @@ export function createInput({ el, getSettings } = {}) {
     const autoAcc = visible && s.touchAccel === 'auto', kb = down('down') || (visible && a.B), ka = down('up') || (visible && a.A) || (autoAcc && !kb && !a.H);
     sm.thr = toward(sm.thr, ka ? 1 : 0, 5.5, 9, dt); sm.brk = toward(sm.brk, kb ? 1 : 0, 4.6, 10, dt); sm.hand = toward(sm.hand, down('hand') || (visible && a.H) ? 1 : 0, 12, 14, dt);
     out.steer = steer; out.throttle = Math.max(sm.thr, pThr); out.brake = Math.max(sm.brk, pBrk); out.handbrake = Math.max(sm.hand, pHand);
-    out.shiftUp = !!e.shiftUp; out.shiftDown = !!e.shiftDown; out.camera = !!e.camera; out.pause = !!e.pause; out.reset = !!e.reset; out.passing = fight && !!e.passing; out.lookBack = look || down('look'); out.any = any; any = false; out.device = api.device;
+    out.shiftUp = !!e.shiftUp; out.shiftDown = !!e.shiftDown; out.camera = !!e.camera; out.pause = !!e.pause; out.reset = !!e.reset; out.passing = fight && !!e.passing; if (out.passing && !E.F._hot) window.dispatchEvent(new Event('circuit:passing-miss')); out.lookBack = look || down('look'); out.any = any; any = false; out.device = api.device;
     return out;
   };
   let lastR = 0;
