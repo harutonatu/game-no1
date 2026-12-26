@@ -149,6 +149,10 @@ function onAction(type,d){switch(type){
 function pause(){if(G.wait>0){G.wait=0;G.paused=false;}if(G.kind!=='race'||G.paused||G.building||G.done||G.replay)return;G.paused=true;input.setTouchVisible(false);ui.hud.show(false);ui.show('pause',pauseData());}
 const pauseData=()=>{const p=race.player;return{mode:G.B?'battle':race.mode,pos:p.position,lap:p.lap,laps:race.laps};};
 let resData=null;
+// 気力の表示と、相手の車の上の印（画面の場所 sx・sy。後ろや画面の外は null）
+const mv=new THREE.Vector3();
+function battleHud(st){const B=G.B;B.foes.forEach((f,i)=>{const s=rs[i+1];f.sx=f.sy=null;f.dist=Math.hypot(s.x-st.x,s.z-st.z);mv.set(s.x,s.y+1.75,s.z).project(camera);if(mv.z<1&&Math.abs(mv.x)<.97&&Math.abs(mv.y)<.95){f.sx=(mv.x+1)/2*innerWidth;f.sy=(1-mv.y)/2*innerHeight;}});
+ bui.hud.update({me:B.me,foes:B.foes,lead:B.lead,phase:B.phase,canPass:B.canPass,count:B.count,x:st.x,z:st.z,device:input.device});input.setPassingVisible(B.phase==='cruise',B.canPass>=0);}
 // 勝負がついた：操作を止めて、車は後ろで流し続ける。賞金の計算と結果の画面は bui.finish
 function battleOver(){const B=G.B;G.done=9;ui.hud.show(false);bui.hud.show(false);input.setTouchVisible(false);input.setPassingVisible(false);race.autopilotPlayer(true);rig.snap();audio.music('result');bui.finish({win:B.winner==='me',rivals:G.cfg.rivals,lead:B.lead,time:B.time,dist:B.dist});}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();last=0;});
@@ -184,19 +188,19 @@ function advance(real){const dt=clamp(real,1/500,.1);if(G.kind===''||G.kind==='l
  else{tgt=pIdx();const p=race.player;
   if(G.wait>0){const a=Math.ceil(G.wait);if(G.wait===3)ui.message('3','','info',900);G.wait-=dt;const b=Math.ceil(G.wait);if(G.wait<=0){G.wait=0;G.paused=false;}else if(b!==a)ui.message(String(b),'','info',900);if(inp.pause)pause();}
   if(!G.paused){acc+=Math.min(dt,.066);const auto=G.kind==='demo';let pi=auto?null:inp;let hit=0;
-   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){G.B.step(1/120,{passing:!!pi?.passing});for(const e of G.B.events)bui.hud.event(e,G.B);}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
+   while(acc>=1/120){for(let i=0;i<prev.length;i++)snap(race.sims[i].state,prev[i]);race.step(1/120,pi||{steer:0,throttle:0,brake:0,handbrake:0});if(G.B){const can=G.B.canPass>=0;G.passT=can?(G.passT||0)+1/120:0;G.B.step(1/120,{passing:!!pi?.passing||can&&!!ui.settings.passAuto&&G.passT>1});for(const e of G.B.events)bui.hud.event(e,G.B);}acc-=1/120;hit=Math.max(hit,p.sim.state.hit||0);if(!auto){for(const e of race.events)handle(e);rec.t+=1/120;if(rec.t>=1/30-1e-6){rec.t=0;recPush();}if(pi&&(pi.shiftUp||pi.shiftDown||pi.passing))pi={...pi,shiftUp:false,shiftDown:false,passing:false};}}
    if(G.B?.phase==='end'&&!G.done)battleOver();
    if(!auto){if(hit>.04){rig.kick(hit);input.rumble(Math.min(1,hit*1.5),hit,160);}else if(p.sim.state.shake>.25&&fr%6===0)input.rumble(.05,.25*p.sim.state.shake,90);G.top=Math.max(G.top||0,p.sim.state.speed);
     if(inp.pause)pause();if(inp.reset)race.resetPlayer(),rig.snap(),post.cut();if(inp.camera&&!G.done){const l=['chase','far','hood','cockpit','bumper'],i=l.indexOf(ui.settings.camera);ui.set('camera',l[(i+1)%l.length]);rig.snap();post.cut();}
     if(G.done){const b=G.done;G.done+=dt;if(b<4.2&&G.done>=4.2){finish();result();}}}}
   const f=G.paused?1:acc*120;for(let i=0;i<rs.length;i++)interp(i,f);st=rs[tgt];
   if(G.kind==='demo'){mode='tv';}else{mode=G.done?'tv':ui.settings.camera;opt.back=inp.lookBack;if(race.phase==='grid'){mode='orbit';opt={angle:st.yaw+2.6-Math.min(1.5,race.time||0)*.35,radius:7.5,height:1.6,lookY:.7,fov:42};}}
-  if(G.kind==='race'){snd=st;oth=rs.filter((_,i)=>i!==tgt);if(!G.paused&&!G.done){updateHud(st,inp);const B=G.B;if(B){bui.hud.update({me:B.me,foes:B.foes,lead:B.lead,phase:B.phase,canPass:B.canPass,count:B.count,x:st.x,z:st.z,device:input.device});input.setPassingVisible(B.phase==='cruise',B.canPass>=0);}}}
+  if(G.kind==='race'){snd=st;oth=rs.filter((_,i)=>i!==tgt);if(!G.paused&&!G.done)updateHud(st,inp);}
   if(ghostModel){const g=race.refGhost,on=g&&race.lapTime>0&&!G.done&&!G.replay&&race.player.lap>0&&race.sampleGhost(g,race.lapTime,G.gs=G.gs||{});ghostModel.group.visible=!!on&&!on.done&&Math.hypot(on.x-st.x,on.z-st.z)>3;if(on)ghostModel.setState({...on,wheels:showState.wheels,brake:0,throttle:0,rpm:3000},dt);}}
  if(G.replay&&ghostModel)ghostModel.group.visible=false;
  if(G.kind!=='show')for(let i=0;i<models.length;i++)models[i].setState(rs[i],G.paused?0:dt,envNow);
  const inside=mode==='cockpit';models.forEach((m,i)=>{const c=inside&&i===tgt;if(m._c!==c){m._c=c;m.setCockpitVisible(c);}m.group.visible=!((mode==='bumper')&&i===tgt);});
- rig.update(G.paused?1e-4:dt,st,mode,opt);const want=mode==='cockpit'?.05:.15;if(camera.near!==want){camera.near=want;camera.updateProjectionMatrix();}camera.updateMatrixWorld();
+ rig.update(G.paused?1e-4:dt,st,mode,opt);const want=mode==='cockpit'?.05:.15;if(camera.near!==want){camera.near=want;camera.updateProjectionMatrix();}camera.updateMatrixWorld();if(G.B&&G.kind==='race'&&!G.paused&&!G.done)battleHud(st);
  updateLine(st);world.update(dt,camera,tt);fx.update(G.paused||G.replay?.paused?0:dt,camera,G.kind==='show'?[]:rs,envNow);
  const tun=G.kind!=='show'&&(()=>{const k=T.nearest(camera.position.x,camera.position.z,60);return k>=0&&T.inTunnel(k);})();expo+=((tun?envNow.time==='night'?1.1:1.55:1)-expo)*(1-Math.exp(-dt*1.8));
  post.params.exposure=expo*(world.exposure||1);post.params.motionBlur=ui.settings.motionBlur&&!Q.has('nomb')&&(G.kind==='race'||G.kind==='demo')&&mode!=='tv'&&!G.paused?1:0;post.params.near=mode==='chase'?8.2:mode==='far'?10.5:mode==='cockpit'?1.6:2.4;
