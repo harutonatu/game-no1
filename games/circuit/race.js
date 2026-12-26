@@ -9,6 +9,7 @@
 //  player（プレイヤーの entry）, startCountdown()（グリッドの見せ場を飛ばして信号へ）, goTime, results()（全員の結果。走り終えていない車は見込み estimated:true）
 //  line（走りの線の横位置 Float64Array(n)）, lineSpeed（プレイヤーの車でその線を走れる速さ m/s。ライン表示の色分け用）, profile(entry)
 //  refGhost（くらべる相手のゴースト）, setGhost(g), sampleGhost(g, t, out)→{x,y,z,yaw,pitch,roll,steer,speed}
+//  placeCar(entry, s, lateral, speed)（置き直す）、entry.ctl（相手への指図。ai.js の ctx.ctl。無ければ今までどおり）
 //  lapTime（いまの周の時間）, lapDelta（refGhost との差 秒。+=遅い。無ければ null）, wrongWay
 // entry = {index,name,isPlayer,color,sim,progress(m),lap(1..),position,finished,finishTime,lapTimes[],bestLap,lastLap,sectors[](いまの周),bestSectors[],
 //   penalty(秒),gapAhead,gapLeader(秒),lapValid,offTime,ghosted(ぶつからない間),autopilot,cuts, …cars[i] の中身}
@@ -52,6 +53,8 @@ export function createRace(o){
  if(P)race.lineSpeed=race.profile(P);
  race.startCountdown=()=>{if(race.phase==='grid'){race.phase='countdown';seq=0;lightT=0;offAt=0;}};
  race.autopilotPlayer=b=>{autoP=!!b;if(P)P.autopilot=autoP;};
+ // 車を置き直す（環状バトルで相手をプレイヤーの前へ並べる・遠くへ離れた相手を戻す）
+ race.placeCar=(e,s,lat=0,v=0)=>{e.sim.reset(((s%L)+L)%L,lat,v);e._s=e.sim.state.s;e.progress=T.delta(e._s,T.startS);e._stuckT=0;e.ai.stuck=e.ai.back=0;e.ai.lo=-20;e.ai.hi=20;};
  race.setGhost=g=>{race.refGhost=g&&g.data&&g.data.length>GN*4&&isFinite(g.lapTime)?g:null;gi=0;race.lapDelta=null;};
  race.sampleGhost=(g,t,out)=>sampleGhost(T,g,t,out);
  // ---- ゴーストの記録（プレイヤーだけ・10Hz・小さな JSON）
@@ -131,7 +134,7 @@ export function createRace(o){
   const lead=P?P.progress:order[0].progress;
   for(let i=0;i<N;i++){const e=E[i],sim=e.sim,S=sim.state;if(e.ghosted>0)e.ghosted-=dt;sim.draft+=((e._draft||0)-sim.draft)*Math.min(1,dt*3);let I;
    const cool=e.finished&&mode!=='free',autoNow=!e.isPlayer||autoP||cool;
-   if(autoNow){ctx.wet=w;ctx.cars=lists[i];ctx.cool=cool;ctx.go=!hold&&(race.time-race.goTime>e.ai.react||mode!=='race');ctx.blocked=false;ctx.launch=mode==='race'&&!hold&&race.time-race.goTime<4.5+i*.35;
+   if(autoNow){ctx.wet=w;ctx.cars=lists[i];ctx.cool=cool;ctx.go=!hold&&(race.time-race.goTime>e.ai.react||mode!=='race');ctx.blocked=false;ctx.ctl=e.ctl||null;ctx.launch=mode==='race'&&!hold&&race.time-race.goTime<4.5+i*.35;
     // ごく弱い調整：プレイヤーとの差が大きいときだけ ±3% まで
     ctx.pace=(!e.isPlayer&&mode==='race'&&P&&!P.finished)?1-clamp((e.progress-lead)/420,-1,1)*.03*(diff===3?.4:1):1;I=e.ai.drive(dt,ctx);
     if(hold){hin.throttle=I.throttle;hin.steer=0;hin.brake=0;hin.hold=true;I=hin;}
