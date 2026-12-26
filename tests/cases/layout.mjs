@@ -363,7 +363,7 @@ export const tests = [
     },
   },
   {
-    id: 'V11', tier: 'full', title: '文字の大きさ：メニューと全ゲームの画面（最初の画面・遊び方・プレイ中）で、見えている文字（DOM）が 12px 以上（SE 縦 320×568 と横 568×320。canvas に描く文字は対象外）',
+    id: 'V11', tier: 'full', timeout: 120000, title: '文字の大きさ：メニューと全ゲームの画面（最初の画面・遊び方・プレイ中）で、見えている文字（DOM）が 12px 以上（SE 縦 320×568 と横 568×320。canvas に描く文字は対象外）',
     async run({ browser, check }) {
       // 見えている文字（テキストノード）の computed font-size が 12px 未満のものを集める
       const scan = (page) => page.evaluate(() => {
@@ -383,16 +383,18 @@ export const tests = [
         return { n, bad };
       });
       const click = async (page, sel) => { const ok = await page.evaluate((q) => { const e = [...document.querySelectorAll(q)].find((x) => x.checkVisibility()); if (e) e.click(); return !!e; }, sel); await wait(page, 150); return ok; };
+      // あおみさき サーキットは GPU の無い所だと 1 コマが重い。文字だけを見るので、タイトルが出たら描くのを止める（走る画面の文字は NW6）
+      const quiet = async (page) => { for (let i = 0; i < 40; i++) { await wait(page, 50); if (await page.evaluate(() => { const g = window.__circuit; if (!g || g.ui.screen !== 'title') return false; g.stop(); return true; })) return; } };
       const START = '#card [data-cmd=restart], .setup [data-action=start], [data-cmd=restart]:not(#restartBtn), #startBtn, [data-action=start]';
       for (const v of [custom(320, 568, null, 'SE 縦'), custom(568, 320, null, 'SE 横')]) {
         for (const url of ['', ...GAME_URLS]) {
           const { ctx, page } = await newPage(browser, v, `V11 ${v.label} ${url}`, { clock: true });
           await seed(page, {});
           const seen = [];
-          await page.goto(BASE + url); await wait(page, 200);
+          await page.goto(BASE + url); if (url === 'games/circuit/') await quiet(page); await wait(page, 200);
           seen.push(['最初の画面', await scan(page)]);
           if (await click(page, '#helpBtn')) seen.push(['遊び方', await scan(page)]);
-          await page.goto(BASE + url); await wait(page, 200);
+          await page.goto(BASE + url); if (url === 'games/circuit/') await quiet(page); await wait(page, 200);
           if (await click(page, START)) { if (await click(page, START)) {} seen.push(['プレイ中', await scan(page)]); }
           const bad = seen.flatMap(([k, r]) => r.bad.map((b) => `${k}：${b}`));
           check(`${v.label} ${url || 'メニュー'}：見えている文字 ${seen.map(([, r]) => r.n).join('+')} 個がすべて 12px 以上`, bad.length === 0 && seen[0][1].n > 0, bad.slice(0, 10));

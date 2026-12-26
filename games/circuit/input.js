@@ -43,7 +43,7 @@ const CSS = `
 .crt .D,.crt .U{display:none;bottom:calc(var(--sb) + 14px + var(--k)*1.22 + var(--g));width:max(48px,calc(var(--k)*.72));height:48px;border-radius:12px}
 .crt.man .D,.crt.man .U{display:grid}.crt .D{left:calc(var(--sl) + 12px)}.crt .U{left:calc(var(--sl) + 12px + max(48px,var(--k)*.72) + var(--g))}
 .crt .P,.crt .C,.crt .X{top:calc(var(--st) + 8px);width:44px;height:44px;border-radius:12px}.crt .P svg,.crt .C svg,.crt .X svg{width:20px}
-.crt .X{align-content:center;gap:1px}.crt .X i{font-size:11px;letter-spacing:0}
+.crt .X{align-content:center;gap:1px}.crt .X i{font-size:12px;letter-spacing:0}
 .crt .P{right:calc(var(--sr) + 10px)}.crt .C{right:calc(var(--sr) + 60px)}.crt .X{right:calc(var(--sr) + 110px)}
 .crt.drag .L,.crt.drag .R{display:none}
 .crt .W{display:none;left:calc(var(--sl) + 12px);bottom:calc(var(--sb) + 22px);width:calc(var(--k)*2 + 8px);height:calc(var(--k)*.86);border-radius:999px}

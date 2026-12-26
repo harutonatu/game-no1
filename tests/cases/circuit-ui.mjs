@@ -111,6 +111,8 @@ export const tests = [
         const gap = await page.evaluate(() => { const r = (c) => document.querySelector('.crt .' + c).getBoundingClientRect(); return r('A').top - r('H').bottom; });
         check(`${v.label}：サイドブレーキとアクセルの間が 24px 以上（押しまちがい防止）`, gap >= 23.5, gap);
         check(`${v.label} 走る画面：指のボタン ${tb.length} 個が 44px 以上・画面の中`, tb.length >= 4 && tb.every((b) => b.w >= 43.5 && b.h >= 43.5 && b.in), tb);
+        const small = await page.evaluate(() => { const bad = []; for (const root of document.querySelectorAll('.crt,.hud')) { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); while (w.nextNode()) { const e = w.currentNode.parentElement; if (w.currentNode.nodeValue.trim() && e.getClientRects().length && parseFloat(getComputedStyle(e).fontSize) < 11.99) bad.push([w.currentNode.nodeValue.trim(), getComputedStyle(e).fontSize]); } } return bad; });
+        check(`${v.label} 走る画面：文字がすべて 12px 以上`, small.length === 0, small);
         check('ページのエラーなし', errs.length === 0, errs);
         await page.evaluate(() => { window.__circuit.ui.show('title'); }); await page.locator('a[href="../../"]').first().click({ force: true }); await page.waitForURL(BASE, { timeout: 15000 }); check('タイトルからメニューへ戻れる', true); await ctx.close();
       }

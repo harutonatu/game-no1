@@ -20,7 +20,8 @@ const root=mk('div','position:fixed;inset:0;overflow:hidden');
 const store={get(k){try{return JSON.parse(localStorage.getItem('circuit.'+k));}catch{return null;}},set(k,v){try{localStorage.setItem('circuit.'+k,JSON.stringify(v));}catch{/* 使えなくても遊べる */}}};
 const exitHref=/\/games\/[^/]+\//.test(location.pathname)?'../../':undefined;
 const ui=createUI({root,cars:CARS,colors:COLORS,track:T,onAction,exitHref});boot?.remove();
-const input=createInput({el:root,getSettings:()=>ui.settings}),audio=createAudio();audio.applySettings(ui.settings);
+const input=createInput({el:root,getSettings:()=>ui.settings}),// Safari 系（WebKit。iPhone のブラウザーは全部）は、音の始まりと AudioWorklet の読み込みが重なると画面ごと固まることがある（クラウドの WebKit で再現）。予備のエンジン音を使う。?worklet=1 で試せる
+ audio=createAudio({noWorklet:/Apple/.test(navigator.vendor||'')&&!Q.has('worklet')});audio.applySettings(ui.settings);
 
 // ---- 画質
 let renderer,quality='high',post,scene,camera,world,fx,rig,resScale=1;
