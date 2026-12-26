@@ -115,3 +115,4 @@ events: canpass{foe} passing{foe} ready go{} drain{who} foeout{foe} win lose hit
 - 新しい癖 12 種：stamp 抜かれて 6 秒動けない・climb 上りで弱い・burn 気力が減ると弱い・exit カーブの出口で伸びる・overtime / clock 45 秒で強くなる / 弱くなる・tunnel トンネルで速い・flag 5 秒ふさいで 5 秒あける・echo 15m 以内で速い・merge 合流の手前で強い・proxy 相棒がいる間だけ強い・throne トンネルと合流で強い。
 - せまい道（幅 11m 未満）の勝負だけ：後ろに付かれた相手は片側へ寄って列をあける（flag は別）・仕掛けるときは詰めて抜きに来る・追いつ追われつはカーブの速さで効かせる（`cornerK`）・壁の減りは 0.65 倍（`hitNarrow`）。大阪の勝負は 1 ミリ秒も変わらない。
 - 五分の強さ（初めの車。テスト NB13 の `LEVEL_T`）：pace を変えたら合わせる。
+- 街の絵のファイル：`city.js`（まとめ）・`city-osaka.js`・`city-tokyo.js`（コースごとの決めごと）・`city-tunnel.js`（トンネル）・`city-green.js`（緑地）。トンネルの中は雨と映り込みを消し、口から 330m より奥では外の街を描かない。
