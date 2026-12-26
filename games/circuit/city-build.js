@@ -12,7 +12,7 @@ const WALLC=[[.52,.50,.46],[.42,.40,.37],[.60,.58,.54],[.36,.33,.30],[.48,.43,.3
 export function createBuildings(W,data,ways,extra){const{T,q}=W,low=q==='low',n=T.n,lit=[];const q0={};
  // 道の近くを探す升目（走る道 6m ごと・ほかの高速 7m ごと）
  const C=48,G=new Map(),gk=(x,z)=>(Math.floor(x/C)+64)*256+Math.floor(z/C)+128,put=o=>{const k=gk(o.x,o.z);(G.get(k)||G.set(k,[]).get(k)).push(o);};
- for(let i=0;i<n;i+=3)put({x:T.x[i],z:T.z[i],r:10.6,y:T.y[i],m:1});for(const w of ways)for(const s of w.S)if(!s.dead)put({x:s.x,z:s.z,r:Math.max(s.l,s.r)+1.6,y:s.y,m:0});
+ const ZN=extra.Z;for(let i=0;i<n;i+=3){if(!ZN){put({x:T.x[i],z:T.z[i],r:10.6,y:T.y[i],m:1});continue;}if(ZN.sec[i]===2&&ZN.sec[(i+4)%n]===2&&ZN.sec[(i-4+n)%n]===2)continue;const o=ZN.op[i];for(const l of o>15?[0,o/2,o]:[0,o])put({x:T.x[i]+T.rx[i]*l,z:T.z[i]+T.rz[i]*l,r:7.9,y:T.y[i],m:1});}for(const w of ways)for(const s of w.S)if(!s.dead)put({x:s.x,z:s.z,r:Math.max(s.l,s.r)+1.6,y:s.y,m:0});
  // 建物が道にかかる分だけ、いちばん少なく済む側を削る。小さく残るなら床より低くする
  const cut=b=>{const c=Math.cos(b.a),s=Math.sin(b.a),R=Math.hypot(b.w,b.d)/2+12;for(let pass=0;pass<3;pass++){let hit=false;for(let gx=Math.floor((b.x-R)/C);gx<=Math.floor((b.x+R)/C);gx++)for(let gz=Math.floor((b.z-R)/C);gz<=Math.floor((b.z+R)/C);gz++){const l=G.get((gx+64)*256+gz+128);if(l)for(const o of l){if(b.h<o.y-3.4)continue;const dx=o.x-b.x,dz=o.z-b.z,u=dx*c+dz*s,v=-dx*s+dz*c,pu=b.w/2+o.r-Math.abs(u),pv=b.d/2+o.r-Math.abs(v);if(pu<=0||pv<=0)continue;hit=true;
     if(Math.min(pu/b.w,pv/b.d)>.72||pu/b.w<pv/b.d&&b.w-pu<4.5||pu/b.w>=pv/b.d&&b.d-pv<4.5){const h=o.y-3.8;if(h<4)return false;b.h=h;b.low=1;continue;}
@@ -54,7 +54,7 @@ export function createBuildings(W,data,ways,extra){const{T,q}=W,low=q==='low',n=
   if(h>100&&mn>16){col([.3,.33,.36]);bb(seed,1,lp,0);const u=w*.7,v=d*.7;for(let k=0;k<4;k++)side(k,u,v,h,h+h*.05,Math.round((k<2?u:v)/1.6),2);bb(0,0,0,1);roof(u,v,h*1.05);if(r(17)<.6){col([1,.93,.8]);bb(0,60,0,2);for(let k=0;k<4;k++)side(k,w+.3,d+.3,h-1.3,h-.5,1,1);}}
   if(h>58&&lit.length<900){const a=w/2-.5,b2=d/2-.5,y=h+(h>100&&mn>16?h*.05:0)+1;lit.push([wx(a,b2),y,wz(a,b2)]);lit.push([wx(-a,-b2),y,wz(-a,-b2)]);if(h>110){lit.push([wx(a,b2),h*.55,wz(a,b2)]);lit.push([wx(-a,-b2),h*.55,wz(-a,-b2)]);}}
   // 看板：道に近い建物だけ
-  if(k>=0&&dist<70&&h>8&&!b.low){const dx=T.x[k]-x,dz=T.z[k]-z,du=dx*c+dz*s,dv=-dx*s+dz*c,ry=T.y[k],z0=T.s?k*T.ds:0,busy=Math.max(0,1-Math.abs(z0-1650)/700,1-Math.abs(z0-4950)/900,1-Math.abs(z0-3500)/500)*.5+.38;
+  if(k>=0&&dist<70&&h>8&&!b.low){const dx=T.x[k]-x,dz=T.z[k]-z,du=dx*c+dz*s,dv=-dx*s+dz*c,ry=T.y[k],z0=T.s?k*T.ds:0,busy=extra.busy(z0);
    const fu=Math.abs(du)/w>Math.abs(dv)/d,nu=fu?Math.sign(du):0,nv=fu?0:Math.sign(dv),FW=fu?d:w;
    const up=[X,Z,w,d,h];if(lo)use(lo);// 上の階が引っこんだ建物は、下の箱に看板をつける
    // 袖の看板（壁から突き出す縦長）。走る向きから見えるように、道に直角の面へ
@@ -107,7 +107,7 @@ if(K==0.){vec2 uv=vU,ce=floor(uv),f=uv-ce;vec2 sz=sty==0.?vec2(3.2,3.8):sty==1.?
  if(vW.y<4.6&&uv.y<1.3){float sh=h21(vec2(floor(uv.x/2.),sd));vec3 sc=.55+.45*cos(6.28*(sh+vec3(0.,.33,.67)));float gb=bx(vW.y,.4,2.7,.1),sb=bx(vW.y,3.0,3.9,.1);float o=step(sh,.78);c=mix(c,vec3(.05),gb);bE=mix(bE,(vec3(1.,.88,.68)*1.5*gb+sc*1.8*sb)*o*uNight,max(gb,sb));}
 }else if(K==1.){c=vec3(.23,.235,.225)*(.6+.7*nz.r)*(.8+.4*nd.b);vec2 rp=abs(fract(vU*.33)-.5);c*=1.-.15*step(.47,max(rp.x,rp.y));bR=mix(.92,.35,uWet*smoothstep(.45,.65,nz.g));wlm=0.;}
 else if(K==2.){c*=.85+.3*nz.r;bE=vC*vB.y*.05*uNight;bR=.7;}
-else{vec4 ad=texture2D(tAd,vU);c=ad.rgb*ad.rgb;bE=c*vB.y/255.*(uNight*3.6);c*=.75;bR=.45;}
+else{vec4 ad=texture2D(tAd,vU);c=ad.rgb*ad.rgb;bE=c*vB.y/255.*(uNight*${(3.6*(W.cs.adGlow??1)).toFixed(1)});c*=.75;bR=.45;}
 diffuseColor.rgb=c;float hg=max(vW.y,0.);wao*=K==1.?1.:.55+.45*smoothstep(0.,16.,hg);wlm*=exp(-hg*.10)*(K==0.?.9:.5);
 // 町の灯りの照り返し：地面から・高架から（LM.a）
 vec3 cg=vec3(1.,.70,.42);wIrr=uLamp*(cg*(.10+.62*exp(-hg*.06))*(N0.y>.5?.35:1.)+vec3(1.,.74,.46)*LM.a*1.5*smoothstep(3.,11.,hg)*smoothstep(38.,13.,hg)*(N0.y>.5?.5:1.));`,

@@ -229,6 +229,7 @@ export const tests = [
     },
   },
   {
+<<<<<<< HEAD
     id: 'NW13', tier: 'full', title: 'サーキット：東京・都心環状線の画面：新しい道の印が 1 回で消える・［大阪］［東京］の切り替えを覚える・東京の相手は東京のコースへ・準備と記録に東京が出る・4 つの大きさではみ出さない', timeout: 240000,
     async run({ browser, check }) {
       const { ctx, page, errs } = await openC(browser, 'NW13', { v: PHONES()[1], touch: true, store: { 'circuit.battleNote': '1' } });
@@ -261,6 +262,19 @@ export const tests = [
       const h = await ev(() => { const g = window.__circuit; g.world.update = () => {}; for (let i = 0; i < 6; i++) g.advance(1 / 15); const m = document.querySelector('.hud .map').getBoundingClientRect(), hit = [...document.querySelectorAll('.crt .b,.hud .gg,.hud .bms,.hud .bfs')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.left < m.right && m.left < b.right && b.top < m.bottom && m.top < b.bottom; }).map((e) => e.className); return { hit, w: m.width, pl: document.querySelector('.hud .bp').textContent, names: g.T.places.map((p) => p[0]) }; });
       check('走る画面：地図がボタン・速度計・気力の表示と重ならず、東京の地名が出る', !h.hit.length && h.w > 30 && h.names.includes(h.pl), h);
       check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
+=======
+    id: 'NW12', tier: 'smoke', title: 'サーキット：東京の都心環状線（掘割・トンネル・高架）が描ける・描く回数が上限内・走る道と対向車線の上に物が出ていない', timeout: 150000,
+    async run({ browser, check }) {
+      const { ctx, page, errs } = await openC(browser, 'NW12');
+      await startRace(page, { mode: 'free', course: 'tokyo', opponents: 0, laps: 0, time: 'night' }); await mute(page);
+      const r = await page.evaluate(async () => { const g = window.__circuit, T = g.T, { oppo } = await import('./tokyo-data.js'), out = [], tun = []; let calls = 0, tris = 0; g.post.render = g.render; const W = g.scene.getObjectByName('world'), gr = W.getObjectByName('cground');
+        for (const s of [300, 3450, 5000, 6200, 9300, 12600]) { g.race.sims[0].reset(s, 0, 20); g.advance(1 / 60); g.advance(1 / 60); const gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(4), c = new Set(); g.renderer.setRenderTarget(null); g.advance(1 / 60); let lum = 0; for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) { gl.readPixels((w * i / 10) | 0, (h * j / 10) | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); c.add(b.join()); lum += b[0] + b[1] + b[2]; } out.push(c.size); tun.push([T.inTunnel(Math.floor(s / T.ds)), gr.visible, Math.round(lum / 243)]); calls = Math.max(calls, g.G.info.calls); tris = Math.max(tris, g.G.info.tris); }
+        // 走る道（中心から 5.4m）と対向車線（中心から 4.2m。トンネルの中は別の筒なので見ない）の、路面から 0.4〜4.5m に、動かない物の頂点が無い
+        const q = {}, at = (i) => oppo[Math.floor(i / T.n * oppo.length)] / 10; let bad = 0, n = 0, eg = null; W.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position || o.geometry.isInstancedBufferGeometry || o.name === 'sky') return; const p = o.geometry.attributes.position; o.updateWorldMatrix(true, false); const m = o.matrixWorld.elements; for (let i = 0; i < p.count; i += 2) { const a = p.getX(i), y = p.getY(i), z = p.getZ(i), X = m[0] * a + m[4] * y + m[8] * z + m[12], Y = m[1] * a + m[5] * y + m[9] * z + m[13], Z = m[2] * a + m[6] * y + m[10] * z + m[14], k = T.nearest(X, Z, 30); if (k < 0) continue; T.project(X, Z, k, q); n++; const op = at(q.i), hit = Math.abs(q.lateral) < 5.4 || (!T.inTunnel(q.i) && Math.abs(q.lateral - op) < 4.2); if (hit && Y > q.y + 0.4 && Y < q.y + 4.5) { bad++; eg = eg || [o.name, o.material?.name, Math.round(q.s), +q.lateral.toFixed(1), +(Y - q.y).toFixed(1)]; } } });
+        return { out, tun, calls, tris, bad, n, eg }; });
+      check(`6 か所で街が描けている（ちがう色 ${r.out.join('・')}）`, r.out.every((x) => x > 12), r.out); check(`トンネルの中では外の地面を描かず、暗すぎない（${r.tun.map((x) => x.join('/')).join(' ')}）`, r.tun.filter((x) => x[0]).length === 2 && r.tun.every((x) => x[0] !== x[1] && (!x[0] || x[2] > 25)), r.tun);
+      check(`描く回数 ${r.calls}（180 以下）・三角形 ${r.tris}（45 万以下）`, r.calls > 20 && r.calls <= 180 && r.tris <= 450000, r); check(`道の中に物の頂点が無い（調べた点 ${r.n}）`, r.n > 1000 && r.bad === 0, r); check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
+>>>>>>> c1-city
     },
   },
 ];
