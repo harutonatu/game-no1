@@ -20,8 +20,8 @@ const startRace = (p, cfg) => p.evaluate(async (c) => {
   for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50));
   if (g.G.kind !== 'race') throw new Error('レースが始まらない');
 }, cfg);
-// 大阪は、はじめの 1 枚だけ描く（1 枚も描かずに進めると、クラウドのソフトウェア描画が詰まって頁が返事をしなくなる）
-const paint = (p) => p.evaluate(() => { const g = window.__circuit, n = g.post.render; g.post.render = g.render; g.advance(1 / 60); g.post.render = n; });
+// コースを替えると描く部品（post）が作り直されるので、「描かない」を付け直す（忘れると何百枚もたまって、頁が返事をしなくなる）
+const mute = (p) => p.evaluate(() => { const g = window.__circuit; if (g.post.render !== g.none) { g.render = g.post.render; g.post.render = g.none = () => {}; } });
 const live = (p, sec) => p.evaluate((s) => { const g = window.__circuit; for (let i = 0; i < s * 15; i++) g.advance(1 / 15); return { ph: g.race?.phase, scr: g.ui.screen, t: g.race?.time }; }, sec);
 
 export const tests = [
@@ -168,7 +168,7 @@ export const tests = [
       check('はじめは「交通ルールを守って」の注意', (await act('battle')) === 'battleNote' && await page.evaluate(() => /交通ルール/.test(document.querySelector('.cr').textContent)));
       await page.evaluate(() => { document.querySelector('.cr [data-main]').click(); }); check('相手の一覧に 12 組・© OpenStreetMap', await page.evaluate(() => document.querySelectorAll('.cr .rv').length === 12 && !!document.querySelector('.cr a[href="https://www.openstreetmap.org/copyright"]')));
       await act('rv:takoyaki');
-      const go = async (f) => { await f(); await page.evaluate(async () => { const g = window.__circuit; for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); if (!g.G.B) throw new Error('勝負が始まらない'); }); await paint(page); };
+      const go = async (f) => { await f(); await page.evaluate(async () => { const g = window.__circuit; for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); if (!g.G.B) throw new Error('勝負が始まらない'); }); await mute(page); };
       await go(() => act('fight'));
       const st = await page.evaluate(() => ({ t: window.__circuit.T.id, n: window.__circuit.race.sims.length, night: window.__circuit.ui.choice.time }));
       check('大阪・自分と相手の 2 台', st.t === 'osaka' && st.n === 2, st);
@@ -180,11 +180,11 @@ export const tests = [
       const c1 = await page.evaluate(() => JSON.parse(localStorage.getItem('circuit.career'))); check(`勝って賞金が 1 回だけ入り、保存される（${c1.money} 円）`, r.win === 'me' && c1.money >= 400000 && c1.money < 700000 && c1.beaten.takoyaki === 1 && c1.stats.win === 1, c1);
       await go(() => act('again')); check('もう一度', await page.evaluate(() => window.__circuit.G.B.phase === 'cruise'));
       await page.evaluate(() => { const g = window.__circuit; for (let i = 0; i < 10; i++) g.advance(1 / 15); }); await page.keyboard.press('Escape'); await page.evaluate(() => window.__circuit.advance(1 / 30)); check('一時停止', await page.evaluate(() => window.__circuit.ui.screen) === 'pause');
-      await act('quit').catch(() => page.evaluate(() => { const b = [...document.querySelectorAll('.cr button')].find((e) => /やめる|おわる|終わる/.test(e.textContent)); b.click(); }));
+      await act('quit'); await act('quit');   // 押しまちがい防止で、2 回押すとやめる
       const q = await page.evaluate(() => ({ s: window.__circuit.ui.screen, b: !!window.__circuit.G.B, f: document.querySelector('.crt .F').getBoundingClientRect().width })); check('やめると一覧へ戻り、パッシングのボタンが残らない', q.s === 'battle' && !q.b && q.f === 0, q);
       await page.evaluate(() => window.__circuit.ui.show('garage')); check('ガレージで自分の車が出る', await page.evaluate(() => window.__circuit.G.kind === 'show' && window.__circuit.models[0].def.id === window.__circuit.bui.career.car));
       await page.evaluate(() => { const g = window.__circuit; g.ui.records.addLap({ time: 60, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'osaka' }); g.ui.records.addLap({ time: 100, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'aomisaki' }); });
-      await startRace(page, { mode: 'time', course: 'aomisaki', laps: 0, opponents: 0 }); check('蒼岬に戻れる・気力の表示が残らない', await page.evaluate(() => window.__circuit.T.id === 'aomisaki' && !window.__circuit.G.B));
+      await startRace(page, { mode: 'time', course: 'aomisaki', laps: 0, opponents: 0 }); await mute(page); check('蒼岬に戻れる・気力の表示が残らない', await page.evaluate(() => window.__circuit.T.id === 'aomisaki' && !window.__circuit.G.B));
       check('ページのエラーなし', errs.length === 0, errs); await page.goto(BASE); check('メニューのベストは蒼岬の記録だけ', await page.evaluate(() => document.querySelector('a.game[href*="circuit"]').textContent.includes('1:40.000'))); await ctx.close();
     },
   },
@@ -199,12 +199,25 @@ export const tests = [
             const bs = [...document.querySelectorAll('.cr button')].filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).visibility !== 'hidden'); for (const e of bs) { const b = e.getBoundingClientRect(); if (b.width < 43.5 || b.height < 43.5 || b.left < -1 || b.right > innerWidth + 1 || (!sc(e) && (b.top < -1 || b.bottom > innerHeight + 1))) bad.push([e.textContent.slice(0, 12), Math.round(b.width), Math.round(b.height)]); } return { n: bs.length, bad, sw: document.documentElement.scrollWidth <= innerWidth }; }, [s, d]);
           check(`${v.label} ${s} ${d.tab || ''}：ボタン ${r.n} 個`, r.n > 1 && !r.bad.length && r.sw, r.bad.slice(0, 5));
         }
-        await startRace(page, { mode: 'battle', course: 'osaka', rivals: ['aoki', 'akaki'], time: 'night' }); await paint(page);
+        await startRace(page, { mode: 'battle', course: 'osaka', rivals: ['aoki', 'akaki'], time: 'night' }); await mute(page);
         const o = await page.evaluate(() => { const g = window.__circuit; g.world.update = () => {}; const P = g.input.poll; for (let i = 0; i < 20; i++) g.advance(1 / 15); g.input.setPassingVisible(true, true); const vis = (e) => { const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' ? b : null; }, bs = [...document.querySelectorAll('.crt .b')].map((e) => [e.className, vis(e)]).filter((x) => x[1]);
           const hit = [], ov = (a, b, m = 0) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m; for (let i = 0; i < bs.length; i++) { if (bs[i][1].left < 0 || bs[i][1].right > innerWidth || bs[i][1].bottom > innerHeight) hit.push(['外', bs[i][0]]); for (let j = i + 1; j < bs.length; j++) if (ov(bs[i][1], bs[j][1])) hit.push([bs[i][0], bs[j][0]]); }
           const w = document.createTreeWalker(document.querySelector('.cr'), NodeFilter.SHOW_TEXT), small = []; while (w.nextNode()) { const e = w.currentNode.parentElement; if (!w.currentNode.nodeValue.trim() || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || +getComputedStyle(e).opacity === 0) continue; const b = e.getBoundingClientRect(); if (parseFloat(getComputedStyle(e).fontSize) < 11.99) small.push(w.currentNode.nodeValue.trim()); for (const [n, q] of bs) if (ov(b, q) && !e.closest('.crt')) hit.push([w.currentNode.nodeValue.trim().slice(0, 10), n]); } return { n: bs.length, hit, small, txt: document.querySelector('.cr').textContent.includes('長堀の蒼き残像') }; });
         check(`${v.label} 走る画面：指のボタン ${o.n} 個どうし・文字と重ならない・画面の中・通り名が出る`, o.n >= 5 && !o.hit.length && o.txt, o.hit.slice(0, 6)); check(`${v.label} 走る画面：文字がすべて 12px 以上`, !o.small.length, o.small.slice(0, 5)); check('ページのエラーなし', !errs.length, errs); await ctx.close();
       }
+    },
+  },
+  {
+    id: 'NW11', tier: 'smoke', title: 'サーキット：大阪の環状線が夜と雨で描ける・描く回数が上限内・道の上に物が出ていない', timeout: 150000,
+    async run({ browser, check }) {
+      const { ctx, page, errs } = await openC(browser, 'NW11');
+      await startRace(page, { mode: 'free', course: 'osaka', opponents: 0, laps: 0, time: 'night' }); await mute(page);
+      const r = await page.evaluate(() => { const g = window.__circuit, T = g.T, out = []; let calls = 0, tris = 0; g.post.render = g.render;
+        for (const [k, s] of [200, 3000, 5400, 8300].entries()) { g.race.sims[0].reset(s, 0, 20); g.advance(1 / 60); g.advance(1 / 60); const gl = g.renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, b = new Uint8Array(4), c = new Set(); g.renderer.setRenderTarget(null); g.advance(1 / 60); for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) { gl.readPixels((w * i / 10) | 0, (h * j / 10) | 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, b); c.add(b.join()); } out.push(c.size); calls = Math.max(calls, g.G.info.calls); tris = Math.max(tris, g.G.info.tris); }
+        // 道の中（中心から 8.2m・路面から 0.4〜4.8m）に、動かない物の頂点が無い
+        const q = {}; let bad = 0, n = 0, eg = null; g.scene.getObjectByName('world').traverse((o) => { if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position || o.geometry.isInstancedBufferGeometry || o.name === 'sky') return; const p = o.geometry.attributes.position; if (p.count > 400000) return; o.updateWorldMatrix(true, false); const m = o.matrixWorld.elements; for (let i = 0; i < p.count; i += 3) { const a = p.getX(i), y = p.getY(i), z = p.getZ(i), X = m[0] * a + m[4] * y + m[8] * z + m[12], Y = m[1] * a + m[5] * y + m[9] * z + m[13], Z = m[2] * a + m[6] * y + m[10] * z + m[14], k = T.nearest(X, Z, 30); if (k < 0) continue; T.project(X, Z, k, q); n++; if (Math.abs(q.lateral) < 8.2 && Y > q.roadY + 0.4 && Y < q.roadY + 4.8) { bad++; eg = eg || [o.name, o.material?.name, Math.round(q.s), +q.lateral.toFixed(1), +(Y - q.roadY).toFixed(1)]; } } });
+        return { out, calls, tris, bad, n, eg }; });
+      check(`4 か所で街が描けている（ちがう色 ${r.out.join('・')}）`, r.out.every((x) => x > 12), r.out); check(`描く回数 ${r.calls}（180 以下）・三角形 ${r.tris}（45 万以下）`, r.calls > 20 && r.calls <= 180 && r.tris <= 450000, r); check(`道の中に物の頂点が無い（調べた点 ${r.n}）`, r.n > 1000 && r.bad === 0, r); check('ページのエラーなし', errs.length === 0, errs); await ctx.close();
     },
   },
 ];
