@@ -66,3 +66,12 @@ events: canpass{foe} passing{foe} ready go{} drain{who} foeout{foe} win lose hit
 ## 5. 車（足す 2 台）
 
 `dr`＝90 年代の大きな直線番長（FR・ターボ・重い）、`tg`＝峠の軽い FR。どちらも名前・形はオリジナル。
+
+## 6. 作ってから決めたこと（上と違うときはこちらが正）
+
+- `RIVALS` に `pace`（初めの車を 1 とした速さ）。`battle.js` が相手の本気度をこの速さに合わせる。
+- `nextRivals` は 2 人組を 1 行で返す（`partner` に相棒）。段は前の段を 2 組倒すと開く（段 5 は段 4 の 2 組とも）。
+- `drain` / `hit` の `who` は `'me'` か `'foe'`（`foe`＝番号）。
+- `B.count`（0＝並んでいる途中、3・2・1）・`B.winner`・`B.dist`・`battleCars()`・`carOf()`・`mySpec()`・`START_CAR`（tg）・`ECON`・`BATTLE`（釣り合いの数の表）。
+- `ready` の間、自分は約 120km/h より上へ伸びない（公平に並ぶため）。壁だけでは負けない（気力 1 が残る）。240 秒で必ず決着。
+- `settle` は画面側の `bui.finish` が 1 回だけ呼ぶ。main では呼ばない。
