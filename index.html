@@ -9,12 +9,12 @@
 <meta name="theme-color" content="#1b1f2e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="description" content="指で あそぶ 15こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
+<meta name="description" content="指で あそぶ 16こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ゆびあそび">
 <meta property="og:locale" content="ja_JP">
-<meta property="og:title" content="ゆびあそび｜指で あそぶ 15こ の ゲーム">
-<meta property="og:description" content="指で あそぶ 15こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
+<meta property="og:title" content="ゆびあそび｜指で あそぶ 16こ の ゲーム">
+<meta property="og:description" content="指で あそぶ 16こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
 <meta property="og:url" content="https://harutonatu.github.io/game-no1/">
 <meta property="og:image" content="https://harutonatu.github.io/game-no1/icons/og-menu.png">
 <meta property="og:image:width" content="1200">
@@ -213,7 +213,9 @@
     // ぼくのまち：しさくちゅう（試作）の札つき（tag）。ベストは最大人口（machi.best。machiBest で「N にん」）
     { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true },
     // ペンギンの スノードーム：3D。ベストは無い（noBest。カードに Best の行を出さない）。しさくちゅう の札つき（12/23 に外す）
-    { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちと やまを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" }
+    { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちと やまを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" },
+    // あおみさき サーキット：3D のカーレース。ベストは 1 周の自己最高（circuit.records。circuitBest で「1:43.210」）。実機の確かめが済むまで しさくちゅう の札つき
+    { name: "あおみさき サーキット", desc: "うみべの コースを はしる 3D の カーレース。レース・タイムアタック・フリー走行（iPhone 15 いじょう・パソコン）", url: "games/circuit/", bestText: () => circuitBest(), art: "circuit", tag: "しさくちゅう", bestWrap: true }
   ];
 
   // ===== 小さな絵（Canvas で描く。画像ファイルは使わない） =====
@@ -806,6 +808,27 @@
       [[-0.6, -0.5], [-0.25, -0.75], [0.3, -0.35], [0.7, -0.1], [-0.7, 0.05], [0.05, -0.45]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(cx + R * x, cy + R * y, Math.max(1.2, R * 0.04), 0, Math.PI * 2); ctx.fill(); });
       ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = Math.max(1.5, u * 0.02); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
     },
+    // あおみさき サーキット：海と山を背にしたコースと、後ろから見た赤い車（白い 2 本線・羽・尾灯）
+    circuit(ctx, w, h) {
+      const u = Math.min(w, h), ox = (w - u) / 2, oy = (h - u) / 2, X = (v) => ox + u * v, Y = (v) => oy + u * v;
+      const P = (c, pts) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); ctx.fill(); };
+      ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, u, u); ctx.clip();
+      const g = ctx.createLinearGradient(0, oy, 0, Y(0.45)); g.addColorStop(0, "#3f86c8"); g.addColorStop(1, "#d8ecf5"); ctx.fillStyle = g; ctx.fillRect(ox, oy, u, u);   // 空
+      P("#7fa08a", [[0, 0.44], [0.16, 0.26], [0.3, 0.36], [0.44, 0.22], [0.62, 0.44]]);   // 山
+      P("#2f7fa6", [[0.5, 0.42], [1, 0.42], [1, 0.52], [0.5, 0.52]]);                       // 海
+      P("#5d9a4c", [[0, 0.44], [1, 0.5], [1, 1], [0, 1]]);                                   // 草
+      P("#4c5157", [[0.47, 0.45], [0.55, 0.45], [1.12, 1], [-0.12, 1]]);                     // 道
+      for (let i = 0; i < 6; i++) { const a = i / 6, b = (i + 1) / 6, f = (t) => 0.45 + 0.55 * t * t, ex = (t) => 0.55 + 0.57 * t * t; P(i % 2 ? "#ffffff" : "#d83a34", [[ex(a), f(a)], [ex(b), f(b)], [ex(b) + 0.07 * b, f(b)], [ex(a) + 0.07 * a, f(a)]]); }   // 縁石
+      ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.ellipse(X(0.5), Y(0.88), u * 0.31, u * 0.05, 0, 0, Math.PI * 2); ctx.fill();   // 影
+      P("#17191d", [[0.24, 0.76], [0.34, 0.76], [0.34, 0.9], [0.24, 0.9]]); P("#17191d", [[0.66, 0.76], [0.76, 0.76], [0.76, 0.9], [0.66, 0.9]]);   // タイヤ
+      P("#22303c", [[0.36, 0.52], [0.64, 0.52], [0.7, 0.64], [0.3, 0.64]]);                  // 窓
+      P("#d3202c", [[0.28, 0.62], [0.72, 0.62], [0.78, 0.7], [0.76, 0.82], [0.24, 0.82], [0.22, 0.7]]);   // 車体
+      P("#ffffff", [[0.4, 0.62], [0.47, 0.62], [0.47, 0.82], [0.4, 0.82]]); P("#ffffff", [[0.53, 0.62], [0.6, 0.62], [0.6, 0.82], [0.53, 0.82]]);   // 2 本線
+      P("#ff8a70", [[0.24, 0.7], [0.38, 0.7], [0.38, 0.735], [0.24, 0.735]]); P("#ff8a70", [[0.62, 0.7], [0.76, 0.7], [0.76, 0.735], [0.62, 0.735]]);   // 尾灯
+      P("#20242a", [[0.26, 0.8], [0.74, 0.8], [0.7, 0.86], [0.3, 0.86]]);
+      P("#b01822", [[0.2, 0.53], [0.8, 0.53], [0.8, 0.57], [0.2, 0.57]]); P("#20242a", [[0.33, 0.57], [0.36, 0.57], [0.36, 0.63], [0.33, 0.63]]); P("#20242a", [[0.64, 0.57], [0.67, 0.57], [0.67, 0.63], [0.64, 0.63]]);   // 羽
+      ctx.restore();
+    },
     // 絵が用意されていないゲーム用：頭文字のタイル
     fallback(ctx, w, h, game) {
       const m = Math.round(w * 0.12);
@@ -926,6 +949,16 @@
   function machiBest() {
     const n = readBest("machi.best");
     return n ? `${n.toLocaleString()} にん` : "";
+  }
+  // あおみさき サーキット：circuit.records の laps の中のいちばん速い time（秒）を「1:43.210」で。壊れた記録・10 秒より短い・1 時間以上は数えない
+  function circuitBest() {
+    try {
+      const o = JSON.parse(localStorage.getItem("circuit.records") || "null");
+      const t = (o && Array.isArray(o.laps) ? o.laps : []).map((l) => l && l.time).filter((v) => typeof v === "number" && v >= 10 && v < 3600);
+      if (!t.length) return "";
+      const ms = Math.round(Math.min(...t) * 1000);
+      return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
+    } catch (e) { return ""; }
   }
   function seizaiBest() {
     try {

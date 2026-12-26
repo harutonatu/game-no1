@@ -179,7 +179,7 @@ export const tests = [
     },
   },
   {
-    id: 'DG5', tier: 'full', title: 'デバッグ表示：オーバーレイのボタンが全ページ（最初の画面・遊び方・プレイ中）でゲームの押せる要素に重ならない・画面内・44px（SE 縦横）、パネルの文字 12px 以上・ボタン 44px・ダブルタップ拡大を抑止',
+    id: 'DG5', tier: 'full', timeout: 120000, title: 'デバッグ表示：オーバーレイのボタンが全ページ（最初の画面・遊び方・プレイ中）でゲームの押せる要素に重ならない・画面内・44px（SE 縦横）、パネルの文字 12px 以上・ボタン 44px・ダブルタップ拡大を抑止',
     async run({ browser, check }) {
       const START = '#card [data-cmd=restart], .setup [data-action=start], [data-cmd=restart]:not(#restartBtn), #startBtn, [data-action=start]';
       const click = async (page, sel) => { const ok = await page.evaluate((q) => { const e = [...document.querySelectorAll(q)].find((x) => x.checkVisibility()); if (e) e.click(); return !!e; }, sel); await wait(page, 1200); return ok; };
@@ -199,7 +199,10 @@ export const tests = [
         for (const u of PAGES) {
           const { ctx, page } = await newPage(browser, v, `DG5 ${v.label} ${u}`, { clock: true });
           await seed(page, {});
-          await page.goto(BASE + u + '?debug=1'); await wait(page, 1200);
+          await page.goto(BASE + u + '?debug=1');
+          // あおみさき サーキットは GPU の無い所だと 1 コマが重い。ここはボタンの位置だけを見るので、タイトルが出たら描くのを止める
+          if (u === 'games/circuit/') { for (let i = 0; i < 40; i++) { await wait(page, 50); if (await page.evaluate(() => { const g = window.__circuit; if (!g || g.ui.screen !== 'title') return false; g.stop(); return true; })) break; } }
+          await wait(page, 1200);
           const st = [['最初の画面', await probe(page)]];
           if (await click(page, START)) { await click(page, START); st.push(['プレイ中', await probe(page)]); }
           for (const [k, p] of st) { seen.push(`${u || 'メニュー'} ${k}@${p.at}`); if (p.hit.length || !p.inside || !p.big) bad.push({ page: u || 'メニュー', k, ...p }); }

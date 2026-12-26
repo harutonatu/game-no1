@@ -2,7 +2,7 @@
 // ファイルを更新したら CACHE_VERSION を上げる（古いキャッシュを削除させるため）。
 // メニューに出す版は common/version.js と二重に持つ（sw.js 本体のバイトを変えて、iOS Safari でも更新を確実に検知させるため）。
 // 上げるときは version.js の version・date も一緒に変える（テスト L10 が一致を強制する）
-const CACHE_VERSION = "v103";
+const CACHE_VERSION = "v104";
 const APP_PREFIX = "yubiasobi-app-";
 const APP_CACHE = `${APP_PREFIX}${CACHE_VERSION}`;
 const FONT_CACHE = "yubiasobi-fonts";
@@ -102,6 +102,36 @@ const APP_FILES = [
   "./games/snowglobe/main.js",
   "./games/snowglobe/vendor/three.module.min.js",
   "./games/snowglobe/vendor/three.core.min.js",
+  "./games/circuit/",
+  "./games/circuit/index.html",
+  "./games/circuit/main.js",
+  "./games/circuit/ai.js",
+  "./games/circuit/audio.js",
+  "./games/circuit/camera.js",
+  "./games/circuit/car-build.js",
+  "./games/circuit/car-detail.js",
+  "./games/circuit/car-livery.js",
+  "./games/circuit/car-mat.js",
+  "./games/circuit/car-mesh.js",
+  "./games/circuit/car-shape.js",
+  "./games/circuit/car-specs.js",
+  "./games/circuit/car-wheel.js",
+  "./games/circuit/cars.js",
+  "./games/circuit/effects.js",
+  "./games/circuit/input.js",
+  "./games/circuit/physics.js",
+  "./games/circuit/post.js",
+  "./games/circuit/race.js",
+  "./games/circuit/three.js",
+  "./games/circuit/track.js",
+  "./games/circuit/ui.js",
+  "./games/circuit/world-ground.js",
+  "./games/circuit/world-lib.js",
+  "./games/circuit/world-plants.js",
+  "./games/circuit/world-props.js",
+  "./games/circuit/world-rain.js",
+  "./games/circuit/world-sky.js",
+  "./games/circuit/world.js",
   "./common/sfx.js",
   "./common/version.js",
   "./common/debug.js",
