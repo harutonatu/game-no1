@@ -157,4 +157,52 @@ export const tests = [
       await page.click('#failReload'); check('開き直すとタイトルに戻る', await page.waitForFunction(() => window.__circuit?.ui.screen === 'title', null, { timeout: 70000 }).then(() => true, () => false)); await ctx.close();
     },
   },
+  {
+    id: 'NW9', tier: 'full', title: 'サーキット：環状バトル：ホーム → 注意 → 相手 → 勝負に行く → パッシング → 決着 → 賞金が保存される・もう一度・やめると一覧へ戻る・記録が蒼岬と混ざらない', timeout: 240000,
+    async run({ browser, check }) {
+      const { ctx, page, errs } = await openC(browser, 'NW9', { v: PHONES()[1], touch: true });
+      const act = (a) => page.evaluate((x) => { const e = document.querySelector(`.cr [data-act="${x}"]`); if (!e) throw new Error('ボタンが無い：' + x + '／画面 ' + window.__circuit.ui.screen); e.click(); return window.__circuit.ui.screen; }, a);
+      await page.evaluate(() => { window.__circuit.stop(); window.__circuit.ui.show('home'); });
+      check('はじめは「交通ルールを守って」の注意', (await act('battle')) === 'battleNote' && await page.evaluate(() => /交通ルール/.test(document.querySelector('.cr').textContent)));
+      await page.evaluate(() => { document.querySelector('.cr [data-main]').click(); }); check('相手の一覧に 12 組・© OpenStreetMap', await page.evaluate(() => document.querySelectorAll('.cr .rv').length === 12 && !!document.querySelector('.cr a[href="https://www.openstreetmap.org/copyright"]')));
+      await act('rv:takoyaki');
+      const go = async (f) => { await f(); await page.evaluate(async () => { const g = window.__circuit; for (let i = 0; i < 900 && (g.G.kind !== 'race' || g.G.building); i++) await new Promise((r) => setTimeout(r, 50)); if (!g.G.B) throw new Error('勝負が始まらない'); }); };
+      await go(() => act('fight'));
+      const st = await page.evaluate(() => ({ t: window.__circuit.T.id, n: window.__circuit.race.sims.length, night: window.__circuit.ui.choice.time }));
+      check('大阪・自分と相手の 2 台', st.t === 'osaka' && st.n === 2, st);
+      // 自動運転と、届いたら押すパッシングで決着まで
+      const fight = (sec) => page.evaluate((s) => { const g = window.__circuit, P = g.input.poll, seen = new Set(); g.race.autopilotPlayer(true); g.world.update = () => {}; let btn = false; g.input.poll = () => ({ steer: 0, throttle: 1, brake: 0, handbrake: 0, passing: g.G.B?.canPass >= 0 });
+        for (let i = 0; i < s * 15 && !(g.G.done); i++) { g.advance(1 / 15); if (g.G.B) { seen.add(g.G.B.phase); if (g.G.B.canPass >= 0) btn = btn || document.querySelector('.crt .F').getBoundingClientRect().width >= 44; } } g.input.poll = P; return { seen: [...seen], btn, done: g.G.done, scr: g.ui.screen, win: g.G.B?.winner }; }, sec);
+      const r = await fight(240);
+      check('流し走り → 用意 → 勝負 → 決着・結果の画面', ['cruise', 'ready', 'battle', 'end'].every((x) => r.seen.includes(x)) && r.scr === 'battleResult', r); check('近づくとパッシングのボタンが出る', r.btn, r);
+      const c1 = await page.evaluate(() => JSON.parse(localStorage.getItem('circuit.career'))); check(`勝って賞金が 1 回だけ入り、保存される（${c1.money} 円）`, r.win === 'me' && c1.money >= 400000 && c1.money < 700000 && c1.beaten.takoyaki === 1 && c1.stats.win === 1, c1);
+      await go(() => act('again')); check('もう一度', await page.evaluate(() => window.__circuit.G.B.phase === 'cruise'));
+      await page.evaluate(() => { const g = window.__circuit; for (let i = 0; i < 10; i++) g.advance(1 / 15); }); await page.keyboard.press('Escape'); await page.evaluate(() => window.__circuit.advance(1 / 30)); check('一時停止', await page.evaluate(() => window.__circuit.ui.screen) === 'pause');
+      await act('quit').catch(() => page.evaluate(() => { const b = [...document.querySelectorAll('.cr button')].find((e) => /やめる|おわる|終わる/.test(e.textContent)); b.click(); }));
+      const q = await page.evaluate(() => ({ s: window.__circuit.ui.screen, b: !!window.__circuit.G.B, f: document.querySelector('.crt .F').getBoundingClientRect().width })); check('やめると一覧へ戻り、パッシングのボタンが残らない', q.s === 'battle' && !q.b && q.f === 0, q);
+      await page.evaluate(() => window.__circuit.ui.show('garage')); check('ガレージで自分の車が出る', await page.evaluate(() => window.__circuit.G.kind === 'show' && window.__circuit.models[0].def.id === window.__circuit.bui.career.car));
+      await page.evaluate(() => { const g = window.__circuit; g.ui.records.addLap({ time: 60, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'osaka' }); g.ui.records.addLap({ time: 100, car: 'mr', color: 0, weather: 'dry', timeOfDay: 'day', course: 'aomisaki' }); });
+      await startRace(page, { mode: 'time', course: 'aomisaki', laps: 0, opponents: 0 }); check('蒼岬に戻れる・気力の表示が残らない', await page.evaluate(() => window.__circuit.T.id === 'aomisaki' && !window.__circuit.G.B));
+      check('ページのエラーなし', errs.length === 0, errs); await page.goto(BASE); check('メニューのベストは蒼岬の記録だけ', await page.evaluate(() => document.querySelector('a.game[href*="circuit"]').textContent.includes('1:40.000'))); await ctx.close();
+    },
+  },
+  {
+    id: 'NW10', tier: 'full', title: 'サーキット：環状バトル：iPhone 15 縦横で画面のボタンが 44px 以上・はみ出さない・走る画面の気力の表示と指のボタンが重ならない・こわれた保存でも開ける', timeout: 240000,
+    async run({ browser, check }) {
+      for (const [k, v] of PHONES().entries()) {
+        const { ctx, page, errs } = await openC(browser, 'NW10 ' + v.label, { v, touch: true, store: { 'circuit.battleNote': '1', 'circuit.career': k ? '{"money":-5,"car":"zz","owned":[1],"beaten":"x"}' : '[1,2' } });
+        await page.evaluate(() => window.__circuit.stop());
+        for (const [s, d] of [['battle', {}], ['rival', { id: 'aoki' }], ['garage', { tab: 'part' }], ['garage', { tab: 'car' }]]) {
+          const r = await page.evaluate(async ([n, q]) => { const g = window.__circuit; g.ui.show(n, q); await new Promise((x) => setTimeout(x, 250)); const sc = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true; return false; }, bad = [];
+            const bs = [...document.querySelectorAll('.cr button')].filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).visibility !== 'hidden'); for (const e of bs) { const b = e.getBoundingClientRect(); if (b.width < 43.5 || b.height < 43.5 || b.left < -1 || b.right > innerWidth + 1 || (!sc(e) && (b.top < -1 || b.bottom > innerHeight + 1))) bad.push([e.textContent.slice(0, 12), Math.round(b.width), Math.round(b.height)]); } return { n: bs.length, bad, sw: document.documentElement.scrollWidth <= innerWidth }; }, [s, d]);
+          check(`${v.label} ${s} ${d.tab || ''}：ボタン ${r.n} 個`, r.n > 1 && !r.bad.length && r.sw, r.bad.slice(0, 5));
+        }
+        await startRace(page, { mode: 'battle', course: 'osaka', rivals: ['aoki', 'akaki'], time: 'night' });
+        const o = await page.evaluate(() => { const g = window.__circuit; g.world.update = () => {}; const P = g.input.poll; for (let i = 0; i < 20; i++) g.advance(1 / 15); g.input.setPassingVisible(true, true); const vis = (e) => { const b = e.getBoundingClientRect(); return b.width && getComputedStyle(e).visibility !== 'hidden' ? b : null; }, bs = [...document.querySelectorAll('.crt .b')].map((e) => [e.className, vis(e)]).filter((x) => x[1]);
+          const hit = [], ov = (a, b, m = 0) => a.left < b.right + m && b.left < a.right + m && a.top < b.bottom + m && b.top < a.bottom + m; for (let i = 0; i < bs.length; i++) { if (bs[i][1].left < 0 || bs[i][1].right > innerWidth || bs[i][1].bottom > innerHeight) hit.push(['外', bs[i][0]]); for (let j = i + 1; j < bs.length; j++) if (ov(bs[i][1], bs[j][1])) hit.push([bs[i][0], bs[j][0]]); }
+          const w = document.createTreeWalker(document.querySelector('.cr'), NodeFilter.SHOW_TEXT), small = []; while (w.nextNode()) { const e = w.currentNode.parentElement; if (!w.currentNode.nodeValue.trim() || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden' || +getComputedStyle(e).opacity === 0) continue; const b = e.getBoundingClientRect(); if (parseFloat(getComputedStyle(e).fontSize) < 11.99) small.push(w.currentNode.nodeValue.trim()); for (const [n, q] of bs) if (ov(b, q) && !e.closest('.crt')) hit.push([w.currentNode.nodeValue.trim().slice(0, 10), n]); } return { n: bs.length, hit, small, txt: document.querySelector('.cr').textContent.includes('長堀の蒼き残像') }; });
+        check(`${v.label} 走る画面：指のボタン ${o.n} 個どうし・文字と重ならない・画面の中・通り名が出る`, o.n >= 5 && !o.hit.length && o.txt, o.hit.slice(0, 6)); check(`${v.label} 走る画面：文字がすべて 12px 以上`, !o.small.length, o.small.slice(0, 5)); check('ページのエラーなし', !errs.length, errs); await ctx.close();
+      }
+    },
+  },
 ];

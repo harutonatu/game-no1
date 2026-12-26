@@ -214,8 +214,8 @@
     { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true },
     // ペンギンの スノードーム：3D。ベストは無い（noBest。カードに Best の行を出さない）。しさくちゅう の札つき（12/23 に外す）
     { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちと やまを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" },
-    // あおみさき サーキット：3D のカーレース。ベストは 1 周の自己最高（circuit.records。circuitBest で「1:43.210」）。実機の確かめが済むまで しさくちゅう の札つき
-    { name: "あおみさき サーキット", desc: "うみべの コースを はしる 3D の カーレース。レース・タイムアタック・フリー走行（iPhone 15 いじょう・パソコン）", url: "games/circuit/", bestText: () => circuitBest(), art: "circuit", tag: "しさくちゅう", bestWrap: true }
+    // あおみさき サーキット：3D のカーレース。ベストは 蒼岬の 1 周の自己最高（circuit.records。circuitBest で「1:43.210」）。実機の確かめが済むまで しさくちゅう の札つき
+    { name: "あおみさき サーキット", desc: "3D の カーレース。うみべの サーキットと、おおさかの 環状線で 走り屋と しょうぶ（iPhone 15 いじょう・パソコン）", url: "games/circuit/", bestText: () => circuitBest(), art: "circuit", tag: "しさくちゅう", bestWrap: true }
   ];
 
   // ===== 小さな絵（Canvas で描く。画像ファイルは使わない） =====
@@ -954,7 +954,7 @@
   function circuitBest() {
     try {
       const o = JSON.parse(localStorage.getItem("circuit.records") || "null");
-      const t = (o && Array.isArray(o.laps) ? o.laps : []).map((l) => l && l.time).filter((v) => typeof v === "number" && v >= 10 && v < 3600);
+      const t = (o && Array.isArray(o.laps) ? o.laps : []).filter((l) => l && l.course !== "osaka").map((l) => l.time).filter((v) => typeof v === "number" && v >= 10 && v < 3600);
       if (!t.length) return "";
       const ms = Math.round(Math.min(...t) * 1000);
       return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
