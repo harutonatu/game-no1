@@ -9,12 +9,12 @@
 <meta name="theme-color" content="#1b1f2e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="description" content="指で あそぶ 14こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
+<meta name="description" content="指で あそぶ 16こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ゆびあそび">
 <meta property="og:locale" content="ja_JP">
-<meta property="og:title" content="ゆびあそび｜指で あそぶ 14こ の ゲーム">
-<meta property="og:description" content="指で あそぶ 14こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
+<meta property="og:title" content="ゆびあそび｜指で あそぶ 16こ の ゲーム">
+<meta property="og:description" content="指で あそぶ 16こ の ゲーム。広告なし・登録なし。いろみずの パズル・はやおし・はしわたし など、1かい すこしで あそべます。">
 <meta property="og:url" content="https://harutonatu.github.io/game-no1/">
 <meta property="og:image" content="https://harutonatu.github.io/game-no1/icons/og-menu.png">
 <meta property="og:image:width" content="1200">
@@ -211,7 +211,11 @@
     { name: "ちきゅうを守れ！ほしくだき", nameParts: ["ちきゅうを守れ！", "ほしくだき"], desc: "おおきな ほしの まわりを じきが とびまわって こわすよ。ちきゅうに つくまでに こわしきれ！", url: "games/asteroid/", bestText: () => asteroidBest(), art: "asteroid", bestWrap: true },
     { name: "あまいものあつめ", desc: "ありんこが おなじ いろの おさとうを はこぶよ", url: "games/amai/", bestText: () => amaiBest(), art: "amai", bestWrap: true, bestSmall: true },
     // ぼくのまち：しさくちゅう（試作）の札つき（tag）。ベストは最大人口（machi.best。machiBest で「N にん」）
-    { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true }
+    { name: "ぼくのまち", desc: "みちと いえを おいて、まちを そだてよう。こんざつや よごれに きをつけて", url: "games/machi/", bestText: () => machiBest(), art: "machi", tag: "しさくちゅう", bestWrap: true },
+    // ペンギンの スノードーム：3D。ベストは無い（noBest。カードに Best の行を出さない）。しさくちゅう の札つき（12/23 に外す）
+    { name: "ペンギンの スノードーム", desc: "ゆきの ほしの まちと やまを、ペンギンが すいすい。タップした ところへ およいでいくよ（iPhone 15 いじょう）", url: "games/snowglobe/", noBest: true, art: "snowglobe", tag: "しさくちゅう" },
+    // あおみさき サーキット：3D のカーレース。ベストは 蒼岬の 1 周の自己最高（circuit.records。circuitBest で「1:43.210」）。実機の確かめが済むまで しさくちゅう の札つき
+    { name: "あおみさき サーキット", desc: "3D の カーレース。うみべの サーキットと、おおさかの 環状線で 走り屋と しょうぶ（iPhone 15 いじょう・パソコン）", url: "games/circuit/", bestText: () => circuitBest(), art: "circuit", tag: "しさくちゅう", bestWrap: true }
   ];
 
   // ===== 小さな絵（Canvas で描く。画像ファイルは使わない） =====
@@ -776,6 +780,55 @@
       R(7.9, 1.6, 2.0, 1.5, "#9a9a9a"); R(8.1, 1.8, 0.5, 0.5, "#6d6d6d"); R(9.0, 1.8, 0.5, 0.5, "#6d6d6d");   // こうば
       ctx.strokeStyle = "#8b5a2b"; ctx.lineWidth = Math.max(1.5, u * 0.03); ctx.strokeRect(ox + 1, oy + 1, u - 2, u - 2);
     },
+    // ペンギンの スノードーム：ガラスの球の中の大きな雪の星の上の方（家・教会・木）と、泳ぐペンギン、オーロラと三日月
+    snowglobe(ctx, w, h) {
+      const u = Math.min(w, h), cx = w / 2, cy = h / 2, R = u * 0.42, pr = R * 1.05, py = cy + R * 0.95;
+      const g = ctx.createLinearGradient(0, cy - R, 0, cy + R); g.addColorStop(0, "#1f2a5a"); g.addColorStop(1, "#4a5fa0");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.fill();                          // ガラスの球
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+      ctx.strokeStyle = "rgba(90,230,160,0.75)"; ctx.lineWidth = Math.max(2, u * 0.035); ctx.beginPath(); ctx.arc(cx - R * 0.1, cy + R * 0.6, R * 0.95, Math.PI * 1.15, Math.PI * 1.55); ctx.stroke();   // オーロラ
+      ctx.fillStyle = "#c9d4f0"; ctx.beginPath(); ctx.moveTo(cx - R, cy + R * 0.5); ctx.lineTo(cx - R * 0.55, cy + R * 0.1); ctx.lineTo(cx - R * 0.3, cy + R * 0.32); ctx.lineTo(cx + R * 0.1, cy - R * 0.05); ctx.lineTo(cx + R * 0.5, cy + R * 0.3); ctx.lineTo(cx + R, cy + R * 0.5); ctx.closePath(); ctx.fill();   // 山の稜線
+      ctx.fillStyle = "#f4f6ff"; ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2); ctx.fill();                  // 雪の星（上の方だけ見える）
+      const top = py - pr;
+      ctx.fillStyle = "#3a4a7a";
+      ctx.fillRect(cx - R * 0.55, top - R * 0.12, R * 0.22, R * 0.2); ctx.beginPath(); ctx.moveTo(cx - R * 0.6, top - R * 0.12); ctx.lineTo(cx - R * 0.44, top - R * 0.3); ctx.lineTo(cx - R * 0.28, top - R * 0.12); ctx.fill();   // 家
+      ctx.fillRect(cx + R * 0.25, top - R * 0.28, R * 0.2, R * 0.36); ctx.fillRect(cx + R * 0.31, top - R * 0.5, R * 0.08, R * 0.24);   // 教会
+      ctx.fillStyle = "#2f6f4a"; ctx.beginPath(); ctx.moveTo(cx + R * 0.02, top + R * 0.02); ctx.lineTo(cx + R * 0.1, top - R * 0.3); ctx.lineTo(cx + R * 0.18, top + R * 0.02); ctx.fill();   // 木
+      ctx.restore();
+      ctx.save(); ctx.translate(cx - R * 0.05, cy - R * 0.2); ctx.rotate(-0.25);
+      ctx.fillStyle = "#1c2233"; ctx.beginPath(); ctx.ellipse(0, 0, R * 0.34, R * 0.16, 0, 0, Math.PI * 2); ctx.fill();                      // ペンギンの体
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.ellipse(R * 0.02, R * 0.04, R * 0.24, R * 0.09, 0, 0, Math.PI * 2); ctx.fill();         // お腹
+      ctx.fillStyle = "#f08a2a"; ctx.beginPath(); ctx.moveTo(R * 0.3, -R * 0.03); ctx.lineTo(R * 0.46, R * 0.01); ctx.lineTo(R * 0.3, R * 0.05); ctx.closePath(); ctx.fill();   // くちばし
+      ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(R * 0.22, -R * 0.05, Math.max(1.2, R * 0.025), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#1c2233"; ctx.beginPath(); ctx.ellipse(-R * 0.05, R * 0.1, R * 0.2, R * 0.05, 0.5, 0, Math.PI * 2); ctx.fill();         // ひれ
+      ctx.restore();
+      ctx.fillStyle = "#fff3c0"; ctx.beginPath(); ctx.arc(cx + R * 0.55, cy - R * 0.62, R * 0.1, 0, Math.PI * 2); ctx.fill();                  // 三日月
+      ctx.fillStyle = "#2a3a78"; ctx.beginPath(); ctx.arc(cx + R * 0.6, cy - R * 0.65, R * 0.09, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      [[-0.6, -0.5], [-0.25, -0.75], [0.3, -0.35], [0.7, -0.1], [-0.7, 0.05], [0.05, -0.45]].forEach(([x, y]) => { ctx.beginPath(); ctx.arc(cx + R * x, cy + R * y, Math.max(1.2, R * 0.04), 0, Math.PI * 2); ctx.fill(); });
+      ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.lineWidth = Math.max(1.5, u * 0.02); ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+    },
+    // あおみさき サーキット：海と山を背にしたコースと、後ろから見た赤い車（白い 2 本線・羽・尾灯）
+    circuit(ctx, w, h) {
+      const u = Math.min(w, h), ox = (w - u) / 2, oy = (h - u) / 2, X = (v) => ox + u * v, Y = (v) => oy + u * v;
+      const P = (c, pts) => { ctx.fillStyle = c; ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)))); ctx.closePath(); ctx.fill(); };
+      ctx.save(); ctx.beginPath(); ctx.rect(ox, oy, u, u); ctx.clip();
+      const g = ctx.createLinearGradient(0, oy, 0, Y(0.45)); g.addColorStop(0, "#3f86c8"); g.addColorStop(1, "#d8ecf5"); ctx.fillStyle = g; ctx.fillRect(ox, oy, u, u);   // 空
+      P("#7fa08a", [[0, 0.44], [0.16, 0.26], [0.3, 0.36], [0.44, 0.22], [0.62, 0.44]]);   // 山
+      P("#2f7fa6", [[0.5, 0.42], [1, 0.42], [1, 0.52], [0.5, 0.52]]);                       // 海
+      P("#5d9a4c", [[0, 0.44], [1, 0.5], [1, 1], [0, 1]]);                                   // 草
+      P("#4c5157", [[0.47, 0.45], [0.55, 0.45], [1.12, 1], [-0.12, 1]]);                     // 道
+      for (let i = 0; i < 6; i++) { const a = i / 6, b = (i + 1) / 6, f = (t) => 0.45 + 0.55 * t * t, ex = (t) => 0.55 + 0.57 * t * t; P(i % 2 ? "#ffffff" : "#d83a34", [[ex(a), f(a)], [ex(b), f(b)], [ex(b) + 0.07 * b, f(b)], [ex(a) + 0.07 * a, f(a)]]); }   // 縁石
+      ctx.fillStyle = "rgba(0,0,0,0.35)"; ctx.beginPath(); ctx.ellipse(X(0.5), Y(0.88), u * 0.31, u * 0.05, 0, 0, Math.PI * 2); ctx.fill();   // 影
+      P("#17191d", [[0.24, 0.76], [0.34, 0.76], [0.34, 0.9], [0.24, 0.9]]); P("#17191d", [[0.66, 0.76], [0.76, 0.76], [0.76, 0.9], [0.66, 0.9]]);   // タイヤ
+      P("#22303c", [[0.36, 0.52], [0.64, 0.52], [0.7, 0.64], [0.3, 0.64]]);                  // 窓
+      P("#d3202c", [[0.28, 0.62], [0.72, 0.62], [0.78, 0.7], [0.76, 0.82], [0.24, 0.82], [0.22, 0.7]]);   // 車体
+      P("#ffffff", [[0.4, 0.62], [0.47, 0.62], [0.47, 0.82], [0.4, 0.82]]); P("#ffffff", [[0.53, 0.62], [0.6, 0.62], [0.6, 0.82], [0.53, 0.82]]);   // 2 本線
+      P("#ff8a70", [[0.24, 0.7], [0.38, 0.7], [0.38, 0.735], [0.24, 0.735]]); P("#ff8a70", [[0.62, 0.7], [0.76, 0.7], [0.76, 0.735], [0.62, 0.735]]);   // 尾灯
+      P("#20242a", [[0.26, 0.8], [0.74, 0.8], [0.7, 0.86], [0.3, 0.86]]);
+      P("#b01822", [[0.2, 0.53], [0.8, 0.53], [0.8, 0.57], [0.2, 0.57]]); P("#20242a", [[0.33, 0.57], [0.36, 0.57], [0.36, 0.63], [0.33, 0.63]]); P("#20242a", [[0.64, 0.57], [0.67, 0.57], [0.67, 0.63], [0.64, 0.63]]);   // 羽
+      ctx.restore();
+    },
     // 絵が用意されていないゲーム用：頭文字のタイル
     fallback(ctx, w, h, game) {
       const m = Math.round(w * 0.12);
@@ -896,6 +949,16 @@
   function machiBest() {
     const n = readBest("machi.best");
     return n ? `${n.toLocaleString()} にん` : "";
+  }
+  // あおみさき サーキット：circuit.records の laps の中のいちばん速い time（秒）を「1:43.210」で。壊れた記録・10 秒より短い・1 時間以上は数えない
+  function circuitBest() {
+    try {
+      const o = JSON.parse(localStorage.getItem("circuit.records") || "null");
+      const t = (o && Array.isArray(o.laps) ? o.laps : []).filter((l) => l && l.course !== "osaka").map((l) => l.time).filter((v) => typeof v === "number" && v >= 10 && v < 3600);
+      if (!t.length) return "";
+      const ms = Math.round(Math.min(...t) * 1000);
+      return `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
+    } catch (e) { return ""; }
   }
   function seizaiBest() {
     try {
@@ -1049,7 +1112,7 @@
     best.append(label, val);
     info.append(name, desc);
     if (game.tag) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = game.tag; info.appendChild(tg); }
-    info.appendChild(best);
+    if (!game.noBest) info.appendChild(best);   // noBest：Best の行を出さない
     let stars = null;
     if (game.starsRow) { stars = document.createElement("div"); stars.className = "stars"; stars.hidden = true; info.appendChild(stars); }
     const go = document.createElement("span");
@@ -1121,7 +1184,7 @@
       const at = game.starsRow && text ? text.indexOf(" \u2605") : -1;
       val.textContent = at > 0 ? text.slice(0, at) : (text || "まだ記録なし");
       if (stars) { stars.hidden = at <= 0; stars.textContent = at > 0 ? text.slice(at + 1).replace("ぜんぶで\u00a0", "ぜんぶで ") : ""; }
-      a.setAttribute("aria-label", `${game.name}${game.tag ? `（${game.tag}）` : ""}：${game.desc}。${game.bestText || game.stats ? "" : "ベスト "}${text || "まだ記録なし"}`);
+      a.setAttribute("aria-label", `${game.name}${game.tag ? `（${game.tag}）` : ""}：${game.desc}。${game.noBest ? "" : `${game.bestText || game.stats ? "" : "ベスト "}${text || "まだ記録なし"}`}`);
     });
   }
   function paintAll() { rows.forEach(({ game, cv }) => paint(cv, game)); }

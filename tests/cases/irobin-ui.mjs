@@ -2785,7 +2785,7 @@ export const tests = [
         const menuOf = async (book) => {
           await seed(page, { 'irobin.best': '12', 'irobin.book': book, 'zenmai.progress': J({ stars: { z01: 3 }, unlocked: 2 }) });
           await page.goto(BASE); await wait(page, 200);
-          return page.evaluate(() => [...document.querySelectorAll('a.game')].map((a) => { const b = a.querySelector('.best b'), sr = a.querySelector('.stars'), lh = parseFloat(getComputedStyle(b).lineHeight) || 20; return { url: a.getAttribute('href'), t: b.textContent + (sr && !sr.hidden ? ' ' + sr.textContent : ''), lines: Math.round(b.getBoundingClientRect().height / lh), fit: b.scrollWidth <= b.clientWidth + 0.5 }; }));
+          return page.evaluate(() => [...document.querySelectorAll('a.game')].filter((a) => a.querySelector('.best b')).map((a) => { const b = a.querySelector('.best b'), sr = a.querySelector('.stars'), lh = parseFloat(getComputedStyle(b).lineHeight) || 20; return { url: a.getAttribute('href'), t: b.textContent + (sr && !sr.hidden ? ' ' + sr.textContent : ''), lines: Math.round(b.getBoundingClientRect().height / lh), fit: b.scrollWidth <= b.clientWidth + 0.5 }; }));
         };
         const m1 = await menuOf(J({ v: 1, a: {}, s: { 1: [3, 9], 2: [2, 30] }, last: 2 }));
         const ib = m1.find((x) => x.url === 'games/irobin/') || {};

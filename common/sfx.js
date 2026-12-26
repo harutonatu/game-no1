@@ -16,6 +16,7 @@
  *   const sfx = YubiSfx.create("asteroid"); // ちきゅうを守れ！ほしくだき（shot(w)/crack(n)/break(mat)/chunk(n)/absorb/up/evolve/unlock/swap/clear/glow/lost/boss/deny）
  *   const sfx = YubiSfx.create("machi");    // ぼくのまち（select/place/road/rail/green/erase/deny/grow/rank/voice(good)/good/oops。start/best/toggle は共通）
  *   const sfx = YubiSfx.create("amai");     // あまいものあつめ（place/nest/empty/clear/open/thaw/deny/undo/stuck/hint）
+ *   const sfx = YubiSfx.create("snowglobe"); // ペンギンの スノードーム（swim/light(k)/suzu/snowman/kane/shake。start/best/toggle は共通）
  *   const sfx = YubiSfx.create("menu");    // メニュー（共通の音だけ）
  *   sfx.play(name, arg) / sfx.unlock() / sfx.toggle() / sfx.on / sfx.buzz(pattern)
  *
@@ -46,6 +47,7 @@
   // break は 0.05 秒・absorb は 0.1 秒に 1 回まで。clear・bounce・deny は ほかのゲームにも同じ名前があるので、このゲームだけに効かせる
   // ぼくのまちだけの間引き（約束 §9）。なぞって たくさん置くときは place・road を 0.06 秒あける。grow は 0.5 秒あける（寄っていて見えている所だけ main が鳴らす）
   const GAP_MACHI = { place: 0.06, road: 0.06, rail: 0.06, green: 0.06, erase: 0.06, grow: 0.5, deny: 0.2, voice: 0.5, select: 0.03 };
+  const GAP_SNOW = { swim: 0.2, light: 0.6, suzu: 0.8, snowman: 0.8, shake: 0.9, kane: 1.5 };
   const GAP_ASTEROID = { shot: 0.12, crack: 0.08, break: 0.05, chunk: 0.12, absorb: 0.1, up: 0.05, glow: 0.12, lost: 1, deny: 0.2, boss: 1, evolve: 0.2, unlock: 0.3, swap: 0.1, clear: 0.5 };
 
   function create(game, opts) {
@@ -780,9 +782,19 @@
       hint: () => { const t = N(); bell(E6, t, { vol: 0.03, decay: 0.2 }); bell(G6, t + 0.07, { vol: 0.026, decay: 0.22 }); }
     };
 
+    // ペンギンの スノードーム：やわらかい小さな音だけ（vol 0.03〜0.07）。light(k) は k 個目の灯りで少しずつ高くなる
+    const SNOWGLOBE = {
+      swim: () => partial(330, N(), 0.25, { from: 220, fromT: 0.25, vol: 0.04, a: 0.04 }),   // 低めの ふわっ（220→330Hz）
+      light: (k) => { const t = N(); const f = [E5, G5, A5, C6, E6][Math.max(0, Math.min(4, (k | 0) % 5))]; bell(f, t, { vol: 0.05, decay: 0.28 }); },
+      suzu: () => { const t = N(); bell(G6, t, { vol: 0.045, decay: 0.35 }); bell(E6, t + 0.09, { vol: 0.04, decay: 0.4 }); },
+      snowman: () => { const t = N(); mallet(G5, t, { vol: 0.06, decay: 0.12 }); mallet(C6, t + 0.08, { vol: 0.06, decay: 0.28 }); },
+      kane: () => { const t = N(); bell(C5, t, { vol: 0.05, decay: 0.7 }); bell(G5 / 2, t + 0.22, { vol: 0.05, decay: 0.8 }); },
+      shake: () => { const t = N(); [0, 0.07, 0.14, 0.22].forEach((d, i) => bell(i % 2 ? E6 : G6, t + d, { vol: 0.035, decay: 0.3 })); }
+    };
+
     const table = Object.assign({}, COMMON,
-      game === "blocks" ? BLOCKS : (game === "tiles" || game === "2048") ? TILES : game === "kiritori" ? KIRI : game === "irocode" ? IROCODE : game === "pikatto" ? PIKATTO : game === "zenmai" ? ZENMAI : game === "hashi" ? HASHI : game === "irobin" ? IROBIN : game === "matomete" ? MATOMETE : game === "michibiki" ? MICHIBIKI : game === "seizai" ? SEIZAI : game === "asteroid" ? ASTEROID : game === "amai" ? AMAI : game === "machi" ? MACHI : {});
-    const gap = game === "machi" ? Object.assign({}, GAP, GAP_MACHI) : game === "amai" ? Object.assign({}, GAP, GAP_AMAI) : game === "michibiki" ? Object.assign({}, GAP, GAP_MICHIBIKI) : game === "seizai" ? Object.assign({}, GAP, GAP_SEIZAI) : game === "asteroid" ? Object.assign({}, GAP, GAP_ASTEROID) : GAP;
+      game === "blocks" ? BLOCKS : (game === "tiles" || game === "2048") ? TILES : game === "kiritori" ? KIRI : game === "irocode" ? IROCODE : game === "pikatto" ? PIKATTO : game === "zenmai" ? ZENMAI : game === "hashi" ? HASHI : game === "irobin" ? IROBIN : game === "matomete" ? MATOMETE : game === "michibiki" ? MICHIBIKI : game === "seizai" ? SEIZAI : game === "asteroid" ? ASTEROID : game === "amai" ? AMAI : game === "machi" ? MACHI : game === "snowglobe" ? SNOWGLOBE : {});
+    const gap = game === "snowglobe" ? Object.assign({}, GAP, GAP_SNOW) : game === "machi" ? Object.assign({}, GAP, GAP_MACHI) : game === "amai" ? Object.assign({}, GAP, GAP_AMAI) : game === "michibiki" ? Object.assign({}, GAP, GAP_MICHIBIKI) : game === "seizai" ? Object.assign({}, GAP, GAP_SEIZAI) : game === "asteroid" ? Object.assign({}, GAP, GAP_ASTEROID) : GAP;
     const group = game === "seizai" ? GROUP_SEIZAI : {};
 
     return {

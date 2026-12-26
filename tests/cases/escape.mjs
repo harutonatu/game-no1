@@ -1,5 +1,5 @@
 // E: メニューへ戻れる（閉じ込めがない）。どの画面・どのカードからも出口があること
-import { BASE, GAME_COUNT, GAME_URLS, T48, BLK, KIRI, view, custom, newPage, seed, open2048, ST, cardText, overlayShown, stateOf, cardReach, sleep, wait, touch, kiriSnap, kiriStart } from '../lib.mjs';
+import { BASE, GAME_COUNT, BEST_COUNT, GAME_URLS, T48, BLK, KIRI, view, custom, newPage, seed, open2048, ST, cardText, overlayShown, stateOf, cardReach, sleep, wait, touch, kiriSnap, kiriStart } from '../lib.mjs';
 const V = () => view('i13', 'p', 'app');
 const OVER = [2, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 2];
 const WIN = [2048, 4, 2, 4, 4, 2, 4, 2, 2, 4, 2, 4, 4, 2, 4, 0];
@@ -288,7 +288,7 @@ export const tests = [
         await page.goto(BASE); await sleep(80);
         const got = await hrefs(page);
         const best = await page.evaluate(() => [...document.querySelectorAll('.best b')].filter((b) => b.textContent).length);
-        if (JSON.stringify(got) !== JSON.stringify(want) || best !== GAME_COUNT) bad.push({ label, got, best });
+        if (JSON.stringify(got) !== JSON.stringify(want) || best !== BEST_COUNT) bad.push({ label, got, best });
       }
       check(`(c) 壊れた yubi.recent（${cases.map((c) => c[0]).join('・')}）でも落ちず、使える分だけで並ぶ`, bad.length === 0, bad);
       // 壊れた保存（いまは「GAMES より長い」）のまま押すと、使える url だけ・重複なしで先頭に入れて保存し直す
