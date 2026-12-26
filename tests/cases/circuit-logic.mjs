@@ -97,7 +97,7 @@ export const tests = [
         const x = go(c, every, wet);
         check(`${G.CARS[c].name}・${name}：1 周 ${x.t?.toFixed(1)} 秒・壁 ${x.hits} 回・勝手なブレーキ ${(x.brk * 100).toFixed(0)}%（15% 以下。直す前は 29〜42%）・急減速 ${x.dec.toFixed(2)}G`, x.t > 80 && x.hits <= maxHits && x.brk <= 0.15 && x.dec <= 1.05, x);
       }
-      const w = steerRates(130 / 3.6); check(`130km/h でもボタンを押して 0.25 秒以内に切りきる（${(w.top / w.up).toFixed(2)} 秒。直す前は 0.34 秒）`, w.top / w.up <= 0.25, w);
+      const w = steerRates(130 / 3.6); check(`130km/h でボタンを押してから切りきるまで 0.3〜0.4 秒（${(w.top / w.up).toFixed(2)} 秒。0.17 秒からユーザーが 2 倍に決めた 2026-12-26）`, w.top / w.up >= 0.3 && w.top / w.up <= 0.4, w);
     },
   },
 ];

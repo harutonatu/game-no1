@@ -60,7 +60,7 @@ const I = {
 };
 
 // 左右ボタン・キーのハンドル（v は m/s）：top＝切れる上限、up＝切る速さ、dn＝戻す速さ（1 秒あたり）。速いほどゆっくり切る
-export const steerRates = (v) => ({ top: 1 - .34 * clamp((v - 12) / 58, 0, 1), up: 2.6 + 6 / (1 + v * v / 900), dn: 6 + 3 / (1 + v / 25) });
+export const steerRates = (v) => ({ top: 1 - .34 * clamp((v - 12) / 58, 0, 1), up: 1.3 + 3 / (1 + v * v / 900), dn: 6 + 3 / (1 + v / 25) });
 
 export function createInput({ el, getSettings } = {}) {
   el = el || document.body;
