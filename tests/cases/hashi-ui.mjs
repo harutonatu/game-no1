@@ -1576,4 +1576,16 @@ export const tests = [
       }
     },
   },
+  {
+    id: 'HW24', tier: 'full', title: 'ハシわたり ベストを古い数で上書きしない（X-28）：開いたまま保存のベストが 500 に進んでも、渡ったとき・ページを離れるときに下げない・「ベスト こうしん」にしない',
+    async run({ browser, check }) {
+      const { ctx, page } = await openH(browser, 'HW24');
+      await page.evaluate(() => localStorage.setItem('hashi.best', '500'));
+      await holdLen(page, (await lens(page)).perfect); const { s } = await settle(page);
+      check(`渡っても保存は 500 のまま（${await stored(page, 'hashi.best')}）・画面のベストも 500（${s.best}）`, (await stored(page, 'hashi.best')) === '500' && s.score > 0 && s.best === 500, s);
+      await page.evaluate(() => { localStorage.setItem('hashi.best', '600'); window.dispatchEvent(new Event('pagehide')); });
+      check('ページを離れるときも 600 のまま', (await stored(page, 'hashi.best')) === '600', await stored(page, 'hashi.best'));
+      await ctx.close();
+    },
+  },
 ];

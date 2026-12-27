@@ -310,6 +310,8 @@ const M = [
   ['MB79 いろびん：ボタン「なかよしちょう」の印を付けない（IB-48）', '見た目', 'games/irobin/main.js', 'data-cmd="book">${BOOK_ICON}なかよしちょう', 'data-cmd="book">なかよしちょう'],
   ['MB80 いろびん：なかよしちょうに「いま：○○」を出さない（IB-56）', '見た目', 'games/irobin/main.js', 'if (step > 0 && items[step - 1]) fillParts(nowEl,', 'if (false) fillParts(nowEl,'],
   ['MB81 いろびん：画面より高いカードを詰めない（SE の Safari で帯に隠れる。IB-47）', '見た目', 'games/irobin/main.js', '    c.dataset.tight = "1";\n', ''],
+  ['MB84 いろびん：クリアのとき保存のベストを読み直さない（X-28。見つける：BW41）', '保存', 'games/irobin/main.js', 'best = Math.max(best, safeCall(() => L.validateBest(readKey(KEY_BEST)), 0) || 0);', ';'],
+  ['MH34 ハシわたり：ベストを書く前に保存を読み直さない（X-28。見つける：HW24）', '保存', 'games/hashi/main.js', 'best = Math.max(best, L.validateBest(readKey(KEY_BEST)));', ';'],
   ['MB82 いろびん：詰めてもまだ高いクリアのカードで手数の行を隠さない（IB-47）', '見た目', 'games/irobin/main.js', 'if (overlayKind === "clear" && over()) c.dataset.tight = "2";', ''],
   ['MB83 いろびん：SE 横で詰めた なかよしちょうを 3 列にしない（IB-49）', '見た目', 'games/irobin/index.html', '#card[data-kind="book"][data-tight] ul.book { grid-template-columns: repeat(3, minmax(0, 1fr));', '#card[data-kind="book"][data-tight] ul.book { grid-template-columns: repeat(2, minmax(0, 1fr));'],
   ['MQ41 まとめてポン：pageshow で終わりのカードの押せない見た目を外さない（ミチビキ空港 §19 A3 の横展開）', '誤タップ', 'games/matomete/main.js', '    if (overlayKind !== "over") return;\n    const unlock', '    return;\n    const unlock'],

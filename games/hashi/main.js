@@ -131,7 +131,9 @@
   function renderStageLabel() { el.stageWrap.setAttribute("aria-label", tap ? STAGE_LABEL_TAP : STAGE_LABEL_HOLD); }
   // 読み上げ（#sr、aria-live=polite）：結果ごとに1文だけ入れる。#hint の「元に戻す」は読ませない
   function announce(text) { el.sr.textContent = text; }
-  const saveBest = () => writeKey(KEY_BEST, String(best));
+  // X-28：保存のほうが大きければ合わせる（覚えていた古い数で上書きしない）
+  const syncBest = () => { best = Math.max(best, L.validateBest(readKey(KEY_BEST))); };
+  const saveBest = () => { syncBest(); return writeKey(KEY_BEST, String(best)); };
   const helpSeen = () => readKey(KEY_HELP) === "1";
 
   // ===== タイマー（later / clearLater / runId） =====
@@ -596,6 +598,7 @@
     el.score.classList.add("bump");
   }
   function updateBest() {
+    syncBest();
     const r = L.recordBest(best, run.score);
     if (r.improved) {
       best = r.best;
