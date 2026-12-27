@@ -1737,6 +1737,22 @@ export const tests = [
     },
   },
   {
+    id: 'AW55', tier: 'full', title: 'あまいもの ベストの見直し（2026-12-27。ユーザー「ふつうモードで221面が選べません」）：①ベスト 219 でも 220 面の絵がクリア済みなら 221 面を選べる ②開いたまま記録が進んでも、面えらびで気づく ③前の面をクリアしても、進んだベストを古い数で上書きしない',
+    async run({ browser, check }) {
+      const PO = await (async () => { const { ctx, page } = await openG(browser, 'AW55 絵'); const ids = await page.evaluate(() => window.AmaiLogic.PICTURE_ORDER.map((x) => x.id)); await ctx.close(); return ids; })();
+      const book = (n) => J({ v: 1, got: Object.fromEntries(PO.slice(0, n).map((id) => [id, 1])) });
+      const { ctx, page } = await openG(browser, 'AW55', { extra: { 'amai.best': '219', 'amai.book': book(220), 'amai.save': null } });
+      const top = async () => { await page.click('#selectBtn'); await wait(page, 150); const r = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#card ul.levels li')].filter((l) => l.dataset.open === '1').map((l) => Number(l.dataset.level)))); await clickCmd(page, 'close'); await wait(page, 150); return r; };
+      const t1 = await top(); check(`① 221 面まで選べる（${t1}）`, t1 === 221, t1);
+      await page.evaluate(() => localStorage.setItem('amai.best', '230'));
+      const t2 = await top(); check(`② 開いたまま記録が 230 に進んだら 231 面まで選べる（${t2}）`, t2 === 231, t2);
+      await page.evaluate(() => { localStorage.setItem('amai.best', '240'); window.AmaiGame.setLevel(1); });
+      const sol = await solutionOf(page); for (const c of sol) { await settleG(page); await pressCol(page, c); } await skipG(page); await wait(page, 300);
+      const b3 = await stored(page, 'amai.best'); check(`③ 1 面をクリアしてもベストは 240 のまま（${b3}）`, b3 === '240', [b3, (await gs(page)).phase]);
+      await ctx.close();
+    },
+  },
+  {
     id: 'AW29', tier: 'full', title: 'あまいもの 花輪：1手もどし なしでクリアした面（amai.clean。さかのぼって付く）にだけ、面えらびの一覧とずかんの両方で花輪（.wreath・読み上げ「1手もどし なし」）。ずかんに無い絵・鍵つきの面には付けない。もどさずにクリアするとその面に付く。壊れた amai.clean・amai.book でも落ちない',
     async run({ browser, check }) {
       const { ctx, page } = await openG(browser, 'AW29');

@@ -2049,6 +2049,17 @@
     } catch (e) { return 0; }
   }
 
+  // ベストの見直し（2026-12-27。ユーザー「ふつうモードで221面が選べません」）：保存のベストより先の面の絵が ずかんで もう クリア済みなら、
+  // クリア済みが続くところまで進める（1〜350 面。間が空いたら止まる）。下げることはない。壊れた値でも例外を出さない
+  function healBest(best, book) {
+    let b = validateBest(best);
+    try {
+      const g = bookOf(book), n = Math.min(BASE_PICTURES, PICTURE_ORDER.length);
+      while (b < n && gotOf(g, PICTURE_ORDER[b].id) > 0) b++;
+    } catch (e) { /* そのまま */ }
+    return b;
+  }
+
   // 面えらび（2026-11-03。計画書 docs/plans/amai-select.md §1）：選べるのは 1〜ベスト＋1 面。
   // 一覧に並べるのは 1〜350 面（BASE_PICTURES。絵が 1 枚ずつ決まっている面）。ベスト＋1 が 351 面より先なら、
   // その 1 面だけを「つづき」として別に出す（一覧を長くしない）。壊れたベストは 0（1 面だけ選べる）。例外を出さない
@@ -2166,7 +2177,7 @@
     makeHintPlan, hintSearch, hintCands, hintBound, HINT_STEPS, HINT_CHILD_LIMIT, HINT_BUDGET, HINT_DEEP_CAP, HINT_DEEP_LIMIT, HINT_LOOK_DEPTH, HINT_LOOK_LIMIT,
     validateSave, makeSave, pictureSig, saveFits, validateChal, makeChal,
     validateBest, recordBest, validateBook, addToBook, bookCount, validateClean, addClean, hasClean, validateGold, addGold, hasGold,
-    levelChoices, canSelect,
+    levelChoices, canSelect, healBest,
     validateFlag, colorName,
     TICKET_CAP, TICKET_HOUR, TICKET_MIN, SAVE_KEY_TICKET,
     localParts, ticketDay, isDateStr, dayDiff, validateTicket, refreshTicket, makeTicket,
