@@ -589,6 +589,11 @@
       return isCount(n) ? n : 0;
     } catch (e) { return 0; }
   }
+  // X-29：保存のほうが大きければ合わせる（開いたままの古いページが、覚えていた古い数で上書きしない・「更新」と言わない）
+  function syncBest() {
+    const kept = loadBest();
+    if (kept > best) { best = kept; bestAtStart = Math.max(bestAtStart, kept); }
+  }
   function saveBest() {
     if (stale) return;
     try { localStorage.setItem(KEY_BEST, String(best)); } catch (e) { /* 保存できない環境では無視 */ }
@@ -796,6 +801,7 @@
     grid = res.grid;
     score += res.gained;
     moves++;
+    if (score > best) syncBest();
     if (score > best) { best = score; saveBest(); }
     // 過去のベスト（ゲーム開始時点）を初めて上回った瞬間（初めて遊ぶとき＝ベスト0 は除く）
     const beatBest = !bestFlashed && bestAtStart > 0 && score > bestAtStart;
