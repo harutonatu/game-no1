@@ -1275,6 +1275,9 @@ export const tests = [
       check('canSelect：ベスト 200 なら 201 面まで・202 面は選べない', L.canSelect(200, 201) === true && L.canSelect(200, 150) === true && L.canSelect(200, 202) === false, null);
       check('canSelect：ベスト 250 なら 251 面まで・252 面は選べない', L.canSelect(250, 251) === true && L.canSelect(250, 230) === true && L.canSelect(250, 252) === false, null);
       check('canSelect：ベスト 280 なら 281 面まで・282 面は選べない・ベスト 350 なら 351 面まで・352 面は選べない', L.canSelect(280, 281) === true && L.canSelect(280, 282) === false && L.canSelect(350, 351) === true && L.canSelect(350, 300) === true && L.canSelect(350, 352) === false, null);
+      // ベストの見直し（2026-12-27。ユーザー「ふつうモードで221面が選べません」）
+      const bk = (...ns) => ({ v: 1, got: Object.fromEntries(ns.map((n) => [L.PICTURE_ORDER[n - 1].id, 1])) }), hb = (b, k) => L.healBest(b, JSON.stringify(k));
+      check('healBest：クリア済みが続くところまで進める・間が空いたら止まる・下げない・350 で止まる・壊れた値で落ちない', hb('219', bk(220)) === 220 && hb(219, bk(220, 221, 223)) === 221 && hb(219, bk(221)) === 219 && hb(300, bk(1, 2)) === 300 && hb(349, bk(350, 1)) === 350 && hb(360, bk(1)) === 360 && L.healBest('x', '{') === 0 && L.healBest(5, null) === 5, [hb('219', bk(220)), hb(219, bk(220, 221, 223)), hb(219, bk(221)), hb(349, bk(350, 1))]);
       check('canSelect：壊れたベストでも 1 面は選べ、2 面は選べない', L.canSelect('x', 1) === true && L.canSelect('x', 2) === false && L.canSelect(undefined, 1) === true, null);
       check('canSelect：16 桁の上限の面', L.canSelect(M, M) === true && L.canSelect(M - 1, M) === true && L.canSelect(M - 2, M) === false, null);
     },

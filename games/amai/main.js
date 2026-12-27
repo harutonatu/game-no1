@@ -164,6 +164,12 @@
 
   let best = safeCall(() => L.validateBest(readKey(KEY_BEST)), 0) || 0;
   const readBook = () => safeCall(() => L.validateBook(readKey(KEY_BOOK)), null) || { got: {} };
+  // ベストを読み直す：メモリ・保存・ずかんのうち一番先（下げない）。長く開いたままの古いページでも、進んだぶんを見落とさない・上書きで戻さない
+  function syncBest() {
+    const kept = safeCall(() => L.validateBest(readKey(KEY_BEST)), 0) || 0;
+    best = safeCall(() => L.healBest(Math.max(best, kept), readBook()), best) || 0;
+  }
+  syncBest();
   const bookCountNow = () => safeCall(() => L.bookCount(readKey(KEY_BOOK)), 0) || 0;
   const ORDER = Array.isArray(L.PICTURE_ORDER) ? L.PICTURE_ORDER : [];
   const inOrder = (id) => ORDER.some((p) => p && p.id === id);
@@ -1345,6 +1351,7 @@
       nextPick = safeCall(() => L.pickPicture(next, book), null);
     } else if (!custom) {
       // テストの局面（setState）では amai.best・amai.book・amai.clean を書かない
+      syncBest();
       const r = safeCall(() => L.recordBest(best, level), null) || { best, improved: false };
       improved = !!r.improved;
       best = r.best;
@@ -1714,6 +1721,7 @@
     if (overlay !== null || rescuing) return;
     flush();
     if (overlay !== null) return;   // 待っていた続きがクリア・うごかせないのカードを出した：その上に重ねない
+    syncBest();
     safeCall(() => render.pause());
     const ch = choices();
     const book = readBook();

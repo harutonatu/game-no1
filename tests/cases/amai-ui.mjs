@@ -1266,6 +1266,8 @@ export const tests = [
       check(`閉じると続きから進む（t ${b.t} → ${c.t}）`, c.overlay === null && c.t > b.t, c);
       // クリアするとずかんに入って回数が増える
       await gotoG(page, { 'amai.save': null, 'amai.book': J({ v: 1, got: { [order[0].id]: 1 } }) });
+      const s2 = await gs(page); check(`ベストも途中も無く 1 面の絵だけクリア済みなら、続きの 2 面から始まる（v108。${s2.level}）`, s2.level === 2, s2.level);
+      await page.evaluate(() => window.AmaiGame.setLevel(1));
       await solveToClear(page);
       const bk = JSON.parse((await stored(page, 'amai.book')) || '{}');
       check(`1 面をクリアすると、ほかの絵を消さずに ${order[0].id} の回数が 2 になる（${J(bk)}）`, bk.got && bk.got[order[0].id] === 2, bk);
@@ -1733,6 +1735,22 @@ export const tests = [
         const lb = await list();
         check(`壊れた amai.best（${J(bad)}）でも落ちず、選べるのは 1 面だけ（${J(lb.open)}）`, lb.kind === 'select' && J(lb.open) === J([1]) && lb.n === 350, lb);
       }
+      await ctx.close();
+    },
+  },
+  {
+    id: 'AW55', tier: 'full', title: 'あまいもの ベストの見直し（2026-12-27。ユーザー「ふつうモードで221面が選べません」）：①ベスト 219 でも 220 面の絵がクリア済みなら 221 面を選べる ②開いたまま記録が進んでも、面えらびで気づく ③前の面をクリアしても、進んだベストを古い数で上書きしない',
+    async run({ browser, check }) {
+      const PO = await (async () => { const { ctx, page } = await openG(browser, 'AW55 絵'); const ids = await page.evaluate(() => window.AmaiLogic.PICTURE_ORDER.map((x) => x.id)); await ctx.close(); return ids; })();
+      const book = (n) => J({ v: 1, got: Object.fromEntries(PO.slice(0, n).map((id) => [id, 1])) });
+      const { ctx, page } = await openG(browser, 'AW55', { extra: { 'amai.best': '219', 'amai.book': book(220), 'amai.save': null } });
+      const top = async () => { await page.click('#selectBtn'); await wait(page, 150); const r = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#card ul.levels li')].filter((l) => l.dataset.open === '1').map((l) => Number(l.dataset.level)))); await clickCmd(page, 'close'); await wait(page, 150); return r; };
+      const t1 = await top(); check(`① 221 面まで選べる（${t1}）`, t1 === 221, t1);
+      await page.evaluate(() => localStorage.setItem('amai.best', '230'));
+      const t2 = await top(); check(`② 開いたまま記録が 230 に進んだら 231 面まで選べる（${t2}）`, t2 === 231, t2);
+      await page.evaluate(() => { localStorage.setItem('amai.best', '240'); window.AmaiGame.setLevel(1); });
+      const sol = await solutionOf(page); for (const c of sol) { await settleG(page); await pressCol(page, c); } await skipG(page); await wait(page, 300);
+      const b3 = await stored(page, 'amai.best'); check(`③ 1 面をクリアしてもベストは 240 のまま（${b3}）`, b3 === '240', [b3, (await gs(page)).phase]);
       await ctx.close();
     },
   },

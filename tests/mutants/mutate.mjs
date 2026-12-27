@@ -613,6 +613,8 @@ const M = [
   ['MA144 あまいものあつめ：102 面（pandahanabatakenemuru）の絵の 1 行を、ぽつんを直す前の行に戻す（ぽつんが 200 を超え地図 FNV が変わる。見つける：AL34・AL29）', 'ルール', 'games/amai/pictures-d.js', '"SSOYYYYYOSSSSSSSSSSSSSSWWVVWSSSSSSSSKSSSSSSSWWWWWWWWSKOOKCKCKYKS"', '"SSOYYYYYOSSSSSSSSSSSSSSWWVWWSSSSSSSSKSSSSSSSWWWWWWWWSKOOKCKCKYKS"'],
   ['MA145 あまいものあつめ：上の限りが大きい同点で 詰まない手順の数（look）を見ず並び順で選ぶ（見つける：AL31 ①）', 'ルール', 'games/amai/logic.js', 'pick = got.sort((a, z) => (z.n - a.n) || (a.kd.i - z.kd.i))[0].kd;', 'pick = got.sort((a, z) => (a.kd.i - z.kd.i))[0].kd;'],
   ['MA146 あまいものあつめ：5 秒の打ち切りで出来た手を捨てる（今までの取りやめのまま。見つける：AW52）', 'ルール', 'games/amai/main.js', 'if (p && p.plan.length >= 1 && check()) {', 'if (false && p && p.plan.length >= 1 && check()) {'],
+  ['MA148 あまいものあつめ：ベストの見直しで ずかんを見ない（見つける：AL18・AW55 ①）', 'ルール', 'games/amai/logic.js', 'while (b < n && gotOf(g, PICTURE_ORDER[b].id) > 0) b++;', 'while (false && b < n && gotOf(g, PICTURE_ORDER[b].id) > 0) b++;'],
+  ['MA149 あまいものあつめ：ベストの見直しで 保存を読み直さない（見つける：AW55 ②③）', '保存', 'games/amai/main.js', 'L.healBest(Math.max(best, kept), readBook())', 'L.healBest(best, readBook())'],
   ['MA147 あまいものあつめ：ヒントが覚えの道しるべ（とける 1 つめの手 c）を見ない（子が全部わからないとき 0 手。見つける：AL35 ①）', 'ルール', 'games/amai/logic.js', 'const kd = m && isInt(m.c) && m.c >= 0 && isInt(m.v) && m.v >= 1 ? byCol.get(m.c) : null;', 'const kd = null;'],
   // ぼくのまち（games/machi/。2026-11-26。計画書 docs/plans/machi.md §7。MC1〜MC56・MC62・MC64・MC65 はロジック、MC57〜MC61・MC63・MC66・MC67 は画面）
   //   ロジックの変異は ONLY=CL1〜CL22、画面の変異は ONLY=CW1〜CW17 で絞って流す（tests/README.md「ぼくのまちの変異テスト」）

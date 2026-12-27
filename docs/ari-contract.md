@@ -1142,6 +1142,7 @@ AmaiLogic = {
   //   d＝深く数えた数か null・look＝詰まない手順の数か null。steps（戻り値）＝使った歩（落ち着かせた回数）。終わる前（done が false）も plan は出来た手まで・key0 は決まっていれば返す（why は null。前に返した手は変わらない。2026-12-13）
   TICKET_CAP: 3, TICKET_HOUR: 6, TICKET_MIN: 30, HINT_STEPS: 10, HINT_CHILD_LIMIT: 200, HINT_BUDGET: 9000, HINT_DEEP_CAP: 1000000, HINT_DEEP_LIMIT: 3000, HINT_LOOK_DEPTH: 4, HINT_LOOK_LIMIT: 1,   // 2026-12-13。HINT_BUDGET 9000 は仮（XS の計測で決め直す。§7.5・計画書 amai-hint-10.md §3.2・§5.4）
   levelChoices(best) → { top, list, open, more },   // 面えらび（2026-11-03）：top＝選べる一番先（ベスト＋1、上限 MAX_SAFE_INTEGER）、list＝一覧の面の数（BASE_PICTURES と PICTURE_ORDER.length の小さい方＝200）、open＝一覧で選べる数、more＝top が list より先なら top（「つづき」）・でなければ 0。壊れたベストは 0。例外なし
+  healBest(best, book) → number,                    // ベストの見直し（2026-12-27。v108）：次の面の絵が ずかんで クリア済みなら、続くところまで進める（350 まで。下げない）。画面は起動・面えらび・クリアの前に、メモリ・保存・ずかんの一番先に合わせる（AW55）
   canSelect(best, level) → boolean,                 // 1 ≦ level ≦ top の整数（数だけ。"3" などの文字は false）
   validateFlag(raw), colorName(id)
 }
