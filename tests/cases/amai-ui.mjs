@@ -1266,6 +1266,8 @@ export const tests = [
       check(`閉じると続きから進む（t ${b.t} → ${c.t}）`, c.overlay === null && c.t > b.t, c);
       // クリアするとずかんに入って回数が増える
       await gotoG(page, { 'amai.save': null, 'amai.book': J({ v: 1, got: { [order[0].id]: 1 } }) });
+      const s2 = await gs(page); check(`ベストも途中も無く 1 面の絵だけクリア済みなら、続きの 2 面から始まる（v108。${s2.level}）`, s2.level === 2, s2.level);
+      await page.evaluate(() => window.AmaiGame.setLevel(1));
       await solveToClear(page);
       const bk = JSON.parse((await stored(page, 'amai.book')) || '{}');
       check(`1 面をクリアすると、ほかの絵を消さずに ${order[0].id} の回数が 2 になる（${J(bk)}）`, bk.got && bk.got[order[0].id] === 2, bk);
