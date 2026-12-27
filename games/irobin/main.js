@@ -489,6 +489,7 @@
   function onClear(o) {
     selected = null;
     setPhase("clear");
+    best = Math.max(best, safeCall(() => L.validateBest(readKey(KEY_BEST)), 0) || 0);   // X-28：保存のほうが進んでいたら合わせる（覚えていた古い数で上書きしない）
     const r = safeCall(() => L.recordBest(best, level), { best, improved: false });
     const improved = !!r.improved;
     best = r.best;

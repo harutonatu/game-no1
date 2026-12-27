@@ -2979,4 +2979,14 @@ export const tests = [
       }
     },
   },
+  {
+    id: 'BW41', tier: 'full', title: 'いろびん ベストを古い数で上書きしない（X-28）：開いたまま保存のベストが 30 に進んでも、1 面をクリアしたときに下げない',
+    async run({ browser, check }) {
+      const { ctx, page } = await openG(browser, 'BW41', { v: SMOKE_V() });
+      await page.evaluate(() => localStorage.setItem('irobin.best', '30'));
+      const { s } = await solveToClear(page);
+      const b = await stored(page, 'irobin.best'); check(`1 面をクリアしても保存は 30 のまま（${b}）・画面のベストも 30（${s.best}）`, b === '30' && s.level === 1 && s.won === true && s.best === 30, [b, s]);
+      await ctx.close();
+    },
+  },
 ];
