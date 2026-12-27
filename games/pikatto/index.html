@@ -651,6 +651,9 @@
       return Number.isInteger(n) && n >= 50 && n <= 5000 ? n : 0;
     } catch (e) { return 0; }
   }
+  // X-29：保存のほうが早ければ合わせる（0 は記録なし）。開いたままの古いページが、覚えていた古い記録で上書きしない・「更新」と言わない
+  const betterMs = (a, b) => (a > 0 && b > 0 ? Math.min(a, b) : a || b);
+  function syncBests() { bestSolo = betterMs(bestSolo, loadBestSolo()); bestAvgSolo = betterMs(bestAvgSolo, loadBestAvgSolo()); }
   function saveBestSolo(ms) {
     try { localStorage.setItem(KEY_BEST_SOLO, String(ms)); } catch (e) {
       // 保存できなくても遊べる（プライベートモードなど）。原因は開発者向けに残す
@@ -907,6 +910,7 @@
       // ひとりで れんしゅう：ベスト更新
       if (gameState.mode === "solo" && Number.isFinite(outcome.reactionMs)) {
         const ms = Math.round(outcome.reactionMs);
+        syncBests();
         prevBestSolo = bestSolo;
         if (Number.isInteger(ms) && ms >= 50 && ms <= 5000 && (bestSolo === 0 || ms < bestSolo)) {
           bestSolo = ms;
@@ -1022,6 +1026,7 @@
         : "きろくなし";
       const avgMs = (avg !== null && avg !== undefined) ? Math.round(avg) : 0;
       if (avgMs >= 50 && avgMs <= 5000) {
+        syncBests();
         if (bestAvgSolo === 0 || avgMs < bestAvgSolo) {
           bestAvgSolo = avgMs;
           saveBestAvgSolo(bestAvgSolo);

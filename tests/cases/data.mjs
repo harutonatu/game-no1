@@ -307,4 +307,22 @@ export const tests = [
       await ctx.close();
     },
   },
+  {
+    id: 'D11', tier: 'full', title: 'ベストを古い数で上書きしない（X-29。ブロックパズル・ばいばいタイル）：開いたまま保存のベストが進んでも下げない。低い保存なら今までどおり超えた点を書く',
+    async run({ browser, check }) {
+      const { ctx, page } = await newPage(browser, V(), 'D11', { clock: true });
+      const get = (k) => page.evaluate((k) => localStorage.getItem(k), k), set = (k, v) => page.evaluate(([k, v]) => localStorage.setItem(k, v), [k, v]);
+      await seed(page, {});
+      const sc = await blocksPlay(page, 4); await set('blockpuzzle.best', '999999');
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+      const b = await get('blockpuzzle.best'); check(`ブロック：${sc} 点で離れても 999999 のまま（${b}）`, sc > 0 && b === '999999', b);
+      for (const [kept, want] of [['5000', '5000'], ['50', '104']]) {
+        await open2048(page, ST([2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4], { score: 100 }), { 'tile2048.best': '100' });
+        await set('tile2048.best', kept); await page.keyboard.press('ArrowLeft'); await wait(page, 400);
+        const r = { best: await get('tile2048.best'), score: JSON.parse(await get('tile2048.state')).score, ui: await page.evaluate(() => document.querySelector('#best').textContent) };
+        check(`ばいばいタイル：保存が ${kept} のとき 104 点になると保存は ${want}（${JSON.stringify(r)}）`, r.score === 104 && r.best === want && r.ui.replace(/,/g, '') === want, r);
+      }
+      await ctx.close();
+    },
+  },
 ];

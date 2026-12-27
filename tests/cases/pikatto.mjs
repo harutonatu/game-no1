@@ -1272,4 +1272,20 @@ export const tests = [
       await ctx.close();
     },
   },
+  {
+    id: 'PK23', tier: 'full', title: 'ピカッと ベストを古い記録で上書きしない（X-29）：開いたまま保存のベスト・へいきんが早くなっても、遅い記録で上書きせず「ベスト更新」も出さない',
+    async run({ browser, check }) {
+      const { ctx, page } = await openPK(browser, 'PK23', { extra: { 'pikatto.bestSolo': '400', 'pikatto.bestAvgSolo': '400' } });
+      await startSolo(page);
+      await page.evaluate(() => { localStorage.setItem('pikatto.bestSolo', '200'); localStorage.setItem('pikatto.bestAvgSolo', '210'); });
+      await arm(page); await pressAfter(page, 0, 300);
+      const ov = await overlayInfo(page);
+      check('300ms でも保存は 200 のまま・「ベスト更新」は出ない', (await page.evaluate(() => localStorage.getItem('pikatto.bestSolo'))) === '200' && !ov.best && !/ベスト更新/.test(ov.text), ov);
+      for (let i = 0; i < 4; i++) { await cmd(page, 'next'); await arm(page); await pressAfter(page, 0, 300); }
+      let fin = await overlayInfo(page); if (!/へいきん/.test(fin.text)) { await wait(page, 3000); fin = await overlayInfo(page); }
+      const a = await page.evaluate(() => localStorage.getItem('pikatto.bestAvgSolo'));
+      check(`5 回の平均 300ms でも、へいきんの保存は 210 のまま（${a}）`, a === '210' && /へいきんの ベスト/.test(fin.text), fin);
+      await ctx.close();
+    },
+  },
 ];
