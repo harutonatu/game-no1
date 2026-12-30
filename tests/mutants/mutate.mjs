@@ -85,6 +85,7 @@ const M = [
   ['MP15 ピカッと：ベストを書く前に保存を読み直さない（X-29。見つける：PK23）', '保存', 'games/pikatto/index.html', 'bestSolo = betterMs(bestSolo, loadBestSolo()); bestAvgSolo = betterMs(bestAvgSolo, loadBestAvgSolo());', ''],
   ['M28 ブロック：ベストを書く前に保存を読み直さない（X-29。見つける：D11）', '保存', 'games/blocks/index.html', 'if (score > best) syncBest();', ''],
   ['M29 ばいばいタイル：ベストを書く前に保存を読み直さない（X-29。見つける：D11）', '保存', 'games/2048/index.html', 'if (score > best) syncBest();', ''],
+  ['M30 キリトリ道場：切った瞬間にベストを書く前に保存を読み直さない（X-30。見つける：D12）', '保存', 'games/kiritori/index.html', 'if (score > best) syncBest();', ''],
   ['MP7 ピカッと：ひとりで れんしゅうのベストを保存しない（saveBestSolo の呼び出しを消す）', 'データ消失', 'games/pikatto/index.html', 'saveBestSolo(bestSolo);', '/* removed */'],
   ['MP8 ピカッと：ひとりで れんしゅうも 3回せいこうで終わる（5回まで測れない）', 'ルール', 'games/pikatto/logic.js', 'if (mode !== "solo" && max >= WIN_SCORE) {', 'if (max >= WIN_SCORE) {'],
   ['MP9 ピカッと：よーいの終わり際の押下が受付の窓に残り、よーいの後に届いてフライングになる', 'ルール', 'games/pikatto/index.html', 'if (input) input.discard();', ''],
