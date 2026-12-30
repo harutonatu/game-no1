@@ -325,4 +325,19 @@ export const tests = [
       await ctx.close();
     },
   },
+  {
+    id: 'D12', tier: 'full', title: 'キリトリ道場 ベストを古い数で上書きしない（X-30）：開いたまま保存のベストが進んでも、切ったとき・離れるときに下げない・画面のベストも合わせる',
+    async run({ browser, check }) {
+      const { ctx, page } = await newPage(browser, V(), 'D12', { clock: true });
+      await seed(page, {}); await kiriStart(page);
+      await page.evaluate(() => localStorage.setItem('kiritori.best', '5000'));
+      await kiriCutOne(page);
+      const s = await kiriSnap(page), get = () => page.evaluate(() => localStorage.getItem('kiritori.best'));
+      const b1 = await get(), ui = await page.evaluate(() => document.querySelector('#best').textContent);
+      check(`的を切って ${s.score} 点でも保存は 5000 のまま（${b1}）・画面のベストも 5,000（${ui}）`, s.score >= 1 && b1 === '5000' && ui.replace(/,/g, '') === '5000', { s: s.score, b1, ui });
+      await page.evaluate(() => { localStorage.setItem('kiritori.best', '6000'); window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })); });
+      check('離れるときも 6000 のまま', (await get()) === '6000', await get());
+      await ctx.close();
+    },
+  },
 ];
